@@ -24,6 +24,7 @@ local initializeResult = {
       resolveProvider = false,
     },
     inlayHintProvider = true,
+    hoverProvider = true,
     workspaceSymbolProvider = true,
     codeActionProvider = true,
     executeCommandProvider = {
