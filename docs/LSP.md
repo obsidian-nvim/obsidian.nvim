@@ -76,6 +76,7 @@ Available actions:
   - Remove the link under the cursor, preserving its display text (`unlink`)
   - Insert tag at cursor (`insert_tag`)
   - Add tag to frontmatter (`add_tag`)
+  - Convert URL under cursor to a markdown link (`link_url`)
   - Link word under cursor to an existing note (`link`)
   - Link word under cursor to a new note (`link_new`)
 - Visual mode:

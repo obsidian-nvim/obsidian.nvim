@@ -187,6 +187,13 @@ local default_actions = {
       return "Bookmark " .. ctx.label
     end,
   },
+
+  link_url = {
+    title = "Convert URL under cursor to markdown link",
+    cond = function()
+      return require("obsidian.weblink").url_at_cursor() ~= nil
+    end,
+  },
 }
 
 ---@param name string
