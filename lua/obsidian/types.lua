@@ -152,7 +152,6 @@ M.SyncConfigCategory = {
 ---@field slides? obsidian.config.SlidesOpts
 ---@field cache? obsidian.config.CacheOpts
 ---@field html? obsidian.config.HtmlOpts
----@field paste? obsidian.config.PasteOpts
 
 ---@class obsidian.config.Internal
 ---@field workspaces obsidian.workspace.WorkspaceSpec[]
@@ -188,6 +187,5 @@ M.SyncConfigCategory = {
 ---@field slides obsidian.config.SlidesOpts
 ---@field cache obsidian.config.CacheOpts
 ---@field html obsidian.config.HtmlOpts
----@field paste obsidian.config.PasteOpts
 
 return M
