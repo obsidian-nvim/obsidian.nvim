@@ -71,6 +71,20 @@ local function bufenter_callback(ev)
     vim.keymap.set("n", "[o", function()
       actions.nav_link("prev", true)
     end, { buffer = true, desc = "Obsidian Previous Link" })
+
+    if opts.outline.enabled then
+      vim.keymap.set("i", "<CR>", function()
+        actions.outline_continue("below", "i")
+      end, { buffer = true, desc = "Obsidian Outline Continue" })
+
+      vim.keymap.set("n", "o", function()
+        actions.outline_continue("below", "n")
+      end, { buffer = true, desc = "Obsidian Outline Continue Below" })
+
+      vim.keymap.set("n", "O", function()
+        actions.outline_continue("above", "n")
+      end, { buffer = true, desc = "Obsidian Outline Continue Above" })
+    end
   end
 
   require("obsidian.lsp").start(ev.buf)

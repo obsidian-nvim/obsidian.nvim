@@ -144,6 +144,7 @@ M.SyncConfigCategory = {
 ---@field open? obsidian.config.OpenOpts
 ---@field checkbox? obsidian.config.CheckboxOpts
 ---@field comment? obsidian.config.CommentOpts
+---@field outline? obsidian.config.OutlineOpts
 ---@field search? obsidian.config.SearchOpts
 ---@field note? obsidian.config.NoteOpts
 ---@field link? obsidian.config.LinkOpts
@@ -178,6 +179,7 @@ M.SyncConfigCategory = {
 ---@field open obsidian.config.OpenOpts
 ---@field checkbox obsidian.config.CheckboxOpts
 ---@field comment obsidian.config.CommentOpts
+---@field outline obsidian.config.OutlineOpts
 ---@field search obsidian.config.SearchOpts
 ---@field note obsidian.config.NoteOpts
 ---@field link obsidian.config.LinkOpts

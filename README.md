@@ -71,6 +71,7 @@ Vault-wide block candidates are indexed in memory on first use and updated per n
   - If cursor is on a checkbox, toggle the checkbox, see [Checkbox.create_new](https://obsidian-nvim.github.io/obsidian.nvim/Checkbox#create-new).
   - If cursor is on a heading or in frontmatter, toggle its fold. See [Folding](https://obsidian-nvim.github.io/obsidian.nvim/Folding) for setup and Org-style fold actions.
 - `nav_link`, bind to `[o` and `]o` will navigate cursor to next valid link in the buffer.
+- Set `outline = { enabled = true }` to continue Markdown bullets, ordered lists, and checkboxes with insert `<CR>` and normal `o`/`O`.
 
 For other available actions and remapping default ones, see [Keymaps](https://obsidian-nvim.github.io/obsidian.nvim/Keymaps)
 
