@@ -24,13 +24,15 @@ M.unescape = function(s)
     return ok and ch or ""
   end)
 
-  return s:gsub("&amp;", "&")
-    :gsub("&lt;", "<")
-    :gsub("&gt;", ">")
-    :gsub("&quot;", '"')
-    :gsub("&apos;", "'")
-    :gsub("&#39;", "'")
-    :gsub("&nbsp;", " ")
+  return (
+    s:gsub("&amp;", "&")
+      :gsub("&lt;", "<")
+      :gsub("&gt;", ">")
+      :gsub("&quot;", '"')
+      :gsub("&apos;", "'")
+      :gsub("&#39;", "'")
+      :gsub("&nbsp;", " ")
+  )
 end
 
 ---@param title string|nil
@@ -39,7 +41,7 @@ local function clean_title(title)
   if not title then
     return nil
   end
-  title = M.unescape(title:gsub("<[^>]->", " "):gsub("%s+", " "))
+  title = assert(M.unescape(title:gsub("<[^>]->", " "):gsub("%s+", " ")))
   title = vim.trim(title)
   if title ~= "" then
     return title

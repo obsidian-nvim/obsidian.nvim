@@ -12,7 +12,7 @@ return function(data)
     if not vim.list_contains(kinds, arg) then
       return log.err("Invalid paste kind '%s', expected one of: %s", arg, table.concat(kinds, ", "))
     end
-    opts.kind = arg
+    opts.kind = arg --[[@as "auto"|"html"|"url"|"text"|"image"]]
   end
 
   require("obsidian.actions").paste(opts)

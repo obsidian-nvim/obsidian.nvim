@@ -269,7 +269,7 @@ end
 ---specific (create a link / attach a file) than "preserve formatting".
 ---
 ---@param text string|? the plain text to classify (nil when only image/HTML is on clipboard)
----@param opts { kind: string|?, trust_clipboard: boolean|?, convert_uri: boolean|? }|?
+---@param opts { kind: "auto"|"html"|"url"|"path"|"text"|"image"|?, trust_clipboard: boolean|?, convert_uri: boolean|? }|?
 ---@return obsidian.paste.Classification
 local function classify_content(text, opts)
   opts = opts or {}
@@ -395,10 +395,11 @@ local function handle_path(path, loc)
   return true
 end
 
----Forward declaration: defined after the image-paste section.
----@param opts table
----@return any
-local paste_image_from_clipboard
+---Forward declaration: replaced after the image-paste section.
+---@type fun(opts: table): any
+local paste_image_from_clipboard = function(_opts)
+  error "paste_image_from_clipboard called before initialization"
+end
 
 ---Route a classification to the right converter and insert the result.
 ---
@@ -439,7 +440,7 @@ local function dispatch_paste(classification, opts)
   end
 
   if classification.kind == "url" then
-    local url = classification.url
+    local url = assert(classification.url, "URL classification is missing its URL")
     if opts.url_as then
       return _paste_url(url, opts.url_as, { backend = opts.backend, location = loc })
     end
@@ -447,7 +448,7 @@ local function dispatch_paste(classification, opts)
   end
 
   if classification.kind == "path" then
-    return handle_path(classification.path, loc)
+    return handle_path(assert(classification.path, "path classification is missing its path"), loc)
   end
 
   -- text
@@ -510,6 +511,7 @@ end
 ---
 ---@param opts { convert_uri: boolean|? }|?
 ---@return obsidian.paste.ImageType|?
+---@return string? err
 function M.get_clipboard_img_type(opts)
   opts = opts or {}
   local this_os = runtime.get_os()
@@ -519,7 +521,7 @@ function M.get_clipboard_img_type(opts)
   end
   local tool = check_cmd:match "^%S+" or check_cmd
   if vim.fn.executable(tool) ~= 1 then
-    return nil
+    return nil, string.format("`%s` was not found in PATH; it is needed to read images from the clipboard", tool)
   end
   local result_string = vim.fn.system(check_cmd)
   if vim.v.shell_error ~= 0 then
@@ -650,7 +652,8 @@ M.paste_image = function(path, img_type, opts)
     return
   end
 
-  put_markdown(Obsidian.opts.attachments.img_text_func(path), loc)
+  local img_text_func = assert(Obsidian.opts.attachments.img_text_func, "attachments.img_text_func is not configured")
+  put_markdown(img_text_func(path), loc)
 end
 
 ---@param opts { location: obsidian.api.PasteLocation|?, path: string|obsidian.Path|?, image_path: string|obsidian.Path|?, name: string|?, image_name: string|?, img_type: obsidian.paste.ImageType|?, image_type: obsidian.paste.ImageType|? }|?
@@ -667,7 +670,9 @@ paste_image_from_clipboard = function(opts)
   if not path then
     local fname = opts.name or opts.image_name
     if not fname or fname == "" then
-      local default_name = Obsidian.opts.attachments.img_name_func()
+      local img_name_func =
+        assert(Obsidian.opts.attachments.img_name_func, "attachments.img_name_func is not configured")
+      local default_name = img_name_func()
       if default_name and not Obsidian.opts.attachments.confirm_img_paste then
         fname = default_name
       else
@@ -766,6 +771,7 @@ M.attach = function(_bufnr)
   end
   attached = true
 
+  ---@diagnostic disable-next-line: assign-type-mismatch
   vim.paste = (function(overridden)
     ---@type string[]|? accumulated lines of an in-flight streamed paste
     local pending

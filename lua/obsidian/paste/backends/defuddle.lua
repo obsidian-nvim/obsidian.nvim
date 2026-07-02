@@ -103,7 +103,7 @@ end
 ---@return obsidian.Note
 M.note_from_markdown = function(markdown)
   local lines = vim.split(markdown, "\n")
-  return Note.from_lines(lines, nil, {})
+  return (Note.from_lines(lines, nil, {}))
 end
 
 ---@param markdown string|nil

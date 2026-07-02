@@ -79,32 +79,38 @@ M.at_pos = function(bufnr, lnum, cursor_col)
   end
 
   for link_start, url_start, url, url_end, link_end in line:gmatch "()%[[^%]]-%]%(()(https?://[^%s%)]+)()%)()" do
-    if cursor_col >= url_start - 1 and cursor_col < url_end - 1 then
+    local link_start_col = assert(tonumber(link_start), "missing link start position")
+    local url_start_col = assert(tonumber(url_start), "missing URL start position")
+    local url_end_col = assert(tonumber(url_end), "missing URL end position")
+    local link_end_col = assert(tonumber(link_end), "missing link end position")
+    if cursor_col >= url_start_col - 1 and cursor_col < url_end_col - 1 then
       return {
         url = url,
         bufnr = bufnr,
         lnum = lnum,
-        start_col = link_start - 1,
-        end_col = link_end - 1,
-        text = line:sub(link_start, link_end - 1),
+        start_col = link_start_col - 1,
+        end_col = link_end_col - 1,
+        text = line:sub(link_start_col, link_end_col - 1),
       }
     end
   end
 
   for start_pos, raw, raw_end in line:gmatch "()(https?://[^%s<>'\"]+)()" do
+    local start_col = assert(tonumber(start_pos), "missing URL start position")
+    local raw_end_col = assert(tonumber(raw_end), "missing raw URL end position")
     local url = trim_url(raw)
-    local end_col = start_pos - 1 + #url
-    if cursor_col >= start_pos - 1 and cursor_col < end_col then
+    local end_col = start_col - 1 + #url
+    if cursor_col >= start_col - 1 and cursor_col < end_col then
       return {
         url = url,
         bufnr = bufnr,
         lnum = lnum,
-        start_col = start_pos - 1,
+        start_col = start_col - 1,
         end_col = end_col,
-        text = line:sub(start_pos, end_col),
+        text = line:sub(start_col, end_col),
       }
     end
-    if raw_end <= start_pos then
+    if raw_end_col <= start_col then
       break
     end
   end

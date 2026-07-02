@@ -1,4 +1,4 @@
-local api = require "obsidian.api"
+local runtime = require "obsidian.runtime"
 
 ---Text-oriented system clipboard access (mime type listing, html retrieval).
 ---Image clipboard handling lives in obsidian.paste.
@@ -30,7 +30,7 @@ local function powershell_exe()
   end
 
   local abs = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-  if api.get_os() == api.OSType.Wsl and vim.uv.fs_stat(abs) then
+  if runtime.get_os() == runtime.OSType.Wsl and vim.uv.fs_stat(abs) then
     return abs
   end
 end
@@ -83,14 +83,14 @@ end
 ---
 ---@return string[]
 M.list_types = function()
-  local this_os = api.get_os()
+  local this_os = runtime.get_os()
   local out
 
-  if this_os == api.OSType.Linux or this_os == api.OSType.FreeBSD then
+  if this_os == runtime.OSType.Linux or this_os == runtime.OSType.FreeBSD then
     out = native_list_types()
-  elseif this_os == api.OSType.Darwin then
+  elseif this_os == runtime.OSType.Darwin then
     out = system { "osascript", "-e", "clipboard info" }
-  elseif this_os == api.OSType.Windows or this_os == api.OSType.Wsl then
+  elseif this_os == runtime.OSType.Windows or this_os == runtime.OSType.Wsl then
     -- WSLg ships its own wayland/x11 clipboard bridge, prefer it
     out = native_list_types()
     if not out then
@@ -107,7 +107,7 @@ M.list_types = function()
     return {}
   end
 
-  if this_os == api.OSType.Darwin then
+  if this_os == runtime.OSType.Darwin then
     -- `clipboard info` returns a comma separated list like:
     -- «class HTML», 1416, «class utf8», 100, string, 100
     local types = {}
@@ -127,10 +127,10 @@ end
 ---
 ---@return boolean
 M.has_html = function()
-  local this_os = api.get_os()
+  local this_os = runtime.get_os()
   local types = M.list_types()
 
-  if this_os == api.OSType.Darwin then
+  if this_os == runtime.OSType.Darwin then
     return vim.list_contains(types, "HTML")
   end
 
@@ -147,7 +147,7 @@ local function decode_osascript_html(out)
     return nil
   end
   return (hex:gsub("%x%x", function(byte)
-    return string.char(tonumber(byte, 16))
+    return string.char(assert(tonumber(byte, 16)))
   end))
 end
 
@@ -169,14 +169,14 @@ end
 ---
 ---@return string|?
 M.get_html = function()
-  local this_os = api.get_os()
+  local this_os = runtime.get_os()
 
-  if this_os == api.OSType.Linux or this_os == api.OSType.FreeBSD then
+  if this_os == runtime.OSType.Linux or this_os == runtime.OSType.FreeBSD then
     return native_get_html()
-  elseif this_os == api.OSType.Darwin then
+  elseif this_os == runtime.OSType.Darwin then
     local out = system { "osascript", "-e", "the clipboard as «class HTML»" }
     return out and decode_osascript_html(out) or nil
-  elseif this_os == api.OSType.Windows or this_os == api.OSType.Wsl then
+  elseif this_os == runtime.OSType.Windows or this_os == runtime.OSType.Wsl then
     local out = native_get_html()
     if out then
       return out
@@ -192,8 +192,8 @@ end
 ---
 ---@return string|?
 M.get_text = function()
-  local text = vim.fn.getreg "+"
-  if text == nil or text == "" then
+  local text = tostring(vim.fn.getreg "+")
+  if text == "" then
     return nil
   end
   return text

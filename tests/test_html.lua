@@ -21,7 +21,7 @@ T["frontmatter"]["keeps known keys in stable order and skips empty values"] = fu
   eq(
     table.concat({
       "---",
-      "title: A Page",
+      'title: "A Page"',
       "source: https://example.com/a",
       "created: 2026-06-10",
       "description: Desc",
@@ -102,7 +102,7 @@ if vim.fn.executable "pandoc" == 1 then
       { backend = "pandoc", mode = "page", url = "https://example.com" }
     )
     assert(markdown, "pandoc page conversion failed")
-    eq(true, vim.startswith(markdown, "---\ntitle: My Page\nsource: https://example.com\n"))
+    eq(true, vim.startswith(markdown, '---\ntitle: "My Page"\nsource: https://example.com\n'))
     eq(true, vim.endswith(markdown, "---\n\nBody"))
   end
 end
@@ -124,7 +124,7 @@ if vim.fn.executable "defuddle" == 1 then
       { backend = "defuddle", mode = "page" }
     )
     assert(markdown, "defuddle page conversion failed")
-    eq(true, vim.startswith(markdown, "---\ntitle: My Page\n"))
+    eq(true, vim.startswith(markdown, '---\ntitle: "My Page"\n'))
   end
 end
 

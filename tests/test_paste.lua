@@ -1,6 +1,7 @@
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 
 local api = require "obsidian.api"
+local runtime = require "obsidian.runtime"
 
 local T = new_set()
 
@@ -74,12 +75,13 @@ T["paste"]["pastes an image through general paste"] = function()
       return nil
     end,
   }, function()
-    local real_get_os = api.get_os
+    local real_get_os = runtime.get_os
     local real_system = vim.system
-    local real_obsidian = rawget(_G, "Obsidian")
+    local real_executable = vim.fn.executable
+    local real_obsidian = Obsidian
 
     local ok, err = pcall(function()
-      _G.Obsidian = {
+      Obsidian = {
         opts = {
           attachments = {
             confirm_img_paste = false,
@@ -88,12 +90,19 @@ T["paste"]["pastes an image through general paste"] = function()
           link = { style = "wiki" },
         },
       }
-      api.get_os = function()
-        return api.OSType.Darwin
+      runtime.get_os = function()
+        return runtime.OSType.Darwin
+      end
+      vim.fn.executable = function(tool)
+        return tool == "convert" and 0 or real_executable(tool)
       end
       vim.system = function(cmd)
         eq({ "pngpaste", "meow.png" }, cmd)
-        return { wait = function() end }
+        return {
+          wait = function()
+            return { code = 0 }
+          end,
+        }
       end
 
       local buf = scratch_buf()
@@ -101,9 +110,10 @@ T["paste"]["pastes an image through general paste"] = function()
       eq({ "![[meow.png]]" }, buf_lines(buf))
     end)
 
-    api.get_os = real_get_os
+    runtime.get_os = real_get_os
     vim.system = real_system
-    _G.Obsidian = real_obsidian
+    vim.fn.executable = real_executable
+    Obsidian = real_obsidian
     assert(ok, err)
   end)
 end

@@ -3,7 +3,7 @@ local h = dofile "tests/helpers.lua"
 local runtime = require "obsidian.runtime"
 
 local T, child = h.child_vault {
-  pre_case = [[api = require"obsidian.runtime"]],
+  pre_case = [[runtime = require "obsidian.runtime"]],
 }
 
 local test_cases = {
@@ -56,8 +56,8 @@ T["get_clipboard_img_type"]["should return correct image type for OS"] = functio
   -- Set up mocked functions to test get_clipboard_img_type
   child.lua(
     [[
-      local case = ...  
-      api.get_os = function()
+      local case = ...
+      runtime.get_os = function()
         return case.os_type
       end
 
@@ -65,7 +65,7 @@ T["get_clipboard_img_type"]["should return correct image type for OS"] = functio
         if var == "XDG_SESSION_TYPE" then
           return case.display_server
         end
-        return api.get_os()
+        return runtime.get_os()
       end
 
       vim.fn.executable = function()
@@ -90,7 +90,7 @@ T["get_clipboard_img_type"]["reports a missing clipboard tool instead of an empt
   child.lua(
     [[
       local case = ...
-      api.get_os = function()
+      runtime.get_os = function()
         return case.os_type
       end
 
@@ -98,7 +98,7 @@ T["get_clipboard_img_type"]["reports a missing clipboard tool instead of an empt
         if var == "XDG_SESSION_TYPE" then
           return case.display_server
         end
-        return api.get_os()
+        return runtime.get_os()
       end
 
       vim.fn.executable = function()
