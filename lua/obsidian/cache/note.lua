@@ -151,7 +151,7 @@ function M.build(abs_path)
   }
   local basename = vim.fn.fnamemodify(abs_path, ":t:r")
   if tostring(note.id) ~= basename then
-    row.id = note.id
+    row.id = tostring(note.id)
   end
   if note.aliases and #note.aliases > 0 then
     row.aliases = note.aliases

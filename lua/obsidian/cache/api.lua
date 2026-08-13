@@ -175,13 +175,16 @@ M.find_files = function(opts, vault, dir)
       return entry
     end
 
+    local note_identifiers = require "obsidian.note.identifiers"
     for path, note in pairs(notes) do
       if fs_util.is_subpath(path, dir) then
         local rel_path = assert(vim.fs.relpath(vault, path)):gsub("%.md$", "")
         local user_data = entry_user_data(false, false)
         add_entry(rel_path, path, user_data)
-        for _, alias in ipairs(note.aliases or {}) do
-          add_entry(rel_path .. " | " .. alias, path, user_data)
+        for _, identifier in ipairs(note_identifiers.from_cache(path, note)) do
+          if identifier ~= rel_path and identifier ~= vim.fs.basename(rel_path) then
+            add_entry(rel_path .. " | " .. identifier, path, user_data)
+          end
         end
       end
     end
@@ -197,8 +200,8 @@ M.find_files = function(opts, vault, dir)
       local lookup = {}
       for path, note in pairs(notes) do
         add_lookup_path(path, lookup, vault)
-        for _, alias in ipairs(note.aliases or {}) do
-          lookup[alias:lower()] = true
+        for _, identifier in ipairs(note_identifiers.from_cache(path, note)) do
+          lookup[identifier:lower()] = true
         end
       end
       for path in pairs(attachments) do

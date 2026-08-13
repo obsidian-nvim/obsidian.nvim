@@ -329,6 +329,11 @@ function M.validate(opts, skip_workspace_overrides)
   end
 
   nested_fields(errors, "note", opts.note, { { "template", "string" } })
+  if type(opts.note) == "table" then
+    list_of(errors, "note.identifiers", opts.note.identifiers, function(value)
+      return type(value) == "string" and value ~= ""
+    end, "non-empty string")
+  end
 
   if type(opts.file) == "table" then
     list_of(errors, "file.ignore_filters", opts.file.ignore_filters, "string")

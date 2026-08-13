@@ -46,6 +46,9 @@ config.normalize = function(opts, defaults)
 
   opts = require "obsidian.config.removed"(opts, defaults)
 
+  -- Lists must replace the defaults rather than merge by index.
+  local note_identifiers = opts.note and opts.note.identifiers
+
   --------------------------
   -- Merge with defaults. --
   --------------------------
@@ -70,6 +73,9 @@ config.normalize = function(opts, defaults)
   opts.frontmatter = tbl_override(defaults.frontmatter, opts.frontmatter)
   opts.search = tbl_override(defaults.search, opts.search)
   opts.note = tbl_override(defaults.note, opts.note)
+  if note_identifiers ~= nil then
+    opts.note.identifiers = vim.deepcopy(note_identifiers)
+  end
   opts.link = tbl_override(defaults.link, opts.link)
   opts.unique_note = tbl_override(defaults.unique_note, opts.unique_note)
   opts.sync = tbl_override(defaults.sync, opts.sync)

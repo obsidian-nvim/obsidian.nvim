@@ -631,25 +631,24 @@ local function process_search_results(cc, results)
         end
       end
 
-      -- Collect all valid aliases for the note, including ID, title, aliases, and filename stem.
-      local aliases = { tostring(note.id), note:display_name() }
+      -- The filename always identifies a note; frontmatter identifiers are configurable.
+      local identifiers = note:identifiers()
       if note.path then
-        aliases[#aliases + 1] = note.path.stem
+        identifiers[#identifiers + 1] = note.path.stem
       end
-      vim.list_extend(aliases, note.aliases)
-      vim.list.unique(aliases)
+      identifiers = require("obsidian.note.identifiers").unique(identifiers)
 
-      for _, alias in ipairs(aliases) do
-        add_alias(alias)
-        local alias_case_matched = util.match_case(cc.search, alias)
+      for _, identifier in ipairs(identifiers) do
+        add_alias(identifier)
+        local case_matched = util.match_case(cc.search, identifier)
 
         if
-          alias_case_matched ~= nil
-          and alias_case_matched ~= alias
-          and not vim.list_contains(note.aliases, alias_case_matched)
+          case_matched ~= nil
+          and case_matched ~= identifier
+          and not vim.list_contains(identifiers, case_matched)
           and Obsidian.opts.completion.match_case
         then
-          add_alias(alias_case_matched)
+          add_alias(case_matched)
         end
       end
 

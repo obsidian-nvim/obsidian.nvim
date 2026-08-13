@@ -105,6 +105,60 @@ T["find_outgoing"]["finds plain-text mention of another note"] = function()
   eq(true, found)
 end
 
+T["find_outgoing"]["quick switch recognizes configured identifiers"] = function()
+  local root = child.Obsidian.dir
+  h.write("---\ntitle: foo bar\n---\nBody", root / "12345678.md")
+  h.write("[[foo bar]] [[missing]]", root / "source.md")
+  child.lua [[Obsidian.opts.note.identifiers = { "id", "aliases", "title" }]]
+  setup_cache()
+
+  child.lua [[
+    local picker = require "obsidian.picker"
+    local original_select = picker.select
+    picker.select = function(values) _G.picked_values = values end
+    assert(require("obsidian.cache").find_files { query = "FOO" })
+    _G.title_entries = _G.picked_values
+    assert(require("obsidian.cache").find_files { show_existing_only = false })
+    _G.all_entries = _G.picked_values
+    picker.select = original_select
+  ]]
+  local entries = child.lua_get [[_G.title_entries]]
+  eq(1, #entries)
+  eq("12345678 | foo bar", entries[1].text)
+  eq(tostring(root / "12345678.md"), entries[1].filename)
+  local all = child.lua_get [[_G.all_entries]]
+  eq(
+    false,
+    vim.iter(all):any(function(entry)
+      return entry.text == "foo bar" and entry.user_data.missing
+    end)
+  )
+  eq(
+    true,
+    vim.iter(all):any(function(entry)
+      return entry.text == "missing" and entry.user_data.missing
+    end)
+  )
+end
+
+T["find_outgoing"]["rebuilds cached symbols when configured identifiers change"] = function()
+  local root = child.Obsidian.dir
+  h.write("---\ntitle: Custom Title\n---\n", root / "target.md")
+  h.write("# Source\n", root / "source.md")
+  child.cmd("edit " .. tostring(root / "source.md"))
+  setup_cache()
+
+  local has_title = [[
+    vim.iter(require("obsidian.note.link_suggestion").symbols(vim.api.nvim_buf_get_name(0)))
+      :any(function(symbol) return symbol.text == "Custom Title" end)
+  ]]
+  eq(false, child.lua_get(has_title))
+  child.lua [[table.insert(Obsidian.opts.note.identifiers, "title")]]
+  eq(true, child.lua_get(has_title))
+  child.lua [[table.remove(Obsidian.opts.note.identifiers)]]
+  eq(false, child.lua_get(has_title))
+end
+
 T["find_outgoing"]["applies selected target without reopening target picker"] = function()
   local root = child.Obsidian.dir
   h.write("# Target\n", root / "target.md")

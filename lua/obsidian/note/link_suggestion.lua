@@ -86,7 +86,7 @@ end
 
 symbol_index = require("obsidian.cache.volatile").vault_index {
   version = function(context)
-    return context.generation
+    return { context.generation, context.identifiers }
   end,
   build = function(context, done)
     local cache = require "obsidian.cache"
@@ -98,12 +98,13 @@ symbol_index = require("obsidian.cache.volatile").vault_index {
 
     ---@type table<string, obsidian.note.LinkSuggestionSymbol>
     local by_text = {}
+    local note_identifiers = require "obsidian.note.identifiers"
     for path, row in pairs(rows) do
       path = vim.fs.normalize(path)
       if not context.workspace or is_note(path, context.workspace) then
         add_symbol(by_text, basename(path), path)
-        for _, alias in ipairs(row.aliases or {}) do
-          add_symbol(by_text, alias, path)
+        for _, identifier in ipairs(note_identifiers.from_cache(path, row)) do
+          add_symbol(by_text, identifier, path)
         end
       end
     end
@@ -127,6 +128,7 @@ function M.symbols(path, opts)
   local all_symbols
   symbol_index:get(Workspace.dir(path), {
     generation = cache.generation(),
+    identifiers = vim.deepcopy(Obsidian.opts.note and Obsidian.opts.note.identifiers),
     workspace = Workspace.find(path),
   }, function(value)
     all_symbols = value
