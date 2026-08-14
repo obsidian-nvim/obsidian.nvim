@@ -35,6 +35,7 @@ for _, name in ipairs {
   "add_tag",
   "backlink_suggestions",
   "delete_note",
+  "extract_attachment_text",
   "extract_note",
   "insert_link",
   "insert_tag",

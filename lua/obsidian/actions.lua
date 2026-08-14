@@ -831,6 +831,37 @@ M.add_attachment = function(src, opts)
   end)
 end
 
+---@param bufnr integer?
+---@param position lsp.Position?
+M.extract_attachment_text = function(bufnr, position)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  local _, _, _, ref = api.cursor_link(bufnr, position)
+  if not ref then
+    return log.warn "No attachment link found under cursor"
+  end
+
+  local path, resolve_err = attachment._resolve(ref.target, { bufnr = bufnr })
+  if not path then
+    return log.warn("Cannot resolve attachment '%s': %s", ref.target, resolve_err or "attachment not found")
+  end
+
+  local extract = require "obsidian.extract"
+  local ok, reason = extract.can_extract(path)
+  if not ok then
+    return log.warn("Cannot extract text from '%s': %s", path, reason)
+  end
+
+  log.info("Extracting text from '%s'", path)
+  extract.extract(path, function(err, result)
+    if err then
+      return log.err("Failed to extract text from '%s': %s", path, err)
+    end
+    assert(result, "missing extraction result")
+    vim.fn.setreg('"', result.text)
+    log.info 'Extracted text saved to register "'
+  end)
+end
+
 M.toggle_recording = function()
   require("obsidian.core-plugins.audio_recorder").toggle()
 end
