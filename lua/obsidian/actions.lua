@@ -437,6 +437,10 @@ end
 ---@param bufnr integer
 ---@return obsidian.Range?
 local function selection_range(viz, bufnr)
+  if viz.range then
+    return viz.range
+  end
+
   local line = vim.api.nvim_buf_get_lines(bufnr, viz.cerow - 1, viz.cerow, false)[1]
   if not line then
     return
@@ -479,6 +483,7 @@ local function selection_from_range(range, bufnr)
   return {
     lines = text,
     selection = table.concat(text, "\n"),
+    range = Range.from_lsp(range, "utf-8"),
     csrow = range.start.line + 1,
     cscol = range.start.character + 1,
     cerow = range["end"].line + 1,
@@ -502,17 +507,19 @@ local function current_word_selection(bufnr)
     if not start_col then
       return
     end
+    end_col = assert(end_col, "word end is required")
     if start_col - 1 <= col and col < end_col then
       return {
         lines = { line },
         selection = word,
+        range = Range.new(row - 1, start_col - 1, row - 1, end_col),
         csrow = row,
         cscol = start_col,
         cerow = row,
-        cecol = utf8_char_start(line, assert(end_col, "word end is required")),
+        cecol = utf8_char_start(line, end_col),
       }
     end
-    search_from = assert(end_col, "word end is required") + 1
+    search_from = end_col + 1
   end
 end
 

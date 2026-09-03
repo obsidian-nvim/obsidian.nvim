@@ -33,6 +33,7 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 ---@class obsidian.api.Selection
 ---@field lines string[]
 ---@field selection string
+---@field range obsidian.Range 0-based, end-exclusive byte range.
 ---@field csrow integer
 ---@field cerow integer
 ---@field cecol integer
@@ -648,6 +649,10 @@ end
 --- text api ---
 ----------------
 
+local function is_visual_mode(mode)
+  return mode == "v" or mode == "V" or mode == "\22"
+end
+
 --- Get the current visual selection of text and exit visual mode.
 ---
 ---@param opts { strict: boolean|? }|?
@@ -661,11 +666,13 @@ M.get_visual_selection = function(opts)
   -- use 'gv' to reselect the text
   local _, csrow, cscol, cerow, cecol
   local mode = vim.fn.mode()
-  if opts.strict and not vim.endswith(string.lower(mode), "v") then
+  local active = is_visual_mode(mode)
+  local region_type = active and mode or vim.fn.visualmode()
+  if opts.strict and not active then
     return
   end
 
-  if mode == "v" or mode == "V" or mode == "" then
+  if active then
     -- if we are in visual mode use the live position
     _, csrow, cscol, _ = unpack(vim.fn.getpos ".")
     _, cerow, cecol, _ = unpack(vim.fn.getpos "v")
@@ -694,7 +701,7 @@ M.get_visual_selection = function(opts)
   -- When the whole line is selected via visual line mode ("V"), cscol / cecol will be equal to "v:maxcol"
   -- for some odd reason. So change that to what they should be here. See ':h getpos' for more info.
   local maxcol = vim.api.nvim_get_vvar "maxcol"
-  if mode == "V" then
+  if region_type == "V" then
     -- visual line doesn't provide columns
     cscol = 1
     cecol = vim.fn.strlen(lines[#lines] or "")
@@ -743,6 +750,7 @@ M.get_visual_selection = function(opts)
   return {
     lines = lines,
     selection = selection,
+    range = Range.new(csrow - 1, cscol - 1, cerow - 1, end_col_for_extraction - 1),
     csrow = csrow,
     cscol = cscol,
     cerow = cerow,
