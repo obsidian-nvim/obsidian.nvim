@@ -138,6 +138,8 @@ There's one entry point user command for this plugin: `Obsidian`
   - to rename the element under the cursor (note link, attachment, block id, heading, footnote, tag), call `vim.lsp.buf.rename` or use `grn`
 - `:Obsidian toggle_checkbox` - cycle through checkbox options
 
+With daily notes enabled, `vim.lsp.buf.definition()` on a `YYYY-MM-DD` frontmatter value whose key has type `date` in the vault's `.obsidian/types.json` opens its daily note (prompting before creating a missing note). Date properties are not yet included in backlinks.
+
 #### Visual mode commands
 
 - `:Obsidian extract_note [TITLE]` - extract the visually selected text into a new note and link to it
