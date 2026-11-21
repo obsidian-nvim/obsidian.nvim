@@ -20,6 +20,7 @@ local block_ids = require "obsidian.parse.block_id"
 local fs = require "obsidian.fs"
 local text_insertion = require "obsidian.util.text_insertion"
 local api = require "obsidian.api"
+local prompts = require "obsidian.editor.prompt"
 local is_note = require("obsidian.filetypes").is_note
 local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
@@ -385,7 +386,7 @@ local function prompt_for_valid_filename(invalid_name)
   local current = invalid_name
 
   while true do
-    local input = api.input("Enter filename", { default = current, completion = "file" })
+    local input = prompts.input("Enter filename", { default = current, completion = "file" })
     if not input then
       error "Aborted"
     end

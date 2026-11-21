@@ -4,6 +4,7 @@ local M = require "obsidian.templates"
 local moment = require "obsidian.lib.moment"
 local Note = require "obsidian.note"
 local api = require "obsidian.api"
+local editor_prompt = require "obsidian.editor.prompt"
 require "obsidian.client"
 
 ---Get a template context from a client.
@@ -22,14 +23,14 @@ end
 T["substitute_template_variables()"] = new_set()
 
 T["substitute_template_variables()"]["should replace multiple unknown variables using their original positions"] = function()
-  local original_input = api.input
+  local original_input = editor_prompt.input
   local prompts = {}
-  api.input = function(prompt)
+  editor_prompt.input = function(prompt)
     prompts[#prompts + 1] = prompt
     return ({ first = "Alice", second = "Bob" })[prompt:match "'([^']+)' "]
   end
   local ok, result = pcall(M.substitute_template_variables, "{{first}} and {{second}}", tmp_template_context())
-  api.input = original_input
+  editor_prompt.input = original_input
   if not ok then
     error(result)
   end
@@ -38,14 +39,14 @@ T["substitute_template_variables()"]["should replace multiple unknown variables 
 end
 
 T["substitute_template_variables()"]["should not reprocess replacement values"] = function()
-  local original_input = api.input
+  local original_input = editor_prompt.input
   local prompts = 0
-  api.input = function()
+  editor_prompt.input = function()
     prompts = prompts + 1
     return "100% {{literal}}"
   end
   local ok, result = pcall(M.substitute_template_variables, "{{unknown}} {{title}}", tmp_template_context())
-  api.input = original_input
+  editor_prompt.input = original_input
   if not ok then
     error(result)
   end
@@ -54,12 +55,12 @@ T["substitute_template_variables()"]["should not reprocess replacement values"] 
 end
 
 T["substitute_template_variables()"]["should preserve skipped variables next to replacements"] = function()
-  local original_input = api.input
-  api.input = function(prompt)
+  local original_input = editor_prompt.input
+  editor_prompt.input = function(prompt)
     return prompt:find("second", 1, true) and "Bob" or nil
   end
   local ok, result = pcall(M.substitute_template_variables, "{{first}} {{second}}", tmp_template_context())
-  api.input = original_input
+  editor_prompt.input = original_input
   if not ok then
     error(result)
   end
@@ -67,13 +68,13 @@ T["substitute_template_variables()"]["should preserve skipped variables next to 
 end
 
 T["substitute_template_variables()"]["should allow escaped literal braces without prompting"] = function()
-  local original_input = api.input
-  api.input = function()
+  local original_input = editor_prompt.input
+  editor_prompt.input = function()
     error "escaped braces must not prompt"
   end
   local ok, result =
     pcall(M.substitute_template_variables, [[\{{date\}} \{{unknown\}} \{{ \}} {{}}]], tmp_template_context())
-  api.input = original_input
+  editor_prompt.input = original_input
   if not ok then
     error(result)
   end

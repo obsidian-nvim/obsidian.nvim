@@ -17,6 +17,9 @@ local Range = require "obsidian.range"
 local parse_refs = require "obsidian.parse.refs"
 local parse_tags = require "obsidian.parse.tags"
 local parse_tasks = require "obsidian.parse.line.tasks"
+local platform = require "obsidian.platform"
+local prompts = require "obsidian.editor.prompt"
+local runtime = require "obsidian.runtime"
 
 ---@class obsidian.link.FormatLinkOpts : obsidian.link.LinkCreationOpts
 ---@field path string
@@ -40,7 +43,15 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 
 ---@alias obsidian.selection obsidian.api.Selection
 
+-- Compatibility exports. Internal callers use the owning modules directly.
 M.dir = fs.dir
+M.docs_dir = runtime.docs_dir
+M.get_plugin_info = runtime.get_plugin_info
+M.get_os = platform.get_os
+---@alias obsidian.api.OSType obsidian.platform.OSType
+M.OSType = platform.OSType
+M.input = prompts.input
+M.confirm = prompts.confirm
 
 --- Get the normalized options for a workspace without changing the active workspace.
 ---@param workspace obsidian.Workspace|?
@@ -788,54 +799,6 @@ M.get_open_strategy = function(opt)
     log.err("undefined open strategy '%s'", opt)
     return "e "
   end
-end
-
-------------------
---- UI helpers ---
-------------------
-
-local INPUT_CANCELLED = "~~~INPUT-CANCELLED~~~"
-
---- Prompt user for an input. Returns nil if canceled, otherwise a string (possibly empty).
----
----@param prompt string
----@param opts { completion: string|?, default: string|? }|?
----
----@return string|?
-M.input = function(prompt, opts)
-  opts = opts or {}
-
-  if not vim.endswith(prompt, ": ") then
-    prompt = prompt .. ": "
-  end
-
-  local input = vim.trim(
-    vim.fn.input { prompt = prompt, completion = opts.completion, default = opts.default, cancelreturn = INPUT_CANCELLED }
-  )
-
-  if input ~= INPUT_CANCELLED then
-    return input
-  else
-    return nil
-  end
-end
-
---- Prompt user for a confirmation.
----@return "Yes"|"No"|string|nil
-M.confirm = function(prompt, choices)
-  choices = choices or "&Yes\n&No"
-  local choices_tbl = vim.split(choices, "\n")
-  choices_tbl = vim.tbl_map(function(choice)
-    local str = choice:gsub("&", "")
-    return str
-  end, choices_tbl)
-
-  local choice_idx = vim.fn.confirm(prompt, choices)
-  local user_choice = choices_tbl[choice_idx]
-  if not user_choice then
-    return nil
-  end
-  return user_choice
 end
 
 --- Get the icon associated with a path.

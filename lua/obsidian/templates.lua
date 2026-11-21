@@ -3,6 +3,7 @@ local Note = require "obsidian.note"
 local util = require "obsidian.util"
 local fs = require "obsidian.fs"
 local api = require "obsidian.api"
+local prompts = require "obsidian.editor.prompt"
 
 local M = {}
 
@@ -86,7 +87,7 @@ M.substitute_template_variables = function(text, ctx)
         elseif type(subst) == "string" then
           value = subst
         else
-          value = api.input(string.format("Enter value for '%s' (<cr> to skip): ", key))
+          value = prompts.input(string.format("Enter value for '%s' (<cr> to skip): ", key))
         end
         result[#result + 1] = value and #value > 0 and value or raw
         pos = close + 2
