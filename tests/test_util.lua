@@ -26,6 +26,17 @@ end
 
 T["preview_path"] = new_set()
 
+T["preview_path"]["previews binary attachments containing NUL bytes"] = function()
+  local path = vim.fn.tempname() .. ".png"
+  M.write_file(path, "header\0data\nsecond\0line\n")
+
+  local preview = picker_util.preview_path(path)
+  eq({ "header\0data", "second\0line" }, vim.api.nvim_buf_get_lines(preview.buf, 0, -1, false))
+
+  vim.api.nvim_buf_delete(preview.buf, { force = true })
+  vim.fn.delete(path)
+end
+
 T["preview_path"]["lists directory contents and marks folders"] = function()
   local dir = Path.temp { suffix = "-obsidian-preview" }
   dir:mkdir { parents = true }

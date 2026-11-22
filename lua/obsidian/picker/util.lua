@@ -22,7 +22,12 @@ M.preview_path = function(path)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, entries)
     vim.bo[buf].filetype = "directory"
   else
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.fn.readfile(path))
+    local lines = vim.fn.readfile(path)
+    -- readfile() represents NUL bytes as newlines within a line; restore them for the buffer API.
+    for i, line in ipairs(lines) do
+      lines[i] = line:gsub("\n", "\0")
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     local filetype = vim.filetype.match { filename = path }
     if filetype then
       vim.bo[buf].filetype = filetype
