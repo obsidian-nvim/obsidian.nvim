@@ -20,15 +20,6 @@ local list_items = require "obsidian.parse.line.list_items"
 local tag_module = require "obsidian.tag"
 local link_suggestion = require "obsidian.note.link_suggestion"
 
----@class obsidian.actions.PropertyRecord
----@field path string
----@field display_name string
----@field properties table<string, any>
-
----@class obsidian.actions.PropertyCount
----@field name string
----@field count integer number of notes carrying the key or value
-
 ---@param entry obsidian.picker.Entry
 ---@return obsidian.picker.PreviewSpec
 local function preview_entry(entry)
@@ -1504,87 +1495,20 @@ M.search_tags = function(tags)
   end
 end
 
----@param counts table<string, integer>
----@return obsidian.actions.PropertyCount[]
-local function sorted_counts(counts)
-  local entries = {}
-  for name, count in pairs(counts) do
-    entries[#entries + 1] = { name = name, count = count }
-  end
-  table.sort(entries, function(a, b)
-    return a.name < b.name
-  end)
-  return entries
-end
-
----@param entry obsidian.actions.PropertyCount
+---@param entry obsidian.properties.Count
 ---@return string
 local function format_count(entry)
   return string.format("%s (%d)", entry.name, entry.count)
 end
 
----@param records obsidian.actions.PropertyRecord[]
----@param key     string
----@return obsidian.actions.PropertyCount[]
-local function collect_property_values(records, key)
-  ---@type table<string, integer>
-  local counts = {}
-  for _, record in ipairs(records) do
-    local value = record.properties[key]
-    if value ~= nil and value ~= vim.NIL then
-      -- A note counts once per value, however often the value repeats in it.
-      ---@type table<string, boolean>
-      local seen = {}
-      if vim.islist(value) then
-        for _, item in ipairs(value) do
-          if item ~= vim.NIL then
-            seen[tostring(item)] = true
-          end
-        end
-      else
-        seen[tostring(value)] = true
-      end
-      for v in pairs(seen) do
-        counts[v] = (counts[v] or 0) + 1
-      end
-    end
-  end
-  return sorted_counts(counts)
-end
-
----@param record obsidian.actions.PropertyRecord
----@param key    string
----@param value  string
----@return boolean
-local function record_has_property_value(record, key, value)
-  local prop = record.properties[key]
-  if prop == nil or prop == vim.NIL then
-    return false
-  end
-  if vim.islist(prop) then
-    for _, item in ipairs(prop) do
-      if item ~= vim.NIL and tostring(item) == value then
-        return true
-      end
-    end
-    return false
-  end
-  return tostring(prop) == value
-end
-
----@param records obsidian.actions.PropertyRecord[]
----@param key     string
----@param value   string
-local function gather_property_picker_list(records, key, value)
+---@param properties obsidian.properties.Catalog
+---@param key string
+---@param value string
+local function pick_matching_notes(properties, key, value)
   ---@type obsidian.picker.Entry[]
   local entries = {}
-  for _, record in ipairs(records) do
-    if record_has_property_value(record, key, value) then
-      entries[#entries + 1] = {
-        text = record.display_name,
-        filename = record.path,
-      }
-    end
+  for _, note in ipairs(properties.notes(key, value)) do
+    entries[#entries + 1] = { text = note.display_name, filename = note.path }
   end
 
   if vim.tbl_isempty(entries) then
@@ -1607,10 +1531,10 @@ local function gather_property_picker_list(records, key, value)
   end)
 end
 
----@param records obsidian.actions.PropertyRecord[]
----@param key     string
-local function pick_property_value(records, key)
-  local values = collect_property_values(records, key)
+---@param properties obsidian.properties.Catalog
+---@param key string
+local function pick_property_value(properties, key)
+  local values = properties.values(key)
   if vim.tbl_isempty(values) then
     log.warn "No values found for that property"
     return
@@ -1619,81 +1543,8 @@ local function pick_property_value(records, key)
   picker.select(values, { prompt = key, format_item = format_count }, function(items)
     local value = items and items[1]
     if value then
-      gather_property_picker_list(records, key, value.name)
+      pick_matching_notes(properties, key, value.name)
     end
-  end)
-end
-
----@param notes obsidian.Note[]
----@return obsidian.actions.PropertyRecord[]
-local function property_records_from_notes(notes)
-  local records = {}
-  for _, note in ipairs(notes) do
-    local properties = vim.deepcopy(note.metadata or {})
-    if #note.aliases == 0 then
-      properties.aliases = nil
-    end
-    if #note.tags == 0 then
-      properties.tags = nil
-    end
-    records[#records + 1] = {
-      path = tostring(note.path),
-      display_name = note:display_name(),
-      properties = properties,
-    }
-  end
-  return records
-end
-
----@param rows table<string, table>
----@return obsidian.actions.PropertyRecord[]
-local function property_records_from_cache(rows)
-  local cache = require "obsidian.cache"
-  local records = {}
-  for path, row in pairs(rows) do
-    local display_name = (row.id and tostring(row.id))
-      or (row.aliases and row.aliases[#row.aliases])
-      or cache.notes.basename(path)
-    records[#records + 1] = {
-      path = path,
-      display_name = display_name,
-      properties = row.properties or {},
-    }
-  end
-  return records
-end
-
----@param records obsidian.actions.PropertyRecord[]
----@return obsidian.actions.PropertyCount[]
-local function collect_property_keys(records)
-  ---@type table<string, integer>
-  local counts = {}
-  for _, record in ipairs(records) do
-    for k, _ in pairs(record.properties) do
-      counts[k] = (counts[k] or 0) + 1
-    end
-  end
-  return sorted_counts(counts)
-end
-
---- Enumerate notes for the properties picker. Prefers the vault-wide note
---- cache (already kept live by file-watch events) over re-scanning and
---- re-parsing every note on each invocation.
----
----@param callback fun(keys: obsidian.actions.PropertyCount[], records: obsidian.actions.PropertyRecord[])
-local function list_properties_async(callback)
-  local cache = require "obsidian.cache"
-  if cache.is_enabled() then
-    cache.when_ready(function()
-      local records = property_records_from_cache(cache.notes.all())
-      callback(collect_property_keys(records), records)
-    end)
-    return
-  end
-
-  search.find_notes_async("", function(notes)
-    local records = property_records_from_notes(notes)
-    callback(collect_property_keys(records), records)
   end)
 end
 
@@ -1703,21 +1554,21 @@ end
 ---@param key   string |?
 ---@param value string |?
 M.search_properties = function(key, value)
-  list_properties_async(function(keys, records)
+  require("obsidian.properties").load(function(properties)
     if key and value then
-      gather_property_picker_list(records, key, value)
+      pick_matching_notes(properties, key, value)
       return
     end
 
     if key then
-      pick_property_value(records, key)
+      pick_property_value(properties, key)
       return
     end
 
-    picker.select(keys, { prompt = "Properties", format_item = format_count }, function(items)
+    picker.select(properties.keys(), { prompt = "Properties", format_item = format_count }, function(items)
       local chosen_key = items and items[1]
       if chosen_key then
-        pick_property_value(records, chosen_key.name)
+        pick_property_value(properties, chosen_key.name)
       end
     end)
   end)
