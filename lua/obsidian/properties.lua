@@ -1,4 +1,6 @@
 --- Vault frontmatter vocabulary, independent of picker and completion UI.
+local filetypes = require "obsidian.filetypes"
+local fs = require "obsidian.util.fs"
 local M = {}
 
 ---@class obsidian.properties.Note
@@ -88,11 +90,13 @@ end
 --- Load once per interaction; all three queries see the same notes. Without a
 --- metadata cache this searches the vault, so don't call it on every keystroke.
 ---@param callback fun(properties: obsidian.properties.Catalog)
-function M.load(callback)
+---@param dir? obsidian.Path Workspace of the requesting buffer.
+function M.load(callback, dir)
+  dir = dir or require("obsidian.api").resolve_workspace_dir()
   local cache = require "obsidian.cache"
   ---@type obsidian.properties.Record[]
   local records = {}
-  if cache.is_enabled() then
+  if cache.is_enabled() and tostring(dir) == tostring(Obsidian.dir) then
     cache.when_ready(function()
       for path, row in pairs(cache.notes.all()) do
         records[#records + 1] = {
@@ -108,7 +112,6 @@ function M.load(callback)
     return
   end
 
-  local dir = require("obsidian.api").resolve_workspace_dir()
   require("obsidian.search").find_notes_async("", function(notes)
     for _, note in ipairs(notes) do
       local properties = vim.tbl_extend("force", {}, note.metadata or {})
@@ -123,6 +126,38 @@ function M.load(callback)
     end
     callback(catalog(records))
   end, { dir = dir })
+end
+
+-- Retain just the vocabulary, not all notes, between completion requests. The
+-- index also coalesces requests arriving during the first uncached vault scan.
+local fields = require("obsidian.cache.volatile").vault_index {
+  version = function()
+    return require("obsidian.cache").generation()
+  end,
+  matches = function(root, events)
+    local function touches(path)
+      return path and filetypes.is_note(path) and fs.is_subpath(path, root)
+    end
+    for _, event in ipairs(events) do
+      if touches(event.path) or touches(event.old_path) or touches(event.new_path) then
+        return true
+      end
+    end
+    return false
+  end,
+  build = function(dir, done)
+    M.load(function(properties)
+      done(properties.keys())
+    end, dir)
+  end,
+}
+
+---@param dir obsidian.Path
+---@param callback fun(keys: obsidian.properties.Count[])
+function M.fields(dir, callback)
+  fields:get(tostring(dir), dir, function(keys)
+    callback(keys or {})
+  end)
 end
 
 return M

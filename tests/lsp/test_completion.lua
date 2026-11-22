@@ -154,6 +154,71 @@ end
 
 T["completion"] = MiniTest.new_set()
 
+local function property_items(row, col)
+  local items = {}
+  for _, item in ipairs(run_completion(row, col).items) do
+    if item.kind == vim.lsp.protocol.CompletionItemKind.Property then
+      items[item.label] = item
+    end
+  end
+  return items
+end
+
+for _, backend in ipairs { "scan", "cache" } do
+  T["completion"][backend .. ": completes property fields against the live frontmatter"] = function()
+    h.mock_vault_contents(child.Obsidian.dir, {
+      ["sample.md"] = "---\nstatus: ready\nproject: test\n---",
+      ["editing.md"] = "---\n---",
+    })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+    if backend == "cache" then
+      h.child_setup_cache(child)
+    end
+    child.lua [[
+      local search = require "obsidian.search"
+      local find = search.find_notes_async
+      _G.scan_count = 0
+      search.find_notes_async = function(...)
+        _G.scan_count = _G.scan_count + 1
+        return find(...)
+      end
+    ]]
+    child.api.nvim_buf_set_lines(0, 1, 1, false, { "stale: keep # comment", '"project": unsaved' })
+    local items = property_items(1, 2)
+    eq(nil, items.project)
+    accept_completion(assert(items.status, "expected a vault field before the colon"))
+    eq({ "status: keep # comment" }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+
+    child.api.nvim_buf_set_lines(0, 1, 2, false, { "" })
+    items = property_items(1, 0)
+    eq("aliases: ", items.aliases.textEdit.newText)
+    accept_completion(assert(items.status, "expected a vault field on a blank line"))
+    eq({ "status: " }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+    eq(backend == "scan" and 1 or 0, child.lua_get "_G.scan_count")
+
+    child.lua [[
+      local path = tostring(Obsidian.dir / "sample.md")
+      vim.fn.writefile({ "---", "priority: high", "---" }, path)
+      require("obsidian.lsp.handlers.did_change_watched_files") {
+        changes = { { uri = vim.uri_from_fname(path), type = vim.lsp.protocol.FileChangeType.Changed } },
+      }
+    ]]
+    items = property_items(1, 2)
+    eq(nil, items.status)
+    eq("priority", items.priority.label)
+  end
+end
+
+T["completion"]["does not offer fields in values, indented lines, comments, delimiters or Markdown"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["editing.md"] = "---\nstatus: work\nouter:\n  nested\n# comment\n- list item\n---\nstatus",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  for _, pos in ipairs { { 0, 0 }, { 1, 10 }, { 3, 4 }, { 4, 3 }, { 5, 3 }, { 6, 0 }, { 7, 2 } } do
+    eq({}, property_items(pos[1], pos[2]))
+  end
+end
+
 T["completion"]["triggers on [^ with new footnote first, then numeric order"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "claim[^\n\n[^10]: tenth\n[^1]: https://neovim.io\n[^2]: second",

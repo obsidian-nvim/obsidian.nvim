@@ -4,6 +4,7 @@ local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
 local Footnote = require "obsidian.completion.sources.footnotes"
 local docs = require "obsidian.completion.docs"
+local Fields = require "obsidian.completion.sources.fields"
 local Link = require "obsidian.link"
 local Section = require "obsidian.section"
 
@@ -100,7 +101,7 @@ return function(params, callback, _)
 
   local request = build_request(params)
 
-  local sources = { Ref, Tag, Footnote }
+  local sources = { Ref, Tag, Footnote, Fields }
   if Obsidian.opts.completion.create_new then
     sources[#sources + 1] = NewNote
   end
