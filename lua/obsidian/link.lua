@@ -116,12 +116,13 @@ M.missing_link_path = function(location, source_file)
   return missing_note_path(location, source_file)
 end
 
---- TODO: use in definition handler later,
-
+---Resolve direct targets and return search options only for note fallbacks.
 ---@param location string
----@param source_path string|? path of the note containing the link, used to resolve relative paths.
----@return string|?
-M.resolve_link_path = function(location, source_path)
+---@param source_path string? Path of the note containing the link.
+---@return string? path
+---@return { dir: obsidian.Path, buf_dir: string? }? search_opts
+---@return string? query
+local function resolve_direct(location, source_path)
   if uri.is_uri(location) then
     return nil
   end
@@ -160,13 +161,57 @@ M.resolve_link_path = function(location, source_path)
     end
   end
 
-  local notes = search.resolve_note(location, {
-    dir = workspace_dir,
-    buf_dir = current_dir,
-  })
+  return nil, { dir = workspace_dir, buf_dir = current_dir }, location
+end
 
-  if not vim.tbl_isempty(notes) and notes[1] ~= nil then
-    return tostring(notes[1].path)
+---@param location string
+---@param source_path string? Path of the note containing the link.
+---@return string?
+M.resolve_link_path = function(location, source_path)
+  local path, opts, query = resolve_direct(location, source_path)
+  if opts and query then
+    local notes = search.resolve_note(query, opts)
+    return notes[1] and tostring(notes[1].path)
+  end
+  return path
+end
+
+---Return an async resolver for one document-link request. Callbacks run once on
+---the main loop; as with the sync resolver, a timed-out note search is a miss.
+---@param source_path string
+---@return fun(location: string, callback: fun(path: string?))
+M.new_path_resolver = function(source_path)
+  local resolve_note = search.new_note_resolver()
+  return function(location, callback)
+    local path, opts, query = resolve_direct(location, source_path)
+    if not (opts and query) then
+      vim.schedule(function()
+        callback(path)
+      end)
+      return
+    end
+
+    local done = false
+    -- The note resolver schedules its result callback, so start the timer
+    -- only once the search has been successfully launched.
+    ---@type uv.uv_timer_t?
+    local timer
+    resolve_note(query, function(notes)
+      if done then
+        return
+      end
+      done = true
+      if timer and not timer:is_closing() then
+        timer:close()
+      end
+      callback(notes[1] and tostring(notes[1].path))
+    end, opts)
+    timer = vim.defer_fn(function()
+      if not done then
+        done = true
+        callback(nil)
+      end
+    end, 1000)
   end
 end
 

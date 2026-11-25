@@ -146,7 +146,11 @@ There's one entry point user command for this plugin: `Obsidian`
 - `:Obsidian link_new [TITLE]` - create a new note and link it to an inline visual selection of text
   - if title is not given, selected text is used
 
-### LSP code actions
+### LSP
+
+Document links resolve repeated targets once per request, without synchronously waiting on vault searches.
+
+#### Code actions
 
 - Use `gra` or `:=vim.lsp.buf.code_action()` to trigger note specific actions.
 - See [LSP code actions](https://obsidian-nvim.github.io/obsidian.nvim/LSP#code-actions) and [Actions](https://obsidian-nvim.github.io/obsidian.nvim/Actions) for more info.
