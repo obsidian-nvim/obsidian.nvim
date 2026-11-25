@@ -226,13 +226,13 @@ end
 
 ---@param root string|obsidian.Path
 ---@param opts obsidian.fs.WalkOpts?
----@return fun(): obsidian.fs.WalkEntry?, boolean
+---@return fun(): (obsidian.fs.WalkEntry?, boolean)
 ---@return obsidian.config.SortBy|false
 local function scanner(root, opts)
   opts = opts or {}
   ---@cast opts obsidian.fs.WalkOpts
   root = vim.fs.normalize(vim.fs.abspath(tostring(root)))
-  local is_gitignored = opts.gitignore == false and nil or gitignore_checker(root)
+  local is_gitignored = opts.gitignore ~= false and gitignore_checker(root)
   local use_configured_ignores = opts.ignore ~= false and is_in_vault(root)
   local entry_type = opts.type or "file"
   local sort_by = opts.sort_by
@@ -376,19 +376,15 @@ M.find_files = function(root, opts)
   return paths
 end
 
---- Collect files without blocking the event loop for the whole traversal.
----
---- The scan is split into batches and the final callback receives the same
---- deterministically sorted result as `find_files()`.
----
 ---@param root string|obsidian.Path
----@param opts obsidian.fs.FindAsyncOpts?
----@param callback fun(paths: string[])
+---@param opts obsidian.fs.FindAsyncOpts
+---@param on_entry fun(entry: obsidian.fs.WalkEntry)
+---@param on_done fun(sort_by: obsidian.config.SortBy|false)
 ---@return fun() cancel
-M.find_files_async = function(root, opts, callback)
-  opts = opts or {}
-  local next_entry, sort_by = scanner(root, opts)
-  local entries = {}
+local function scan_async(root, opts, on_entry, on_done)
+  local next_entry
+  ---@type obsidian.config.SortBy|false
+  local sort_by = false
   local batch_size = math.max(1, opts.batch_size or 200)
   local cancelled = false
 
@@ -396,28 +392,66 @@ M.find_files_async = function(root, opts, callback)
     if cancelled then
       return
     end
+    if not next_entry then
+      next_entry, sort_by = scanner(root, opts)
+    end
 
     for _ = 1, batch_size do
       local entry, done = next_entry()
       if entry then
-        entries[#entries + 1] = entry
+        on_entry(entry)
       end
-      if done then
-        sort_entries(entries, opts, sort_by)
-        callback(vim.tbl_map(function(item)
-          return item.path
-        end, entries))
+      if cancelled then
+        return
+      elseif done then
+        on_done(sort_by)
         return
       end
     end
 
-    vim.schedule(step)
+    -- A timer returns control to libuv, unlike a chain of scheduled callbacks.
+    vim.defer_fn(step, 0)
   end
 
-  vim.schedule(step)
+  vim.defer_fn(step, 0)
   return function()
     cancelled = true
   end
+end
+
+---Visit entries in batches without sorting or collecting the result.
+---Visitor and completion callbacks run on the main loop. Cancellation prevents
+---any further calls, including completion.
+---@param root string|obsidian.Path
+---@param opts obsidian.fs.FindAsyncOpts
+---@param visit fun(path: string)
+---@param on_done fun()
+---@return fun() cancel
+M.walk_async = function(root, opts, visit, on_done)
+  return scan_async(root, vim.tbl_extend("force", opts, { sort_by = false }), function(entry)
+    visit(entry.path)
+  end, function()
+    on_done()
+  end)
+end
+
+--- Collect files without blocking the event loop for the whole traversal.
+--- The final callback receives the same result as `find_files()`.
+---@param root string|obsidian.Path
+---@param opts obsidian.fs.FindAsyncOpts?
+---@param callback fun(paths: string[])
+---@return fun() cancel
+M.find_files_async = function(root, opts, callback)
+  opts = opts or {}
+  local entries = {}
+  return scan_async(root, opts, function(entry)
+    entries[#entries + 1] = entry
+  end, function(sort_by)
+    sort_entries(entries, opts, sort_by)
+    callback(vim.tbl_map(function(item)
+      return item.path
+    end, entries))
+  end)
 end
 
 --- Return an iterator over Markdown notes in a vault directory.

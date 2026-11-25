@@ -6,6 +6,7 @@
 local log = require "obsidian.log"
 local watchfiles = require "obsidian.lsp.watchfiles"
 local cache_note = require "obsidian.cache.note"
+local fs = require "obsidian.fs"
 local filetypes = require "obsidian.filetypes"
 local ignore = require "obsidian.ignore"
 
@@ -61,6 +62,9 @@ local backends = {
 ---@field backend obsidian.cache.Store
 ---@field vault string
 ---@field flush_timer uv.uv_timer_t|nil
+---@field flush_pending boolean?
+---@field cancel_scan fun()?
+---@field scan_stale table<string, true>?
 ---@field unregister fun()|nil
 ---@field ready boolean
 ---@field pending fun()[]
@@ -70,6 +74,17 @@ local state = nil
 local generation = 0
 
 local FLUSH_DEBOUNCE_MS = 2000
+local SCAN_BATCH_SIZE = 64
+
+---@param current obsidian.cache.State
+---@param path string
+---@param row table
+local function put_row(current, path, row)
+  current.backend:put(path, row)
+  if current.scan_stale then
+    current.scan_stale[path] = nil
+  end
+end
 
 ---@param abs_path string
 ---@param kind "note"|"attachment"
@@ -125,12 +140,8 @@ local function is_internal(abs_path)
   return first == config_dir or first == ".git"
 end
 
-local function schedule_flush()
-  if not state then
-    return
-  end
-  generation = generation + 1
-  if not state.backend.flush then
+local function schedule_backend_flush()
+  if not state or not state.backend.flush then
     return
   end
   if state.flush_timer then
@@ -153,6 +164,18 @@ local function schedule_flush()
     end
   end, FLUSH_DEBOUNCE_MS)
   state.flush_timer = timer
+end
+
+local function schedule_flush()
+  if not state then
+    return
+  end
+  generation = generation + 1
+  if state.ready then
+    schedule_backend_flush()
+  else
+    state.flush_pending = true
+  end
 end
 
 ---@param abs_path string
@@ -183,7 +206,7 @@ local function reindex_one(abs_path)
   end
   local row = build_row(abs_path, kind)
   if row then
-    state.backend:put(abs_path, row)
+    put_row(state, abs_path, row)
   else
     -- A missing or malformed file must not leave structured data from an older
     -- version of the file visible through the cache.
@@ -222,7 +245,7 @@ local function rename_one(old_path, new_path)
     return
   end
   state.backend:delete(old_path)
-  state.backend:put(new_path, row)
+  put_row(state, new_path, row)
   schedule_flush()
 end
 
@@ -283,51 +306,95 @@ local function entry_matches(row, path, stat)
   return kind ~= "attachment" or row.extension == filetypes.extension(path)
 end
 
----Walk vault, populate cache for all supported notes and attachments. Skips entries whose mtime/size match.
----@param force boolean? rebuild every entry regardless of stat
-local function initial_scan(force)
-  if not state then
-    return
+---Validate every supported note and attachment, then remove unvisited rows.
+---@param force boolean Rebuild even if the file's stat matches.
+---@param on_done fun()? Run in bounded batches if a completion callback is supplied.
+local function scan_vault(force, on_done)
+  local scan_state = assert(state, "cache not initialized")
+  ---@type table<string, true>
+  local stale = {}
+  for path in pairs(scan_state.backend:all()) do
+    stale[path] = true
   end
-  local scan_state = state
-  local found = {}
-  local files = vim.fs.find(function(name, dir)
-    if not filetypes.kind(name) then
-      return false
-    end
-    local path = dir .. "/" .. name
-    return not is_internal(path) and not is_ignored(path)
-  end, { type = "file", path = scan_state.vault, limit = math.huge })
 
-  for _, abs in ipairs(files) do
-    if not is_internal(abs) and not is_ignored(abs) then
-      abs = vim.fs.normalize(abs)
-      found[abs] = true
-      local existing = scan_state.backend:get(abs)
-      local stat = vim.uv.fs_stat(abs)
-      if stat and (force or not entry_matches(existing, abs, stat)) then
-        reindex_one(abs)
+  ---@type obsidian.fs.FindAsyncOpts
+  local opts = {
+    -- Keep the cache's existing eligibility rules, not the walker's finder defaults.
+    hidden = true,
+    gitignore = false,
+    ignore = false,
+    sort_by = false,
+    batch_size = SCAN_BATCH_SIZE,
+    prune = is_internal,
+    predicate = function(path)
+      return filetypes.kind(path) ~= nil and not is_internal(path) and not is_ignored(path)
+    end,
+  }
+
+  ---@param path string
+  local function index(path)
+    path = vim.fs.normalize(path)
+    local stat = vim.uv.fs_stat(path)
+    if stat and stat.type == "file" then
+      stale[path] = nil
+      local existing = scan_state.backend:get(path)
+      if force or not entry_matches(existing, path, stat) then
+        reindex_one(path)
       end
     end
   end
 
-  for path, _ in pairs(scan_state.backend:all()) do
-    local normalized = vim.fs.normalize(path)
-    if not found[normalized] then
-      scan_state.backend:delete(path)
-      schedule_flush()
+  -- The snapshot only shrinks: newly created rows are not candidates for deletion,
+  -- and puts from watcher/save events clear the key even if it wasn't visited.
+  local cursor
+  local function sweep()
+    if state ~= scan_state then
+      return
     end
+    for _ = 1, on_done and SCAN_BATCH_SIZE or math.huge do
+      cursor = next(stale, cursor)
+      if not cursor then
+        if on_done then
+          scan_state.scan_stale = nil
+          scan_state.cancel_scan = nil
+          on_done()
+        end
+        return
+      end
+      if scan_state.backend:get(cursor) then
+        scan_state.backend:delete(cursor)
+        schedule_flush()
+      end
+    end
+    vim.defer_fn(sweep, 0)
+  end
+
+  if on_done then
+    scan_state.scan_stale = stale
+    scan_state.cancel_scan = fs.walk_async(scan_state.vault, opts, index, function()
+      vim.defer_fn(sweep, 0)
+    end)
+  else
+    for path in fs.walk(scan_state.vault, opts) do
+      index(path)
+    end
+    sweep()
   end
 end
 
 local function mark_ready()
-  if not state then
-    return
+  local ready_state = assert(state, "cache not initialized")
+  ready_state.ready = true
+  if ready_state.flush_pending then
+    ready_state.flush_pending = nil
+    schedule_backend_flush()
   end
-  state.ready = true
-  local pending = state.pending
-  state.pending = {}
+  local pending = ready_state.pending
+  ready_state.pending = {}
   for _, fn in ipairs(pending) do
+    if state ~= ready_state then
+      return
+    end
     local ok, err = pcall(fn)
     if not ok then
       log.err("[cache] pending callback failed: %s", err)
@@ -431,8 +498,7 @@ function M.setup(opts)
     if state ~= setup_state then
       return
     end
-    initial_scan()
-    mark_ready()
+    scan_vault(false, mark_ready)
   end)
 
   vim.api.nvim_create_autocmd("VimLeavePre", {
@@ -451,6 +517,9 @@ function M.shutdown()
     state.flush_timer:stop()
     state.flush_timer:close()
     state.flush_timer = nil
+  end
+  if state.cancel_scan then
+    state.cancel_scan()
   end
   if state.unregister then
     state.unregister()
@@ -627,7 +696,7 @@ function M.notes.upsert(row)
   row = vim.deepcopy(row)
   row.path = nil
   row.kind = "note"
-  state.backend:put(path, row)
+  put_row(state, path, row)
   schedule_flush()
 end
 
@@ -645,7 +714,7 @@ function M.notes.update(path, patch)
     row[k] = v
   end
   row.kind = "note"
-  state.backend:put(path, row)
+  put_row(state, path, row)
   schedule_flush()
 end
 
@@ -686,7 +755,7 @@ function M.notes.reindex()
   if not state then
     return
   end
-  initial_scan(true)
+  scan_vault(true)
 end
 
 -- ──────────────────────────────────────────────────────────────────────────────
