@@ -109,6 +109,10 @@ TODO: this is a planned feature that has not been realized yet. See [Discussions
 
 ## Substitutions
 
+- To write literal braces in a template, escape them with a backslash: `\{{date\}}`
+- Unknown variables are prompted for separately; skipping a
+  prompt leaves that variable unchanged.
+
 You can also define custom template substitutions with the configuration field `templates.substitutions`. For example, to automatically substitute the template variable `{{yesterday}}` when inserting a template, you could add this to your config:
 
 ```lua
