@@ -34,7 +34,7 @@ local function item(insert_text, query, start_col, end_col)
   }
 end
 
-T["offers plain and linked note symbols"] = function()
+T["offers plain note symbols"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "# test",
     ["writing.md"] = "tes",
@@ -42,10 +42,10 @@ T["offers plain and linked note symbols"] = function()
   setup_cache()
   child.cmd("edit " .. files["writing.md"])
 
-  eq({ item("test", "tes", 0, 3), item("[[test]]", "tes", 0, 3) }, run_inline_completion(0, 3))
+  eq({ item("test", "tes", 0, 3) }, run_inline_completion(0, 3))
 end
 
-T["offers a link when the plain symbol is already complete"] = function()
+T["omits a symbol when it is already complete"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "# test",
     ["writing.md"] = "a test",
@@ -53,7 +53,7 @@ T["offers a link when the plain symbol is already complete"] = function()
   setup_cache()
   child.cmd("edit " .. files["writing.md"])
 
-  eq({ item("[[test]]", "test", 2, 6) }, run_inline_completion(0, 6))
+  eq({}, run_inline_completion(0, 6))
 end
 
 T["does not overlap explicit link and tag completion"] = function()

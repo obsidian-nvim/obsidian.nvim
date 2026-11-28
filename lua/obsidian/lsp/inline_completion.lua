@@ -76,7 +76,6 @@ function M.complete(ctx)
     start = { line = position.line, character = start_col },
     ["end"] = { line = position.line, character = position.character },
   }
-  local source_dir = vim.fs.dirname(path)
   local seen = {}
   local items = {}
 
@@ -97,13 +96,10 @@ function M.complete(ctx)
       break
     end
 
-    -- An exact plain candidate would render no virtual text and obscure the
-    -- useful link candidate, so omit it unless it changes the spelling/case.
+    -- An exact candidate would render no virtual text, so omit it unless it
+    -- changes the spelling or case.
     if symbol.text ~= query then
       add(symbol.text)
-    end
-    for _, candidate in ipairs(link_suggestion.link_candidates(symbol, symbol.text, source_dir)) do
-      add(candidate.new_text)
     end
   end
 

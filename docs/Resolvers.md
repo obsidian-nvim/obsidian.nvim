@@ -149,7 +149,7 @@ The built-in resolver returns link-suggestion hints for the requested range. In 
 
 ## Inline completion resolver
 
-`opts.resolvers.inline_completion` builds inline completion items for text being typed. Replacing it overrides the built-in plain-text and wiki-link suggestions derived from cached note names and aliases.
+`opts.resolvers.inline_completion` builds inline completion items for text being typed. Replacing it overrides the built-in plain-text suggestions derived from cached note names and aliases.
 
 ```lua
 ---@class obsidian.resolver.InlineCompletionCtx

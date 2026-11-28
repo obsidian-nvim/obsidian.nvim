@@ -38,7 +38,7 @@ require("blink.cmp").setup {
 
 ## Inline Completion
 
-On Neovim versions that provide `vim.lsp.inline_completion`, obsidian.nvim can suggest cached note names and aliases while typing ordinary prose. Each match offers a plain-text candidate and a wiki-link candidate. It does not run inside explicit `[[` or `#` completion, and requires the [[Cache]] to be enabled.
+On Neovim versions that provide `vim.lsp.inline_completion`, obsidian.nvim can suggest cached note names and aliases while typing ordinary prose. Each match offers a plain-text candidate. It does not run inside explicit `[[` or `#` completion, and requires the [[Cache]] to be enabled.
 
 ```lua
 vim.api.nvim_create_autocmd("LspAttach", {

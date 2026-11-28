@@ -25,7 +25,7 @@ Tracking implementation status of [LSP 3.18](https://microsoft.github.io/languag
 - [x] Inlay Hint (`textDocument/inlayHint`) - adds virtual text link suggestions
 - [x] Inlay Hint Refresh (`workspace/inlayHint/refresh`) - refreshes hints after a note is saved
 - [x] Document Link (`textDocument/documentLink`)
-- [x] Inline Completion (`textDocument/inlineCompletion`) - suggests plain or linked cached note symbols
+- [x] Inline Completion (`textDocument/inlineCompletion`) - suggests cached note names and aliases
 - [ ] Inlay Hint Resolve (`inlayHint/resolve`)
 - [ ] Hover (`textDocument/hover`)
 - [ ] Completion Item Resolve (`completionItem/resolve`)
