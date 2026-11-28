@@ -1,5 +1,6 @@
 local Range = require "obsidian.range"
 local link = require "obsidian.link"
+local link_resolver = require "obsidian.link._resolver"
 local parse_refs = require "obsidian.parse.refs"
 
 local MAX_ACTIVE_TARGETS = 4
@@ -51,7 +52,7 @@ return function(params, handler)
     return handler(nil, {})
   end
 
-  local resolve_path = link.new_path_resolver(fname)
+  local resolve_path = link_resolver.new(fname)
   local next_index, remaining = 1, #targets
   local failed = false
   local function advance()

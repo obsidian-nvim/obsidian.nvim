@@ -244,12 +244,12 @@ M.find_async = function(dir, term, opts, on_match, on_exit)
   end
 end
 
----@alias obsidian.search.FindPaths fun(dir: string|obsidian.Path, term: string, opts: obsidian.SearchOpts, on_match: fun(path: string), on_exit: fun(code: integer))
+---@alias obsidian.search._FindPaths fun(dir: string|obsidian.Path, term: string, opts: obsidian.search.SearchOpts, on_match: fun(path: string), on_exit: fun(code: integer))
 
 ---@param term string
 ---@param dir string|obsidian.Path
 ---@param search_opts obsidian.SearchOpts
----@param find_paths obsidian.search.FindPaths?
+---@param find_paths obsidian.search._FindPaths?
 ---@param callback fun(path: obsidian.Path)
 ---@param exit_callback fun(paths: obsidian.Path[])
 local _search_async = function(term, dir, search_opts, find_paths, callback, exit_callback)
@@ -299,12 +299,11 @@ local _search_async = function(term, dir, search_opts, find_paths, callback, exi
   find(dir, term, Opts._prepare(nil, { ignore_case = true }), on_find_match, on_exit)
 end
 
---- An async version of `find_notes()` using coroutines.
----
 ---@param term string The term to search for
 ---@param callback fun(notes: obsidian.Note[])
----@param opts { search: obsidian.SearchOpts?, notes: obsidian.note.LoadOpts?, dir: obsidian.Path?, find_paths: obsidian.search.FindPaths? }?
-M.find_notes_async = function(term, callback, opts)
+---@param opts { search: obsidian.SearchOpts?, notes: obsidian.note.LoadOpts?, dir: obsidian.Path? }?
+---@param find_paths obsidian.search._FindPaths?
+local function find_notes_async(term, callback, opts, find_paths)
   callback = vim.schedule_wrap(callback)
   async.run(function()
     opts = opts or {}
@@ -340,7 +339,7 @@ M.find_notes_async = function(term, callback, opts)
     end
 
     local paths_found = {} ---@type string[]
-    async.await(6, _search_async, term, opts.dir, opts.search, opts.find_paths, function(path)
+    async.await(6, _search_async, term, opts.dir, opts.search, find_paths, function(path)
       paths_found[#paths_found + 1] = path
     end)
 
@@ -370,6 +369,15 @@ M.find_notes_async = function(term, callback, opts)
 
     callback(notes)
   end)
+end
+
+--- An async version of `find_notes()` using coroutines.
+---
+---@param term string The term to search for
+---@param callback fun(notes: obsidian.Note[])
+---@param opts { search: obsidian.SearchOpts?, notes: obsidian.note.LoadOpts?, dir: obsidian.Path? }?
+M.find_notes_async = function(term, callback, opts)
+  return find_notes_async(term, callback, opts)
 end
 
 --- Find notes matching search term.
@@ -464,15 +472,15 @@ end
 
 -- TODO: filter blocks and anchors in here, see _definition, but how does it interact with the shortcut stuff?
 
----@class obsidian.search.ResolveNoteOpts
+---@class obsidian.search._ResolveNoteOpts
 ---@field notes obsidian.note.LoadOpts?
 ---@field dir (string|obsidian.Path)?
 ---@field buf_dir (string|obsidian.Path)?
 
 ---@param query string
 ---@param callback fun(notes: obsidian.Note[])
----@param opts obsidian.search.ResolveNoteOpts?
----@param find_paths obsidian.search.FindPaths?
+---@param opts obsidian.search._ResolveNoteOpts?
+---@param find_paths obsidian.search._FindPaths?
 local function resolve_note_async(query, callback, opts, find_paths)
   callback = vim.schedule_wrap(callback)
   opts = opts or {}
@@ -537,7 +545,7 @@ local function resolve_note_async(query, callback, opts, find_paths)
     return callback(paths_found)
   end
 
-  M.find_notes_async(query, function(results)
+  find_notes_async(query, function(results)
     local query_lwr = string.lower(query)
 
     -- `.base` files only resolve when the query explicitly names them.
@@ -580,24 +588,33 @@ local function resolve_note_async(query, callback, opts, find_paths)
     else
       callback(fuzzy_matches)
     end
-  end, { dir = workspace_dir, search = { ignore_case = true }, notes = opts.notes, find_paths = find_paths })
+  end, { dir = workspace_dir, search = { ignore_case = true }, notes = opts.notes }, find_paths)
 end
 
-M.resolve_note_async = resolve_note_async
+---@param query string
+---@param callback fun(notes: obsidian.Note[])
+---@param opts { notes: obsidian.note.LoadOpts?, dir: (string|obsidian.Path)?, buf_dir: (string|obsidian.Path)? }?
+M.resolve_note_async = function(query, callback, opts)
+  return resolve_note_async(query, callback, opts)
+end
 
----@class obsidian.search.PathListing
+---@class obsidian.search._PathListing
 ---@field paths { path: string, basename: string }[]
 ---@field pending (fun(code: integer))[]
 ---@field code integer?
 
 ---Return a resolver for one request. Fallbacks share a lazy filename listing per
 ---workspace. Content search and exact/fuzzy ranking still run per query.
----@return fun(query: string, callback: fun(notes: obsidian.Note[]), opts: obsidian.search.ResolveNoteOpts?)
-function M.new_note_resolver()
-  ---@type table<string, obsidian.search.PathListing>
+---@return fun(query: string, callback: fun(notes: obsidian.Note[]), opts: obsidian.search._ResolveNoteOpts?)
+function M._new_note_resolver()
+  ---@type table<string, obsidian.search._PathListing>
   local listings = {}
 
-  ---@type obsidian.search.FindPaths
+  ---@param dir string|obsidian.Path
+  ---@param term string
+  ---@param opts obsidian.search.SearchOpts
+  ---@param on_match fun(path: string)
+  ---@param on_exit fun(code: integer)
   local function find_paths(dir, term, opts, on_match, on_exit)
     local key = tostring(dir)
     local listing = listings[key]
