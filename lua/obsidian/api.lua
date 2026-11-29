@@ -5,6 +5,7 @@ local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
+local fs = require "obsidian.fs"
 local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
 local string, table = string, table
@@ -38,7 +39,7 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 
 ---@alias obsidian.selection obsidian.api.Selection
 
-M.dir = require("obsidian.fs").dir
+M.dir = fs.dir
 
 --- Get the normalized options for a workspace without changing the active workspace.
 ---@param workspace obsidian.Workspace|?
@@ -543,7 +544,7 @@ M.create_new_note = function(location, callback, opts)
           local was_loaded = existing_bufnr ~= -1 and vim.api.nvim_buf_is_loaded(existing_bufnr)
           state = {
             bufnr = was_loaded and existing_bufnr or nil,
-            lines = not was_loaded and vim.fn.readfile(filename) or nil,
+            lines = not was_loaded and assert(fs.read_lines(filename)) or nil,
             changed = false,
           }
           buffers[filename] = state
@@ -577,7 +578,7 @@ M.create_new_note = function(location, callback, opts)
     -- frontmatter or other generated content.
     for filename, state in pairs(buffers) do
       if state.changed and not state.bufnr then
-        vim.fn.writefile(state.lines, filename)
+        fs.write_file(filename, table.concat(state.lines, "\n") .. "\n")
       end
     end
   end

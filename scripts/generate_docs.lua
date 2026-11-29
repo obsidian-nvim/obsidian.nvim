@@ -4,6 +4,8 @@
 local project_root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h")
 local config_path = project_root .. "/lua/obsidian/config/default.lua"
 local docs_dir = project_root .. "/docs"
+vim.opt.runtimepath:prepend(project_root)
+local fs = require "obsidian.fs"
 
 --- Hard-coded mapping: config key -> documentation page filename.
 --- Only pages in this list are updated.
@@ -63,7 +65,7 @@ end
 ---@param path string
 ---@return table<string, string>
 local function parse_config(path)
-  local lines = vim.fn.readfile(path)
+  local lines = assert(fs.read_lines(path))
   local source = table.concat(lines, "\n")
   local parser = vim.treesitter.get_string_parser(source, "lua")
   local tree = assert(parser:parse(), "no tree")[1]
@@ -221,16 +223,11 @@ end
 ---@param page_path string
 ---@param options_block string|nil
 local function update_page(page_path, options_block)
-  local f = io.open(page_path, "r")
-  if not f then
-    io.stderr:write("Warning: cannot open " .. page_path .. ", skipping\n")
+  local lines = fs.read_lines(page_path)
+  if not lines then
+    io.stderr:write("Warning: cannot read " .. page_path .. ", skipping\n")
     return
   end
-  local lines = {}
-  for line in f:lines() do
-    lines[#lines + 1] = line
-  end
-  f:close()
 
   -- Step 1: Replace or append the ## Options section.
   if options_block then

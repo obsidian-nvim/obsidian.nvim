@@ -1,6 +1,7 @@
 local Path = require "obsidian.path"
 local Note = require "obsidian.note"
 local util = require "obsidian.util"
+local fs = require "obsidian.fs"
 local api = require "obsidian.api"
 
 local M = {}
@@ -109,23 +110,22 @@ M.clone_template = function(ctx)
 
   local template_path = M.resolve_template(ctx.template_name, ctx.templates_dir)
 
-  local template_file, read_err = io.open(tostring(template_path), "r")
-  if not template_file then
+  local template, read_err = fs.read_file(template_path)
+  if not template then
     error(string.format("Unable to read template at '%s': %s", template_path, tostring(read_err)))
   end
 
-  local note_file, write_err = io.open(tostring(note_path), "w")
+  local note_file, write_err = io.open(tostring(note_path), "wb")
   if not note_file then
     error(string.format("Unable to write note at '%s': %s", note_path, tostring(write_err)))
   end
 
-  for line in template_file:lines "L" do
-    ---@cast line string
-    line = M.substitute_template_variables(line, ctx)
-    note_file:write(line)
+  -- Substitute per line without changing the original line endings.
+  for line in template:gmatch "[^\n]*\n?" do
+    if line ~= "" then
+      note_file:write(M.substitute_template_variables(line, ctx))
+    end
   end
-
-  assert(template_file:close())
   assert(note_file:close())
 
   local new_note = Note.from_file(note_path)
@@ -160,30 +160,23 @@ M.insert_template = function(ctx)
 
   ---@type string[]
   local template_lines = {}
-  local template_file = io.open(tostring(template_path), "r")
-  if template_file then
-    local lines = template_file:lines()
-    for line in lines do
-      ---@cast line string
-      local new_lines = M.substitute_template_variables(line, ctx)
-      if string.find(new_lines, "[\r\n]") then
-        local line_start = 1
-        for line_end in util.gfind(new_lines, "[\r\n]") do
-          local new_line = string.sub(new_lines, line_start, line_end - 1)
-          table.insert(template_lines, new_line)
-          line_start = line_end + 1
-        end
-        local last_line = string.sub(new_lines, line_start)
-        if string.len(last_line) > 0 then
-          table.insert(template_lines, last_line)
-        end
-      else
-        table.insert(template_lines, new_lines)
+  local lines = assert(fs.read_lines(template_path))
+  for _, line in ipairs(lines) do
+    local new_lines = M.substitute_template_variables(line, ctx)
+    if string.find(new_lines, "[\r\n]") then
+      local line_start = 1
+      for line_end in util.gfind(new_lines, "[\r\n]") do
+        local new_line = string.sub(new_lines, line_start, line_end - 1)
+        table.insert(template_lines, new_line)
+        line_start = line_end + 1
       end
+      local last_line = string.sub(new_lines, line_start)
+      if string.len(last_line) > 0 then
+        table.insert(template_lines, last_line)
+      end
+    else
+      table.insert(template_lines, new_lines)
     end
-    template_file:close()
-  else
-    error(string.format("Template file '%s' not found", template_path))
   end
 
   local insert_note = Note.from_lines(template_lines)

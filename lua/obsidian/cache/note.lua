@@ -1,6 +1,7 @@
 local Document = require "obsidian.parse.document"
 local Note = require "obsidian.note"
 local Range = require "obsidian.range"
+local fs = require "obsidian.fs"
 local parse_refs = require "obsidian.parse.refs"
 local parse_tasks = require "obsidian.parse.line.tasks"
 local tags = require "obsidian.tag"
@@ -65,15 +66,10 @@ function M.build(abs_path, _vault_root)
   end
 
   -- Read file once; reuse lines for both Note parser and link/task extractors.
-  local fh = io.open(abs_path, "r")
-  if not fh then
+  local lines = fs.read_lines(abs_path)
+  if not lines then
     return nil
   end
-  local lines = {}
-  for line in fh:lines() do
-    lines[#lines + 1] = line
-  end
-  fh:close()
 
   local document = Document.parse(lines)
   local ok, note = pcall(Note.from_lines, lines, abs_path, {

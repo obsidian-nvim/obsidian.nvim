@@ -1,4 +1,5 @@
 local Range = require "obsidian.range"
+local fs = require "obsidian.fs"
 local link = require "obsidian.link"
 local parse_refs = require "obsidian.parse.refs"
 
@@ -12,15 +13,10 @@ return function(params, handler)
   if bufnr ~= 0 and vim.api.nvim_buf_is_loaded(bufnr) then
     lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
   else
-    local f = io.open(fname, "r")
-    if not f then
+    lines = fs.read_lines(fname)
+    if not lines then
       return handler(nil, {})
     end
-    lines = {}
-    for line in f:lines() do
-      lines[#lines + 1] = line
-    end
-    f:close()
   end
 
   ---@type lsp.DocumentLink[]

@@ -3,7 +3,7 @@ local h = dofile "tests/helpers.lua"
 local T = h.temp_vault
 local api = require "obsidian.api"
 local Path = require "obsidian.path"
-local util = require "obsidian.util"
+local fs = require "obsidian.fs"
 local builtin = require "obsidian.builtin"
 
 local new_set, eq, not_eq = MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.no_equality
@@ -258,7 +258,7 @@ end
 
 T["save"]["should preserve eol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "# Test\n\nContent here\n")
+  fs.write_file(temp_path, "# Test\n\nContent here\n")
 
   local note = M.from_file(temp_path)
   note:save()
@@ -274,7 +274,7 @@ end
 
 T["save"]["should preserve noeol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "# Test\n\nContent here")
+  fs.write_file(temp_path, "# Test\n\nContent here")
 
   local note = M.from_file(temp_path)
   note:save()
@@ -290,7 +290,7 @@ end
 
 T["save"]["should preserve unsaved changes in an open buffer"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "original\n")
+  fs.write_file(temp_path, "original\n")
   local note = M.from_file(temp_path)
 
   vim.cmd.edit(vim.fn.fnameescape(temp_path))
@@ -761,7 +761,7 @@ end
 
 T["from_file"]["strips CR line endings from frontmatter source lines"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "---\r\nbody: |\r\n  text  \r\n---\r\n")
+  fs.write_file(temp_path, "---\r\nbody: |\r\n  text  \r\n---\r\n")
 
   local note = M.from_file(temp_path)
   local element = note.frontmatter_elements[1]
@@ -770,6 +770,17 @@ T["from_file"]["strips CR line endings from frontmatter source lines"] = functio
   eq(8, element.range.end_col)
 
   vim.fn.delete(temp_path)
+end
+
+T["from_file"]["keeps the same line limit as from_lines"] = function()
+  local path = vim.fn.tempname() .. ".md"
+  fs.write_file(path, "first\nsecond\nthird\n")
+
+  local opts = { max_lines = 1 }
+  local note = M.from_file(path, opts)
+  local expected = M.from_lines({ "first", "second", "third" }, path, opts)
+  vim.fn.delete(path)
+  eq(expected.raw_contents, note.raw_contents)
 end
 
 T["_is_frontmatter_boundary()"] = function()

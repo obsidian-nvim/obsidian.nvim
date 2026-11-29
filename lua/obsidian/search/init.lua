@@ -601,10 +601,8 @@ M.find_links = function(note)
   local matches = {}
   ---@type table<string, boolean>
   local found = {}
-  local lines = {}
-  for line in io.lines(tostring(note.path)) do
-    lines[#lines + 1] = line:gsub("\r$", "")
-  end
+  local path = assert(note.path, "note has no path")
+  local lines = assert(fs.read_lines(path))
   local document = Document.parse(lines)
 
   local parse_refs = require "obsidian.parse.refs"
@@ -782,9 +780,9 @@ M.find_backlinks_async = function(note, callback, opts)
     local path_key = tostring(path)
     local document = documents[path_key]
     if document == nil then
-      local lines = {}
-      for source_line in io.lines(path_key) do
-        lines[#lines + 1] = source_line:gsub("\r$", "")
+      local lines = fs.read_lines(path_key)
+      if not lines then
+        return
       end
       document = Document.parse(lines)
       documents[path_key] = document
@@ -896,12 +894,11 @@ local function scan_note_for_mentions(path, symbols, results)
   local link_suggestion = require "obsidian.note.link_suggestion"
 
   -- Fast pre-filter: check if any symbol text appears in the raw file before a full parse.
-  local raw_file = io.open(path, "r")
-  if not raw_file then
+  local raw_content = fs.read_file(path)
+  if not raw_content then
     return
   end
-  local raw_content = raw_file:read("*a"):lower()
-  raw_file:close()
+  raw_content = raw_content:lower()
 
   local has_candidate = false
   for _, sym in ipairs(symbols) do

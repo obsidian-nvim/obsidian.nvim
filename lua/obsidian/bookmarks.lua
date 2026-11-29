@@ -2,6 +2,7 @@ local log = require "obsidian.log"
 local Note = require "obsidian.note"
 local picker = require "obsidian.picker"
 local api = require "obsidian.api"
+local fs = require "obsidian.fs"
 
 local M = {}
 
@@ -245,13 +246,11 @@ local function read_bookmark_file(create)
     return nil, nil
   end
 
-  local f = io.open(fp, "r")
-  if not f then
-    log.err "failed to open bookmarks file"
+  local src = fs.read_file(fp)
+  if not src then
+    log.err "failed to read bookmarks file"
     return nil, nil
   end
-  local src = f:read "*a"
-  f:close()
 
   local ok, obj = pcall(vim.json.decode, src)
   if not ok or type(obj) ~= "table" then
