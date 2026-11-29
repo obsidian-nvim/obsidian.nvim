@@ -132,7 +132,7 @@ On the collapsed **Properties** fold or anywhere inside open YAML frontmatter, `
 
 [Org's visibility cycle](https://orgmode.org/manual/Global-and-local-cycling.html) can hide an entry body, a subtree, or a drawer independently. Markdown has headings, but no Org drawers or per-heading `VISIBILITY` properties. To reproduce **Contents**, the outline expression gives a heading separate native folds for its body and its subtree when both exist. Both folds can start on the same line, so native `za` can toggle the entry body before the entire branch. In a closed Setext fold, only the title line appears in the fold text; the underline is inside the fold.
 
-`smart_action` still uses `za` on headings and in frontmatter when folding is configured. The outline actions do not add Org's table navigation, list or drawer cycling, numeric depth arguments, or automatic [startup directives](https://orgmode.org/manual/Initial-visibility.html).
+`smart_action` cycles the subtree or toggles Properties when Obsidian's outline is active. With other Markdown folding providers, it uses `za` on headings and in frontmatter. The outline actions do not add Org's table navigation, list or drawer cycling, numeric depth arguments, or automatic [startup directives](https://orgmode.org/manual/Initial-visibility.html).
 
 ### Recipe: startup view from frontmatter
 

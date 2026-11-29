@@ -127,7 +127,7 @@ M.enable = function()
   end
 end
 
-local function configured()
+M.configured = function()
   return vim.wo.foldmethod == "expr" and vim.wo.foldexpr == foldexpr
 end
 
@@ -160,15 +160,25 @@ local function close_subtree(tree)
   if vim.fn.foldclosed(first) == -1 then
     vim.cmd.foldclose { range = { first } }
   end
-  if vim.fn.foldclosed(first) == first and not subtree_closed(tree) then
-    -- Close the outer fold when the first close only hid the entry body.
-    vim.cmd.foldclose { range = { first } }
+  if not subtree_closed(tree) then
+    -- Make short, closed entry folds detectable while closing the outer fold.
+    local foldminlines = vim.wo.foldminlines
+    vim.wo.foldminlines = 0
+    local ok, err = pcall(function()
+      if vim.fn.foldclosed(first) == first and not subtree_closed(tree) then
+        vim.cmd.foldclose { range = { first } }
+      end
+    end)
+    vim.wo.foldminlines = foldminlines
+    if not ok then
+      error(err)
+    end
   end
 end
 
 --- Cycle a heading's subtree or toggle Properties in the current window.
 M.cycle = function()
-  if not configured() then
+  if not M.configured() then
     return
   end
   local cursor = vim.api.nvim_win_get_cursor(0)
@@ -213,7 +223,7 @@ end
 ---@return boolean applied
 M.set_global = function(state)
   assert(next_state[state], "Invalid global fold state")
-  if not configured() then
+  if not M.configured() then
     return false
   end
 

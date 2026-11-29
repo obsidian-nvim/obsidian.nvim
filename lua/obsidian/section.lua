@@ -383,39 +383,28 @@ M.parse = function(lines, opts)
     block_candidates = candidates
   end
 
-  -- Materialize sections. A section's full range extends through its
-  -- descendants: it ends where the next section of the same or lower level
-  -- begins (or at the end of the document).
+  -- Materialize sections and keep the active ancestor chain in heading order.
   ---@type obsidian.Section[]
   local sections = {}
+  ---@type obsidian.Section[]
+  local ancestors = {}
   for i, entry in ipairs(entries) do
-    local full_end = entry.c_end
-    if entry.level then
-      for j = i + 1, #entries do
-        if entries[j].level <= entry.level then
-          break
-        end
-        full_end = math.max(full_end, entries[j].c_end)
-      end
-    end
-
     ---@type obsidian.Section
     local section = {
       header = entry.label,
       level = entry.level,
       anchor = entry.label and header_parser.to_anchor(entry.label) or nil,
-      range = Range.new((entry.level and entry.h_beg or entry.c_beg) - 1, 0, full_end - 1, 0),
+      range = Range.new((entry.level and entry.h_beg or entry.c_beg) - 1, 0, entry.c_end - 1, 0),
       heading_range = Range.new(entry.h_beg - 1, 0, entry.h_end - 1, 0),
       content_range = Range.new(entry.c_beg - 1, 0, entry.c_end - 1, 0),
     }
 
     if entry.level then
-      for j = #sections, 2, -1 do
-        if sections[j].level < entry.level then
-          section.parent = sections[j]
-          break
-        end
+      while #ancestors > 0 and ancestors[#ancestors].level >= entry.level do
+        ancestors[#ancestors] = nil
       end
+      section.parent = ancestors[#ancestors]
+      ancestors[#ancestors + 1] = section
     end
 
     for _, block in ipairs(entry.blocks or {}) do
@@ -423,6 +412,15 @@ M.parse = function(lines, opts)
     end
 
     sections[i] = section
+  end
+
+  -- Extend each parent through its descendants before propagating its range.
+  for i = #sections, 2, -1 do
+    local section = sections[i]
+    local parent = section.parent
+    if parent then
+      parent.range.end_row = math.max(parent.range.end_row, section.range.end_row)
+    end
   end
 
   return sections, blocks, opts.collect_block_candidates and block_candidates or nil

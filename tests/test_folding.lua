@@ -84,6 +84,18 @@ T["local cycling from contents does not change the global cycle"] = function()
   eq({ -1, -1, -1, -1 }, child.lua_get [[FoldEnds(5, 7, 9, 12)]])
 end
 
+T["one local cycle closes a subtree with a short entry fold"] = function()
+  open_note "# Outer\n## Parent\nbody\n### Child\nfirst\nsecond\n## Peer\nfirst\nsecond"
+  child.lua [[
+    vim.wo.foldminlines = 2
+    Folding.set_global("show_all")
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    Actions.fold_cycle()
+  ]]
+  eq({ -1, 6, 6, -1 }, child.lua_get [[FoldEnds(1, 2, 4, 7)]])
+  eq(2, child.lua_get [[vim.wo.foldminlines]])
+end
+
 T["local cycling toggles Properties without changing heading folds"] = function()
   open_note()
   child.lua [[
@@ -237,6 +249,24 @@ T["actions leave other folding sources alone"] = function()
     Actions.fold_cycle_global()
     return { vim.wo.foldmethod, vim.wo.foldexpr, Folding.set_global("contents") }
   ]]
+  )
+end
+
+T["smart action uses the current Markdown folding provider"] = function()
+  open_note()
+  eq(
+    { "<cmd>lua require('obsidian.folding').cycle()<cr>", "za", "za" },
+    child.lua [[
+      Folding.set_global("show_all")
+      vim.api.nvim_win_set_cursor(0, { 5, 0 })
+      local outline = Actions.smart_action()
+      vim.wo.foldexpr = "0"
+      local expression = Actions.smart_action()
+      vim.wo.foldmethod = "syntax"
+      vim.g.markdown_folding = 1
+      vim.api.nvim_win_set_cursor(0, { 2, 0 })
+      return { outline, expression, Actions.smart_action() }
+    ]]
   )
 end
 
