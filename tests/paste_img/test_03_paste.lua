@@ -1,208 +1,82 @@
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 local h = dofile "tests/helpers.lua"
-local runtime = require "obsidian.runtime"
+local OS = require("obsidian.runtime").OSType
+local T, child = h.child_vault()
 
-local qeq = MiniTest.new_expectation(
-  -- Expectation subject
-  "quote_insensitive_eq",
-  -- Predicate
-  function(lhs, rhs)
-    local og_eq = vim.deep_equal(lhs, rhs)
-    if og_eq then
-      return true
-    else
-      local new_rhs
-      if type(rhs) == "string" then
-        new_rhs = rhs:gsub("'", '"')
-      elseif type(rhs) == "table" then
-        new_rhs = vim.tbl_map(function(value)
-          return value:gsub("'", '"')
-        end, rhs)
-      end
-      return vim.deep_equal(lhs, new_rhs)
-    end
-  end,
-  -- Fail context
-  function(lhs, rhs)
-    return string.format("Left: %s\nRight: %s", vim.inspect(rhs), vim.inspect(lhs))
-  end
-)
-
-local T, child = h.child_vault {
-  pre_case = [[
-    api = require "obsidian.api"
-    runtime = require "obsidian.runtime"
-    log = require "obsidian.log"
-  ]],
-}
-
-local test_cases = {
-  {
-    img_type = "png",
-    file_name = "meow.png",
-    expected_msg = "Paste aborted",
-    os_type = runtime.OSType.Linux,
-    display_server = "wayland",
-    expected_cmd = nil,
-    api_confirm = nil,
-    confirm_img_paste = true,
-  },
-  {
-    img_type = "png",
-    file_name = "me^ow.png",
-    expected_msg = "Links will not work with file names containing any of these characters in Obsidian: # ^ [ ] |",
-    os_type = runtime.OSType.Linux,
-    display_server = "wayland",
-    expected_cmd = { "bash", "-c", [[wl-paste --no-newline --type image/png > "me^ow.png"]] },
-    confirm_img_paste = false,
-  },
-  {
-    img_type = "jpeg",
-    file_name = "meow.jpeg",
-    expected_msg = nil,
-    os_type = runtime.OSType.Linux,
-    display_server = "x11",
-    expected_cmd = { "bash", "-c", [[xclip -selection clipboard -t image/jpeg -o > "meow.jpeg"]] },
-    confirm_img_paste = false,
-  },
-  {
-    img_type = "png",
-    file_name = "meow.png",
-    expected_msg = nil,
-    os_type = runtime.OSType.Darwin,
-    display_server = nil,
-    convert_available = true,
-    expected_cmd = { "bash", "-c", [[pngpaste - | convert - -set gamma 0.4545 - > "meow.png"]] },
-    confirm_img_paste = false,
-  },
-  {
-    img_type = "png",
-    file_name = "meow.png",
-    expected_msg = nil,
-    os_type = runtime.OSType.Darwin,
-    display_server = nil,
-    convert_available = false,
-    expected_cmd = { "pngpaste", "meow.png" },
-    confirm_img_paste = false,
-  },
-  {
-    img_type = "png",
-    file_name = "meow.png",
-    expected_msg = nil,
-    os_type = runtime.OSType.Windows,
-    display_server = nil,
-    expected_cmd = "powershell.exe -c \"(get-clipboard -format image).save('meow.png', 'png')\"",
-    confirm_img_paste = false,
-  },
-  {
-    img_type = "png",
-    file_name = "meow.jpeg",
-    expected_msg = "invalid suffix for image name '%s', must be '%s'",
-    os_type = runtime.OSType.Darwin,
-    display_server = nil,
-    expected_cmd = nil,
-    confirm_img_paste = false,
+T["image saving"] = new_set {
+  parametrize = {
+    { OS.Linux, "wayland", "png", { { "wl-paste", "--no-newline", "--type", "image/png" } }, true },
+    { OS.Linux, "x11", "jpeg", { { "xclip", "-selection", "clipboard", "-o", "-t", "image/jpeg" } }, true },
+    { OS.Darwin, "", "png", { { "pngpaste", "-" }, { "convert", "-", "-set", "gamma", "0.4545", "png:-" } }, true },
+    { OS.Darwin, "", "png", { { "pngpaste", "$path" } } },
+    {
+      OS.Windows,
+      "",
+      "png",
+      { { "powershell.exe", "-NoProfile", "-Command", "(Get-Clipboard -Format Image).Save('$quoted_path', 'png')" } },
+    },
   },
 }
 
-local parametrize_data = vim.tbl_map(function(case)
-  return { case }
-end, test_cases)
-
-T["image saving"] = new_set { parametrize = parametrize_data }
-
-T["image saving"]["uses the platform clipboard command"] = function(case)
-  -- Run image saving in an isolated child process
-  local results = child.lua(
+T["image saving"]["uses argv and preserves binary image data"] = function(os_type, display, format, expected, writes)
+  local result = child.lua(
     [[
-    local case = ...
-
-    Obsidian.opts.attachments = {
-      folder = "assets/imgs",
-      img_name_func = function() return "img name func" end,
-      img_text_func = require("obsidian.builtin").img_text_func,
-      confirm_img_paste = case.confirm_img_paste,
-    }
-
-    -- Keep track of state to be analyzed by parent
-    _G.captured_warn = nil
-    _G.captured_err = nil
-    _G.captured_cmd = nil
-
-    -- Mock functions called by obsidian.paste
-    log.warn = function(msg) _G.captured_warn = msg end
-    log.err  = function(msg) _G.captured_err = msg end
-    api.confirm = function() return nil end
-
-    -- Mock functions called by local function save_clipboard_image
-    runtime.get_os = function()
-      return case.os_type
-    end
-
-    local original_executable = vim.fn.executable
-    vim.fn.executable = function(name)
-      if name == "convert" then
-        return case.convert_available and 1 or 0
+    local os_type, display, format, convert = ...
+    require("obsidian.runtime").get_os = function() return os_type end
+    os.getenv = function(name) return name == "XDG_SESSION_TYPE" and display or nil end
+    -- Stub the external commands, not the file write.
+    vim.fn.executable = function(tool) return (tool ~= "convert" or convert) and 1 or 0 end
+    local commands, bytes = {}, "test\0\r\nimage"
+    vim.system = function(argv, opts)
+      commands[#commands + 1] = argv
+      if argv[1] == "convert" then
+        assert(opts.stdin == bytes)
       end
-      return original_executable(name)
+      return { wait = function() return { code = 0, stdout = bytes } end }
     end
-
-    os.getenv = function(var)
-      if var == "XDG_SESSION_TYPE" then
-        return case.display_server
-      end
-      return runtime.get_os()
-    end
-
-    vim.fn.system = function(cmd)
-      assert(case.expected_cmd, cmd, "The wrong system command was called.")
-      return case.mock_output
-    end
-
-    -- Used by Windows to run save clipboard image command
-    os.execute = function(cmds)
-        _G.captured_cmd = cmds
-        return 0
-    end
-
-    -- Used by Linux & MacOS to run save clipboard image command
-    vim.system = function(cmds)
-        _G.captured_cmd = cmds
-        local obj = { code = 0 }
-        obj.wait = function() return obj end
-        return obj
-    end
-
-    vim.api.nvim_put = function() end
-
-    -- Reload package to utilize mocked run_job
-    package.loaded["obsidian.img_paste"] = nil
-    local img = require("obsidian.img_paste")
-
-    -- Run Command
-    img.paste(case.file_name, case.img_type)
-
-    -- Return the state to the parent
-    return {
-      warn = _G.captured_warn,
-      err = _G.captured_err,
-      captured_cmd = _G.captured_cmd,
-    }
+    Obsidian.opts.attachments.confirm_img_paste = false
+    local path = vim.fn.tempname() .. " it's an image." .. format
+    require("obsidian.img_paste").paste(path, format)
+    local fd = io.open(path, "rb")
+    local saved = fd and fd:read("*a")
+    if fd then fd:close() end
+    vim.fn.delete(path)
+    return { commands = commands, saved = saved, path = path }
   ]],
-    { case }
+    { os_type, display, format, writes == true and os_type == OS.Darwin }
   )
-
-  -- Check for warning or error messages if expected
-  if case.expected_msg then
-    local actual_msg = results.err or results.warn
-    eq(case.expected_msg, actual_msg)
-  -- Otherwise assume there was no warning or error
-  else
-    eq(nil, results.err)
-    eq(nil, results.warn)
+  for _, cmd in ipairs(expected) do
+    for i, arg in ipairs(cmd) do
+      cmd[i] = arg
+        :gsub("%$quoted_path", function()
+          return (result.path:gsub("'", "''"))
+        end)
+        :gsub("%$path", function()
+          return result.path
+        end)
+    end
   end
+  eq(expected, result.commands)
+  eq(writes and "test\0\r\nimage" or nil, result.saved)
+end
 
-  qeq(case.expected_cmd, results.captured_cmd)
+T["invalid or cancelled image paste never writes"] = function()
+  local results = child.lua [[
+    local api = require "obsidian.api"
+    local clipboard = require "obsidian.clipboard"
+    local log = require "obsidian.log"
+    local img = require "obsidian.img_paste"
+    local messages = {}
+    log.err = function(msg, ...) messages[#messages + 1] = msg:format(...) end
+    log.warn = function(msg) messages[#messages + 1] = msg end
+    clipboard.save_image = function() error "Unexpected clipboard write" end
+    api.confirm = function() return nil end
+    Obsidian.opts.attachments.confirm_img_paste = true
+    img.paste("meow.jpg", "png")
+    img.paste("meow.png", "png")
+    return messages
+  ]]
+  eq({ "invalid suffix for image name '.jpg', must be '.png'", "Paste aborted" }, results)
 end
 
 return T

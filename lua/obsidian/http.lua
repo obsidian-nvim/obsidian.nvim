@@ -1,10 +1,4 @@
-local async = require "obsidian.async"
-
 local M = {}
-
----@class obsidian.http.Response
----@field body string
----@field code integer
 
 ---@class obsidian.http.FetchOpts
 ---@field timeout integer? timeout in seconds
@@ -14,8 +8,12 @@ local M = {}
 ---@param url string
 ---@param opts obsidian.http.FetchOpts|?
 ---@param callback fun(body:string?, err:string?, code:integer?)
----@return any job
+---@return vim.SystemObj? job
 M.fetch_async = function(url, opts, callback)
+  if vim.fn.executable "curl" ~= 1 then
+    callback(nil, "curl is not executable")
+    return
+  end
   opts = opts or {}
 
   local cmd = { "curl", "-fsL", "--compressed", "-m", tostring(opts.timeout or 15) }
@@ -29,19 +27,20 @@ M.fetch_async = function(url, opts, callback)
     table.insert(cmd, arg)
   end
 
-  table.insert(cmd, url)
+  vim.list_extend(cmd, { "--", url })
 
-  local lines = {}
-  return async.run_job_async(cmd, function(line)
-    table.insert(lines, line)
-  end, function(code)
-    local body = table.concat(lines, "\n")
-    if code ~= 0 or body == "" then
-      callback(nil, ("curl failed (%d)"):format(code), code)
-      return
-    end
-    callback(body, nil, code)
-  end)
+  return vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(result)
+      local body = result.stdout
+      if result.code ~= 0 or not body or body == "" then
+        callback(nil, ("curl failed (%d)"):format(result.code), result.code)
+      else
+        callback(body, nil, result.code)
+      end
+    end)
+  )
 end
 
 return M

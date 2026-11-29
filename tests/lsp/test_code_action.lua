@@ -40,6 +40,47 @@ T["unlink is offered only when the requested position is on a link"] = function(
   eq(false, has_unlink(12))
 end
 
+T["link_url uses the requested buffer and position"] = function()
+  local path = tostring(child.Obsidian.dir / "note.md")
+  child.fn.writefile({ "See https://example.com/page." }, path)
+  child.cmd("edit " .. vim.fn.fnameescape(path))
+  h.child_wait_for_lsp_client(child, "obsidian-ls")
+
+  local source = child.api.nvim_get_current_buf()
+  local actions = h.child_lsp_request(
+    child,
+    "obsidian-ls",
+    "textDocument/codeAction",
+    [[{
+    textDocument = { uri = vim.uri_from_bufnr(0) },
+    range = { start = { line = 0, character = 8 }, ["end"] = { line = 0, character = 8 } },
+    context = { diagnostics = {} },
+  }]]
+  )
+  local command
+  for _, action in ipairs(actions) do
+    if action.command and action.command.command == "obsidian.link_url" then
+      command = action.command
+      break
+    end
+  end
+  assert(command, "link_url was not offered at the requested position")
+
+  child.cmd "enew"
+  child.lua(
+    [[
+    local command = ...
+    require("obsidian.webpage").title_from_url_async = function(_, _, callback)
+      callback "Example"
+    end
+    vim.lsp.commands[command.command](command)
+  ]],
+    { command }
+  )
+  h.child_wait_for_line(child, source, 0, "See [Example](https://example.com/page).")
+  eq("", child.api.nvim_get_current_line())
+end
+
 T["only intentional command IDs are installed and advertised"] = function()
   local path = tostring(child.Obsidian.dir / "note.md")
   child.fn.writefile({ "[[target]]" }, path)

@@ -42,6 +42,7 @@ for _, name in ipairs {
   "link",
   "link_new",
   "link_suggestions",
+  "link_url",
   "merge_note",
   "move_note",
   "start_presentation",

@@ -3,14 +3,13 @@ local log = require "obsidian.log"
 local M = {}
 
 ---@param fn? fun(line: string)
----@return fun(data: string) emit
----@return fun() flush
+---@return fun(data: string)
 local function line_buffer(fn)
   if not fn then
-    return function() end, function() end
+    return function() end
   end
   local buffer = ""
-  local function emit(data)
+  return function(data)
     buffer = buffer .. data
     local lines = vim.split(buffer, "\n")
     if #lines > 1 then
@@ -22,26 +21,13 @@ local function line_buffer(fn)
       buffer = lines[#lines] or ""
     end
   end
-  local function flush()
-    if buffer ~= "" then
-      fn(buffer)
-      buffer = ""
-    end
-  end
-  return emit, flush
 end
-
----@class obsidian.async.RunJobOpts
----@field stdin string|? data written to the job's stdin
 
 ---@param cmds string[]
 ---@param on_stdout function|? (string) -> nil
 ---@param on_exit function|? (integer) -> nil
----@param opts obsidian.async.RunJobOpts|?
-M.run_job_async = function(cmds, on_stdout, on_exit, opts)
-  opts = opts or {}
+M.run_job_async = function(cmds, on_stdout, on_exit)
   local stderr_lines = false
-  local emit_stdout, flush_stdout = line_buffer(on_stdout)
 
   local on_obj = function(obj)
     --- NOTE: commands like `rg` return a non-zero exit code when there are no matches, which is okay.
@@ -51,18 +37,19 @@ M.run_job_async = function(cmds, on_stdout, on_exit, opts)
     elseif stderr_lines then
       log.warn("Captured stderr output while running command '%s'. See logs for details.", cmds)
     end
-    flush_stdout()
     if on_exit ~= nil then
       on_exit(obj.code)
     end
   end
+
+  on_stdout = line_buffer(on_stdout)
 
   local function stdout(err, data)
     if err ~= nil then
       return log.err("Error running command '%s'\n:%s", cmds, err)
     end
     if data ~= nil then
-      emit_stdout(data)
+      on_stdout(data)
     end
   end
 
@@ -80,7 +67,7 @@ M.run_job_async = function(cmds, on_stdout, on_exit, opts)
 
   log.debug("Initializing job '%s'", cmds)
 
-  local sys_obj = vim.system(cmds, { stdin = opts.stdin, stdout = stdout, stderr = stderr }, on_obj)
+  local sys_obj = vim.system(cmds, { stdout = stdout, stderr = stderr }, on_obj)
 
   return sys_obj
 end

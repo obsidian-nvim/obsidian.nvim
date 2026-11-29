@@ -104,6 +104,7 @@ local config_sections = {
   "file",
   "footer",
   "frontmatter",
+  "html",
   "link",
   "note",
   "open",
@@ -425,6 +426,9 @@ function M.validate(opts, skip_workspace_overrides)
     { "img_name_func", "callable" },
     { "img_text_func", "callable" },
     { "confirm_img_paste", "boolean" },
+  })
+  nested_fields(errors, "html", opts.html, {
+    { "backend", one_of { "defuddle", "pandoc" }, "defuddle or pandoc" },
   })
   validate_sync(errors, opts)
   validate_callbacks(errors, opts)

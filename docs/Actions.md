@@ -16,9 +16,7 @@ See [LSP code actions](LSP.md#code-actions) for actions exposed via the LSP inte
 | `new_from_template`    | `n`      | Create a new note from a template.                           | `id`, `template`             |
 | `unique_note`          | `n`      | Create a unique note.                                        | `timestamp`                  |
 | `unique_link`          | `n`      | Create and insert a unique note link.                        | `timestamp`                  |
-| `link_url`             | `n`      | Convert URL under cursor to a markdown link.                 |                              |
-| `paste`                | `n`      | Smart paste clipboard as markdown.                           | `opts`                       |
-| `paste_url`            | `n`      | Interactively paste a URL.                                   | `url`, `opts`                |
+| `link_url`             | `n`      | Convert URL under cursor to a markdown link.                 | `bufnr`, `position`          |
 | `add_property`         | `n`      | Add frontmatter property.                                    |                              |
 | `insert_template`      | `n`      | Insert a template at cursor.                                 | `name`                       |
 | `rename`               | `n`      | Rename current note.                                         | `name`                       |

@@ -876,22 +876,6 @@ M.get_icon = function(path)
   return require("obsidian.icons").get_path_icon(path)
 end
 
----Smart paste, see `obsidian.paste` for the implementation.
----
----@param opts obsidian.api.PasteOpts|?
----@return any job
-M.paste = function(opts)
-  return require("obsidian.paste").paste(opts)
-end
-
----Whether a string is a single bare http(s) URL.
----
----@param text string|?
----@return string|? url the trimmed URL
-M.bare_url = function(text)
-  return require("obsidian.paste").bare_url(text)
-end
-
 M.resolve_attachment_path = attachment.resolve_attachment_path
 M.resolve_image_path = attachment.resolve_attachment_path
 M.is_attachment_path = attachment.is_attachment_path

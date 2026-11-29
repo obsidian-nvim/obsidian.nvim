@@ -146,7 +146,7 @@ end
 ---@param html string
 ---@param opts obsidian.html.ConvertOpts|?
 ---@param callback fun(markdown: string?, err: string?)
----@return any job
+---@return vim.SystemObj? job
 M.to_markdown_async = function(html, opts, callback)
   opts = opts or {}
   local mode = opts.mode or "fragment"

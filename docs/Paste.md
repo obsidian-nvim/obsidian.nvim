@@ -1,4 +1,4 @@
-Smart pasting like the Obsidian app: converts clipboard HTML to markdown, saves clipboard images as attachments, turns bare URLs into markdown links or page content, and handles file paths drag-and-dropped from terminals.
+Smart paste converts clipboard HTML to Markdown, saves clipboard images as attachments, turns bare URLs into Markdown links, and handles file paths dragged into Neovim from a terminal.
 
 ## HTML to markdown backends
 
@@ -15,20 +15,23 @@ html = {
 },
 ```
 
-When the `defuddle` CLI is available, URL fetching (e.g. `link_url`, `paste_url`) also uses it locally instead of the `defuddle.md` web service.
+When the `defuddle` CLI is available, URL title fetching uses it locally instead of the `defuddle.md` web service.
 
 ## `:Obsidian paste`
 
 Smart-pastes the system clipboard at the cursor:
 
-- clipboard contains image data: saves it as an attachment and inserts the image link
-- clipboard contains HTML (e.g. copied from a browser): converted to markdown paragraphs, no frontmatter
-- clipboard is a bare URL: prompts for how to paste it (markdown link with fetched title, page content as markdown, or raw URL)
-- otherwise: pasted as plain text
+In auto mode, the first applicable case wins:
+
+- Image data: save it as an attachment and insert the image link.
+- Bare HTTP(S) URL: ask whether to fetch its title for a Markdown link or insert the URL as-is.
+- Local file path: ask whether to attach, embed, or link to the file.
+- HTML (e.g. rich text from a browser): convert to Markdown without frontmatter.
+- Otherwise: insert plain text.
 
 An optional argument forces the kind: `:Obsidian paste image`, `:Obsidian paste html`, `:Obsidian paste url`, `:Obsidian paste text`.
 
-The insertion point is recorded when the paste is initiated, so you can keep moving the cursor and editing while titles or page content are fetched -- the result still lands where you pasted.
+The insertion point is recorded when the paste starts, so you can keep moving the cursor and editing while a title is fetched or HTML is converted.
 
 Bind it to a key:
 
@@ -38,33 +41,32 @@ vim.keymap.set("n", "<leader>p", "<cmd>Obsidian paste<cr>", { desc = "Obsidian S
 
 ## Scripting
 
-`actions.paste` is the interactive version powering the sub command, `api.paste` is non-interactive and fully parameterized:
+`require("obsidian.paste").paste(opts)` uses the same behavior as `:Obsidian paste`. Pass options to override detection or select how a URL is inserted:
 
 ```lua
--- always paste a bare URL as a markdown link, without prompting
-require("obsidian.api").paste { url_as = "link" }
+local paste = require("obsidian.paste").paste
 
--- force converting clipboard HTML with pandoc
-require("obsidian.api").paste { kind = "html", backend = "pandoc" }
+-- Paste a bare URL as a Markdown link, without asking about the title.
+paste { kind = "url", url_as = "link" }
 
--- force saving clipboard image data as an attachment
-require("obsidian.api").paste { kind = "image" }
+-- Force HTML conversion with Pandoc.
+paste { kind = "html", backend = "pandoc" }
 
--- paste a known URL programmatically
-require("obsidian.api").paste_url("https://example.com", "content")
+-- Save a clipboard image to the configured attachment folder.
+paste { kind = "image", name = "diagram" }
 ```
+
+For images, use `path` instead of `name` to supply an exact destination, or `image_format` to override format detection. Image confirmation still follows `attachments.confirm_img_paste`.
 
 ## Automatic paste (drag and drop, `<C-S-V>`)
 
-When an obsidian buffer attaches, `vim.paste` is wrapped so content streamed into the buffer by the terminal -- drag-and-dropped files/URLs and bracketed paste (`<C-S-V>`) -- is handled smartly:
+At setup, the plugin wraps `vim.paste` to handle terminal drag-and-drop and bracketed paste (`<C-S-V>`) in Obsidian buffers. It reads images and HTML only when the pasted text matches the system clipboard text, so a primary-selection paste isn't mistaken for clipboard content.
 
-- clipboard HTML (including multi-line selections) is converted to markdown
-- a URL prompts for how to paste it (markdown link / page content / raw)
-- a URL pointing at an attachment filetype (image, pdf, ...) is downloaded into the vault and embedded
-- a local file path (shell escaping and `file://` URIs are handled) prompts for how to handle it:
-  - `Attach`: copy into the vault, insert a link
-  - `Embed`: copy into the vault, insert an embed (`![[...]]`)
-  - `Link`: insert a `file://` link to the file in place, without copying
+For a local file path (including shell-escaped paths and `file://` URIs), it offers:
+
+- `Attach`: copy into the vault and insert a link.
+- `Embed`: copy into the vault and insert an embed (`![[...]]`).
+- `Link`: insert a `file://` link to the file in place, without copying.
 
 Everything else (ordinary plain text, including multi-line plain text) is left untouched.
 
@@ -74,4 +76,4 @@ Guarded by `vim.g.obsidian_auto_paste`, set it to `false` (e.g. in your config, 
 vim.g.obsidian_auto_paste = false
 ```
 
-`:Obsidian paste_img` is kept for compatibility; prefer `:Obsidian paste image` for new mappings.
+`:Obsidian paste_img [IMGNAME]` is kept for compatibility. Both `paste_img` and `paste image` read image data; use `:Obsidian paste` without a kind for clipboard text containing a file path or `file://` URI.

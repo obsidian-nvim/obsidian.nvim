@@ -84,6 +84,7 @@ obsidian.setup = function(user_opts)
   Obsidian._opts = opts
 
   obsidian.Workspace.setup(opts.workspaces)
+  require("obsidian.paste").setup()
 
   local docs_dir = require("obsidian.interfaces.help").get_dir()
 

@@ -54,10 +54,6 @@ local function bufenter_callback(ev)
   vim.b[ev.buf].obsidian_buffer = true
   vim.bo[ev.buf].includeexpr = "v:lua.require('obsidian.link').includeexpr(v:fname)"
 
-  -- Smart handling of pasted/drag-and-dropped URLs and file paths,
-  -- guarded by vim.g.obsidian_auto_paste.
-  require("obsidian.paste").attach(ev.buf)
-
   if opts.comment.enabled then
     vim.o.commentstring = "%%%s%%"
   end

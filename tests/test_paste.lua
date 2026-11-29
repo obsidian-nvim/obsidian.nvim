@@ -1,233 +1,211 @@
-local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
-
+local eq = MiniTest.expect.equality
 local api = require "obsidian.api"
-local runtime = require "obsidian.runtime"
+local attachment = require "obsidian.attachment"
+local clipboard = require "obsidian.clipboard"
+local html = require "obsidian.html"
+local paste = require "obsidian.paste"
+local webpage = require "obsidian.webpage"
 
-local T = new_set()
-
-T["bare_url"] = function()
-  eq("https://example.com/a", api.bare_url "  https://example.com/a\n")
-  eq("http://example.com", api.bare_url "http://example.com")
-  eq(nil, api.bare_url "not a url")
-  eq(nil, api.bare_url "see https://example.com please")
-  eq(nil, api.bare_url(nil))
+local buf, original_buf, cleanups
+local function defer(fn)
+  table.insert(cleanups, 1, fn)
 end
 
----Run fn with obsidian.clipboard replaced by a stub.
----@param stub table
----@param fn fun()
-local function with_clipboard(stub, fn)
-  local real = package.loaded["obsidian.clipboard"]
-  package.loaded["obsidian.clipboard"] = stub
-  local ok, err = pcall(fn)
-  package.loaded["obsidian.clipboard"] = real
-  assert(ok, err)
+local function stub(mod, key, value)
+  local original = mod[key]
+  mod[key] = value
+  defer(function()
+    mod[key] = original
+  end)
 end
 
-local function scratch_buf()
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_set_current_buf(buf)
-  return buf
+local function stub_text(text)
+  stub(clipboard, "get_text", function()
+    return text
+  end)
 end
 
-local function buf_lines(buf)
+local function lines()
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 
-T["paste"] = new_set()
-
-T["paste"]["pastes plain text from the clipboard"] = function()
-  with_clipboard({
-    has_html = function()
-      return false
-    end,
-    get_text = function()
-      return "plain text"
-    end,
-  }, function()
-    local buf = scratch_buf()
-    api.paste()
-    eq({ "plain text" }, buf_lines(buf))
-  end)
+local function set_lines(replacement)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, replacement)
 end
 
-T["paste"]["pastes a bare url raw"] = function()
-  with_clipboard({
-    has_html = function()
-      return false
+local T = MiniTest.new_set {
+  hooks = {
+    pre_case = function()
+      original_buf = vim.api.nvim_get_current_buf()
+      buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_set_current_buf(buf)
+      cleanups = {}
+      stub(clipboard, "get_image_format", function() end)
+      stub(clipboard, "get_html", function() end)
     end,
-    get_text = function()
-      return "https://example.com/a\n"
+    post_case = function()
+      for _, cleanup in ipairs(cleanups) do
+        cleanup()
+      end
+      vim.api.nvim_set_current_buf(original_buf)
+      vim.api.nvim_buf_delete(buf, { force = true })
     end,
-  }, function()
-    local buf = scratch_buf()
-    api.paste { url_as = "raw" }
-    eq({ "https://example.com/a" }, buf_lines(buf))
-  end)
+  },
+}
+
+T["inserts plain text after the cursor without splitting UTF-8"] = function()
+  stub_text "è"
+  set_lines { "🐈x" }
+  paste.paste()
+  eq({ "🐈èx" }, lines())
+  eq({ 1, #"🐈" }, vim.api.nvim_win_get_cursor(0))
 end
 
-T["paste"]["pastes an image through general paste"] = function()
-  with_clipboard({
-    has_html = function()
-      return false
-    end,
-    get_text = function()
-      return nil
-    end,
-  }, function()
-    local real_get_os = runtime.get_os
-    local real_system = vim.system
-    local real_executable = vim.fn.executable
-    local real_obsidian = Obsidian
+T["forces a bare URL to raw text"] = function()
+  stub_text "https://example.com/a\n"
+  paste.paste { kind = "url", url_as = "raw" }
+  eq({ "https://example.com/a" }, lines())
+end
 
-    local ok, err = pcall(function()
-      Obsidian = {
-        opts = {
-          attachments = {
-            confirm_img_paste = false,
-            img_text_func = require("obsidian.builtin").img_text_func,
-          },
-          link = { style = "wiki" },
-        },
-      }
-      runtime.get_os = function()
-        return runtime.OSType.Darwin
-      end
-      vim.fn.executable = function(tool)
-        return tool == "convert" and 0 or real_executable(tool)
-      end
-      vim.system = function(cmd)
-        eq({ "pngpaste", "meow.png" }, cmd)
-        return {
-          wait = function()
-            return { code = 0 }
-          end,
-        }
-      end
+T["rejects non-URLs when the URL kind is forced"] = function()
+  stub_text "not a URL"
+  paste.paste { kind = "url" }
+  eq({ "" }, lines())
+end
 
-      local buf = scratch_buf()
-      api.paste { kind = "image", path = "meow", img_type = "png" }
-      eq({ "![[meow.png]]" }, buf_lines(buf))
+T["inserts a fetched URL title at the tracked position after edits"] = function()
+  stub_text "https://example.com/a"
+  local finish
+  stub(webpage, "title_from_url_async", function(target, _, callback)
+    eq("https://example.com/a", target)
+    finish = callback
+  end)
+  set_lines { "first", "second" }
+  vim.api.nvim_win_set_cursor(0, { 1, 4 })
+  paste.paste { url_as = "link" }
+
+  vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "new line" })
+  vim.api.nvim_win_set_cursor(0, { 3, 3 })
+  finish "Example"
+  eq(
+    true,
+    vim.wait(1000, function()
+      return lines()[2] == "first[Example](https://example.com/a)"
     end)
+  )
+  eq({ 3, 3 }, vim.api.nvim_win_get_cursor(0))
+end
 
-    runtime.get_os = real_get_os
-    vim.system = real_system
-    vim.fn.executable = real_executable
-    Obsidian = real_obsidian
-    assert(ok, err)
+T["pastes a clipboard image with an explicit format and destination"] = function()
+  local original_obsidian = Obsidian
+  defer(function()
+    Obsidian = original_obsidian
   end)
+  Obsidian = {
+    opts = {
+      attachments = {
+        confirm_img_paste = false,
+        img_text_func = require("obsidian.builtin").img_text_func,
+      },
+      link = { style = "wiki" },
+    },
+  }
+  stub(clipboard, "save_image", function(path, format)
+    eq("diagram.png", path)
+    eq("png", format)
+    return true
+  end)
+  paste.paste { kind = "image", path = "diagram", image_format = "png" }
+  eq({ "![[diagram.png]]" }, lines())
+end
+
+T["recognizes a file URI and formats the attachment for the source buffer"] = function()
+  local path = vim.fn.tempname() .. " with spaces.pdf"
+  vim.fn.writefile({ "test" }, path)
+  defer(function()
+    vim.fn.delete(path)
+  end)
+  local source = vim.uri_from_fname(path)
+  stub_text(source)
+  stub(api, "confirm", function()
+    return "Attach"
+  end)
+  stub(attachment, "add", function(src, opts)
+    eq(source, src)
+    eq({ bufnr = buf, insert = false }, opts)
+    return "/vault/assets/file.pdf"
+  end)
+  stub(attachment, "format_reference", function(dst, opts)
+    eq("/vault/assets/file.pdf", dst)
+    eq({ bufnr = buf, embed = false }, opts)
+    return "[file](assets/file.pdf)"
+  end)
+  paste.paste()
+  eq({ "[file](assets/file.pdf)" }, lines())
 end
 
 if vim.fn.executable "pandoc" == 1 then
-  T["paste"]["inserts at the recorded position even if the cursor moves"] = function()
-    with_clipboard({
-      has_html = function()
-        return true
-      end,
-      get_html = function()
-        return "<em>late</em>"
-      end,
-      get_text = function()
-        return "late"
-      end,
-    }, function()
-      local buf = scratch_buf()
-      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "first", "second" })
-      vim.api.nvim_win_set_cursor(0, { 1, 4 }) -- on the 't' of "first"
-
-      api.paste { backend = "pandoc" }
-
-      -- move away while the conversion is in flight
-      vim.api.nvim_win_set_cursor(0, { 2, 3 })
-
-      local ok = vim.wait(10000, function()
-        return vim.deep_equal({ "first*late*", "second" }, buf_lines(buf))
-      end, 10)
-      eq(true, ok)
-      -- the cursor was not yanked back to the paste position
-      eq({ 2, 3 }, vim.api.nvim_win_get_cursor(0))
+  T["converts clipboard HTML with Pandoc"] = function()
+    stub(clipboard, "get_html", function()
+      return "<p>hello <strong>world</strong></p>"
     end)
-  end
-
-  T["paste"]["converts clipboard html to markdown"] = function()
-    with_clipboard({
-      has_html = function()
-        return true
-      end,
-      get_html = function()
-        return "<p>hello <strong>world</strong></p>"
-      end,
-      get_text = function()
-        return "hello world"
-      end,
-    }, function()
-      local buf = scratch_buf()
-      api.paste { backend = "pandoc" }
-      local ok = vim.wait(10000, function()
-        return vim.deep_equal({ "hello **world**" }, buf_lines(buf))
-      end, 10)
-      eq(true, ok)
-    end)
+    paste.paste { kind = "html", backend = "pandoc" }
+    eq(
+      true,
+      vim.wait(10000, function()
+        return lines()[1] == "hello **world**"
+      end)
+    )
   end
 end
 
-T["attach"] = new_set()
+local function setup_paste_handler(previous)
+  stub(vim, "paste", previous)
+  stub(vim.g, "obsidian_auto_paste", nil)
+  stub(package.loaded, "obsidian.paste", nil)
+  vim.b.obsidian_buffer = true
+  require("obsidian.paste").setup()
+end
 
-T["attach"]["converts multiline clipboard html"] = function()
-  local real_vim_paste = vim.paste
-  local real_clipboard = package.loaded["obsidian.clipboard"]
-  local real_html = package.loaded["obsidian.html"]
-  local real_paste = package.loaded["obsidian.paste"]
-  local real_auto_paste = vim.g.obsidian_auto_paste
-
-  local ok, err = pcall(function()
-    package.loaded["obsidian.clipboard"] = {
-      has_html = function()
-        return true
-      end,
-      get_html = function()
-        return "<p>hello</p><p>world</p>"
-      end,
-      get_text = function()
-        return "hello\nworld"
-      end,
-    }
-    package.loaded["obsidian.html"] = {
-      to_markdown_async = function(_, _, callback)
-        callback "hello\nworld"
-      end,
-    }
-    package.loaded["obsidian.paste"] = nil
-
-    local buf = scratch_buf()
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "anchor" })
-    vim.api.nvim_win_set_cursor(0, { 1, 0 })
-    vim.b.obsidian_buffer = true
-
-    local overridden_called = false
-    vim.paste = function()
-      overridden_called = true
-      return true
-    end
-
-    require("obsidian.paste").attach(buf)
-    eq(true, vim.paste({ "hello", "world" }, -1))
-
-    local converted = vim.wait(1000, function()
-      return vim.deep_equal({ "anchor", "hello", "world" }, buf_lines(buf))
-    end, 10)
-    eq(true, converted)
-    eq(false, overridden_called)
+T["converts streamed HTML once the clipboard text matches"] = function()
+  setup_paste_handler(function()
+    error "Expected smart paste to consume the HTML"
   end)
+  stub_text "hello\r\nworld\r\n"
+  stub(clipboard, "get_html", function()
+    return "<p>hello</p><p>world</p>"
+  end)
+  stub(html, "to_markdown_async", function(content, _, callback)
+    eq("<p>hello</p><p>world</p>", content)
+    callback "hello\nworld"
+  end)
+  set_lines { "anchor" }
+  eq(true, vim.paste({ "hel" }, 1))
+  eq(true, vim.paste({ "lo", "world" }, 3))
+  eq(
+    true,
+    vim.wait(1000, function()
+      return vim.deep_equal({ "anchor", "hello", "world" }, lines())
+    end)
+  )
+end
 
-  vim.paste = real_vim_paste
-  package.loaded["obsidian.clipboard"] = real_clipboard
-  package.loaded["obsidian.html"] = real_html
-  package.loaded["obsidian.paste"] = real_paste
-  vim.g.obsidian_auto_paste = real_auto_paste
-  vim.b.obsidian_buffer = nil
-
-  assert(ok, err)
+T["delegates a different selection without probing clipboard image or HTML"] = function()
+  local delegated
+  setup_paste_handler(function(text, phase)
+    delegated = { text, phase }
+    return true
+  end)
+  stub_text "system clipboard"
+  stub(clipboard, "get_image_format", function()
+    error "Unexpected clipboard image probe"
+  end)
+  stub(clipboard, "get_html", function()
+    error "Unexpected clipboard HTML read"
+  end)
+  eq(true, vim.paste({ "pri" }, 1))
+  eq(true, vim.paste({ "mary", "selection" }, 3))
+  eq({ { "primary", "selection" }, -1 }, delegated)
 end
 
 return T

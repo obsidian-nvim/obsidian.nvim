@@ -190,8 +190,11 @@ local default_actions = {
 
   link_url = {
     title = "Convert URL under cursor to markdown link",
-    cond = function()
-      return require("obsidian.weblink").url_at_cursor() ~= nil
+    cond = function(_, params)
+      return require("obsidian.url").at_cursor(resolve_position(params)) ~= nil
+    end,
+    arguments = function(_, params)
+      return { resolve_position(params) }
     end,
   },
 }

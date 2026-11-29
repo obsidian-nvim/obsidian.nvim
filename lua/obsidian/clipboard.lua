@@ -1,202 +1,187 @@
 local runtime = require "obsidian.runtime"
+local OS = runtime.OSType
 
----Text-oriented system clipboard access (mime type listing, html retrieval).
----Image clipboard handling lives in obsidian.paste.
 local M = {}
 
----@return "x11"|"wayland"|? display server
-local function display_server()
+---Build a native clipboard read command, or list formats when no MIME type is given.
+---@param mime? string
+---@return string[]?
+local function native_command(mime)
   local session = os.getenv "XDG_SESSION_TYPE"
-  if session == "x11" or session == "tty" then
-    return "x11"
-  elseif session == "wayland" then
-    return "wayland"
-  end
-
-  -- XDG_SESSION_TYPE is often unset (e.g. under WSLg)
-  if os.getenv "WAYLAND_DISPLAY" then
-    return "wayland"
-  elseif os.getenv "DISPLAY" then
-    return "x11"
+  if session == "wayland" or (session ~= "x11" and session ~= "tty" and os.getenv "WAYLAND_DISPLAY") then
+    return mime and { "wl-paste", "--no-newline", "--type", mime } or { "wl-paste", "--list-types" }
+  elseif session == "x11" or session == "tty" or os.getenv "DISPLAY" then
+    return { "xclip", "-selection", "clipboard", "-o", "-t", mime or "TARGETS" }
   end
 end
 
----Resolve the powershell executable. On WSL the Windows PATH may not be
----appended (interop appendWindowsPath=false), so fall back to the absolute path.
----@return string|?
-local function powershell_exe()
-  if vim.fn.executable "powershell.exe" == 1 then
-    return "powershell.exe"
-  end
-
+---@param os_type obsidian.runtime.OSType
+---@return string
+local function powershell(os_type)
+  -- WSL interop can be enabled without adding the Windows PATH.
   local abs = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-  if runtime.get_os() == runtime.OSType.Wsl and vim.uv.fs_stat(abs) then
+  if os_type == OS.Wsl and vim.fn.executable "powershell.exe" ~= 1 and vim.uv.fs_stat(abs) then
     return abs
   end
+  return "powershell.exe"
 end
 
 ---@param cmd string[]
----@return string|? stdout on success
-local function system(cmd)
-  local ok, out = pcall(function()
-    return vim.system(cmd, { text = true }):wait()
+---@param opts? vim.SystemOpts
+---@return vim.SystemCompleted? result
+---@return string? err
+local function run(cmd, opts)
+  local tool = assert(cmd[1], "missing clipboard command")
+  if vim.fn.executable(tool) ~= 1 then
+    return nil, ("`%s` was not found in PATH; it is needed to access the clipboard"):format(tool)
+  end
+  local ok, result = pcall(function()
+    return vim.system(cmd, opts):wait()
   end)
-  if not ok or out.code ~= 0 or not out.stdout or out.stdout == "" then
-    return nil
+  if not ok then
+    return nil, tostring(result)
   end
-  return out.stdout
+  if result.code == 0 then
+    return result
+  end
+  return nil, vim.trim(result.stderr or "")
 end
 
----List clipboard mime types with the native (wayland/x11) tools, when both a
----display server and the matching tool are available.
----@return string|?
-local function native_list_types()
-  local ds = display_server()
-  if ds == "x11" and vim.fn.executable "xclip" == 1 then
-    return system { "xclip", "-selection", "clipboard", "-o", "-t", "TARGETS" }
-  elseif ds == "wayland" and vim.fn.executable "wl-paste" == 1 then
-    return system { "wl-paste", "--list-types" }
-  end
+---@param cmd string[]
+---@param opts? vim.SystemOpts
+---@return string? stdout
+---@return string? err
+local function read(cmd, opts)
+  local result, err = run(cmd, opts)
+  local out = result and result.stdout
+  return out and out ~= "" and out or nil, err
 end
 
----Get clipboard html with the native (wayland/x11) tools.
----@return string|?
-local function native_get_html()
-  local ds = display_server()
-  if ds == "x11" and vim.fn.executable "xclip" == 1 then
-    return system { "xclip", "-selection", "clipboard", "-o", "-t", "text/html" }
-  elseif ds == "wayland" and vim.fn.executable "wl-paste" == 1 then
-    return system { "wl-paste", "--no-newline", "--type", "text/html" }
-  end
-end
-
----@return string|? raw CF_HTML payload
-local function powershell_get_html()
-  local exe = powershell_exe()
-  if not exe then
-    return nil
-  end
-  return system { exe, "-NoProfile", "-Command", "Get-Clipboard -TextFormatType Html" }
-end
-
----List the mime types / formats currently on the system clipboard.
----
----@return string[]
-M.list_types = function()
-  local this_os = runtime.get_os()
-  local out
-
-  if this_os == runtime.OSType.Linux or this_os == runtime.OSType.FreeBSD then
-    out = native_list_types()
-  elseif this_os == runtime.OSType.Darwin then
-    out = system { "osascript", "-e", "clipboard info" }
-  elseif this_os == runtime.OSType.Windows or this_os == runtime.OSType.Wsl then
-    -- WSLg ships its own wayland/x11 clipboard bridge, prefer it
-    out = native_list_types()
-    if not out then
-      -- powershell has no direct format listing; probe for html
-      local html = powershell_get_html()
-      if html and html:find "<" then
-        return { "text/html" }
-      end
-      return {}
-    end
-  end
-
-  if not out then
-    return {}
-  end
-
-  if this_os == runtime.OSType.Darwin then
-    -- `clipboard info` returns a comma separated list like:
-    -- «class HTML», 1416, «class utf8», 100, string, 100
-    local types = {}
-    for class in out:gmatch "«class (%w+)»" do
-      table.insert(types, class)
-    end
-    if out:find "string" then
-      table.insert(types, "string")
-    end
-    return types
-  end
-
-  return vim.split(vim.trim(out), "\n")
-end
-
----Whether the system clipboard currently holds HTML content.
----
+---@param os_type obsidian.runtime.OSType
 ---@return boolean
-M.has_html = function()
-  local this_os = runtime.get_os()
-  local types = M.list_types()
-
-  if this_os == runtime.OSType.Darwin then
-    return vim.list_contains(types, "HTML")
-  end
-
-  return vim.list_contains(types, "text/html")
+local function has_native_clipboard(os_type)
+  return os_type == OS.Linux or os_type == OS.FreeBSD or os_type == OS.Wsl
 end
 
----Decode the hex payload of an AppleScript `«data HTML...»` clipboard record.
----
----@param out string
----@return string|?
-local function decode_osascript_html(out)
-  local hex = out:match "«data HTML(%x+)»"
-  if not hex then
-    return nil
-  end
-  return (hex:gsub("%x%x", function(byte)
-    return string.char(assert(tonumber(byte, 16)))
-  end))
-end
-
----Extract the fragment from windows CF_HTML clipboard payloads, which wrap
----the html in a header (Version, StartHTML, ...) and fragment markers.
----
----@param out string
----@return string|?
-local function decode_cf_html(out)
-  local fragment = out:match "<!%-%-StartFragment%-%->(.-)<!%-%-EndFragment%-%->"
-  if fragment then
-    return fragment
-  end
-  local start = out:find("<", 1, true)
-  return start and out:sub(start) or nil
-end
-
----Get the HTML content of the system clipboard, if any.
----
----@return string|?
+---@return string?
 M.get_html = function()
-  local this_os = runtime.get_os()
-
-  if this_os == runtime.OSType.Linux or this_os == runtime.OSType.FreeBSD then
-    return native_get_html()
-  elseif this_os == runtime.OSType.Darwin then
-    local out = system { "osascript", "-e", "the clipboard as «class HTML»" }
-    return out and decode_osascript_html(out) or nil
-  elseif this_os == runtime.OSType.Windows or this_os == runtime.OSType.Wsl then
-    local out = native_get_html()
-    if out then
-      return out
-    end
-    out = powershell_get_html()
-    return out and decode_cf_html(out) or nil
+  local os_type = runtime.get_os()
+  local cmd = has_native_clipboard(os_type) and native_command "text/html"
+  local out = cmd and read(cmd)
+  if out then
+    return out
   end
 
-  return nil
+  if os_type == OS.Darwin then
+    local data = read { "osascript", "-e", "the clipboard as «class HTML»" }
+    local hex = data and data:match "«data HTML(%x+)»"
+    return hex and (hex:gsub("%x%x", function(byte)
+      return string.char(assert(tonumber(byte, 16)))
+    end))
+  elseif os_type == OS.Windows or os_type == OS.Wsl then
+    out = read { powershell(os_type), "-NoProfile", "-Command", "Get-Clipboard -TextFormatType Html" }
+    -- CF_HTML wraps the HTML in a header and may mark the selected fragment.
+    if out then
+      return out:match "<!%-%-StartFragment%-%->(.-)<!%-%-EndFragment%-%->" or out:match "<.*"
+    end
+  end
 end
 
----Get the plain text content of the system clipboard.
----
----@return string|?
+---@type table<string, obsidian.paste.ImageFormat>
+local image_formats = {
+  ["image/avif"] = "avif",
+  ["image/bmp"] = "bmp",
+  ["image/gif"] = "gif",
+  ["image/jpeg"] = "jpeg",
+  ["image/jxl"] = "jxl",
+  ["image/png"] = "png",
+  ["image/webp"] = "webp",
+}
+
+---@return obsidian.paste.ImageFormat? format
+---@return string? err
+M.get_image_format = function()
+  local os_type = runtime.get_os()
+  if has_native_clipboard(os_type) then
+    local cmd = native_command()
+    if cmd then
+      local types, err = read(cmd, { text = true })
+      for mime in (types or ""):gmatch "%S+" do
+        if image_formats[mime] then
+          return image_formats[mime]
+        end
+      end
+      if os_type ~= OS.Wsl then
+        return nil, err
+      end
+    end
+  end
+
+  if os_type == OS.Darwin then
+    local out, err = read { "pngpaste", "-b" }
+    return out and vim.startswith(out, "iVBORw0KG") and "png" or nil, err
+  elseif os_type == OS.Windows or os_type == OS.Wsl then
+    local out, err = read { powershell(os_type), "-NoProfile", "-Command", "Get-Clipboard -Format Image" }
+    return out and vim.trim(out) ~= "" and "png" or nil, err
+  end
+end
+
+---Write a clipboard image without shell interpolation or newline conversion.
+---@param path string
+---@param format obsidian.paste.ImageFormat
+---@return boolean ok
+---@return string? err
+M.save_image = function(path, format)
+  local os_type = runtime.get_os()
+  local cmd = has_native_clipboard(os_type) and native_command("image/" .. format)
+  local bytes, err
+  if cmd then
+    bytes, err = read(cmd)
+  end
+  if not bytes and format == "png" then
+    if os_type == OS.Darwin then
+      if vim.fn.executable "convert" ~= 1 then
+        local result, paste_err = run { "pngpaste", path }
+        return result ~= nil, paste_err
+      end
+      -- Correct pngpaste's gamma when ImageMagick is available.
+      bytes, err = read { "pngpaste", "-" }
+      if bytes then
+        bytes, err = read({ "convert", "-", "-set", "gamma", "0.4545", "png:-" }, { stdin = bytes })
+      end
+    elseif os_type == OS.Windows or os_type == OS.Wsl then
+      if os_type == OS.Wsl then
+        local windows_path, path_err = read({ "wslpath", "-w", vim.fn.fnamemodify(path, ":p") }, { text = true })
+        if not windows_path then
+          return false, path_err
+        end
+        path = vim.trim(windows_path)
+      end
+      local command = ("(Get-Clipboard -Format Image).Save('%s', 'png')"):format((path:gsub("'", "''")))
+      local result, save_err = run { powershell(os_type), "-NoProfile", "-Command", command }
+      return result ~= nil, save_err
+    end
+  end
+  if not bytes then
+    return false, err
+  end
+
+  local file, open_err = io.open(path, "wb")
+  if not file then
+    return false, open_err
+  end
+  local written, write_err = file:write(bytes)
+  local closed, close_err = file:close()
+  if not written or not closed then
+    return false, write_err or close_err
+  end
+  return true
+end
+
+---@return string?
 M.get_text = function()
   local text = tostring(vim.fn.getreg "+")
-  if text == "" then
-    return nil
-  end
-  return text
+  return text ~= "" and text or nil
 end
 
 return M

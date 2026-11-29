@@ -1,4 +1,3 @@
-local async = require "obsidian.async"
 local http = require "obsidian.http"
 local Note = require "obsidian.note"
 
@@ -12,7 +11,7 @@ M.has_cli = function()
   return vim.fn.executable "defuddle" == 1
 end
 
----@class obsidian.defuddle.Result
+---@class obsidian.paste.defuddle.Result
 ---@field markdown string
 ---@field metadata table<string, any>|? decoded JSON metadata, only present when `opts.json` is set
 
@@ -20,49 +19,50 @@ end
 ---
 ---@param source string file path or URL
 ---@param opts { json: boolean|? }
----@param callback fun(result: obsidian.defuddle.Result?, err: string?)
----@param on_done fun()|? cleanup hook, runs before the callback
----@return any job
+---@param callback fun(result: obsidian.paste.defuddle.Result?, err: string?)
+---@param on_done? fun() Cleanup hook, runs before the callback.
+---@return vim.SystemObj
 local function run_cli(source, opts, callback, on_done)
   local cmd = { "defuddle", "parse", source, "--markdown" }
   if opts.json then
     table.insert(cmd, "--json")
   end
 
-  local lines = {}
-  return async.run_job_async(cmd, function(line)
-    table.insert(lines, line)
-  end, function(code)
-    if on_done then
-      on_done()
-    end
+  return vim.system(
+    cmd,
+    { text = true },
+    vim.schedule_wrap(function(result)
+      if on_done then
+        on_done()
+      end
 
-    local out = table.concat(lines, "\n")
-    if code ~= 0 or out == "" then
-      callback(nil, ("defuddle CLI failed (%d)"):format(code))
-      return
-    end
+      local out = result.stdout
+      if result.code ~= 0 or not out or out == "" then
+        callback(nil, ("defuddle CLI failed (%d)"):format(result.code))
+        return
+      end
 
-    if not opts.json then
-      callback({ markdown = out }, nil)
-      return
-    end
+      if not opts.json then
+        callback({ markdown = out }, nil)
+        return
+      end
 
-    local ok, decoded = pcall(vim.json.decode, out)
-    if not ok or type(decoded) ~= "table" then
-      callback(nil, "failed to decode defuddle CLI JSON output")
-      return
-    end
+      local ok, decoded = pcall(vim.json.decode, out)
+      if not ok or type(decoded) ~= "table" then
+        callback(nil, "failed to decode defuddle CLI JSON output")
+        return
+      end
 
-    local markdown = decoded.content
-    if type(markdown) ~= "string" then
-      callback(nil, "defuddle CLI JSON output did not include content")
-      return
-    end
+      local markdown = decoded.content
+      if type(markdown) ~= "string" then
+        callback(nil, "defuddle CLI JSON output did not include content")
+        return
+      end
 
-    decoded.content = nil
-    callback({ markdown = markdown, metadata = decoded }, nil)
-  end)
+      decoded.content = nil
+      callback({ markdown = markdown, metadata = decoded }, nil)
+    end)
+  )
 end
 
 ---Convert a string of HTML to markdown with the local `defuddle` CLI.
@@ -75,8 +75,8 @@ end
 ---
 ---@param html string
 ---@param opts { json: boolean|? }|?
----@param callback fun(result: obsidian.defuddle.Result?, err: string?)
----@return any job
+---@param callback fun(result: obsidian.paste.defuddle.Result?, err: string?)
+---@return vim.SystemObj? job
 M.convert_async = function(html, opts, callback)
   opts = opts or {}
 
@@ -123,8 +123,8 @@ end
 ---
 ---@param url string
 ---@param opts obsidian.http.FetchOpts|?
----@param callback fun(markdown:string?, err:string?)
----@return any job
+---@param callback fun(markdown: string?, err: string?)
+---@return vim.SystemObj? job
 M.fetch_markdown_async = function(url, opts, callback)
   if M.has_cli() then
     return run_cli(url, { json = true }, function(result, err)
@@ -141,30 +141,13 @@ M.fetch_markdown_async = function(url, opts, callback)
     end)
   end
 
-  return http.fetch_async(M.endpoint .. url, opts, function(markdown, err)
-    callback(markdown, err)
-  end)
+  return http.fetch_async(M.endpoint .. url, opts, callback)
 end
 
 ---@param url string
 ---@param opts obsidian.http.FetchOpts|?
----@param callback fun(note:obsidian.Note?, err:string?)
----@return any job
-M.fetch_note_async = function(url, opts, callback)
-  return M.fetch_markdown_async(url, opts, function(markdown, err)
-    if not markdown then
-      callback(nil, err)
-      return
-    end
-
-    callback(M.note_from_markdown(markdown), nil)
-  end)
-end
-
----@param url string
----@param opts obsidian.http.FetchOpts|?
----@param callback fun(title:string?, err:string?)
----@return any job
+---@param callback fun(title: string?, err: string?)
+---@return vim.SystemObj? job
 M.fetch_title_async = function(url, opts, callback)
   return M.fetch_markdown_async(url, opts, function(markdown, err)
     if not markdown then

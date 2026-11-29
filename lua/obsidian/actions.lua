@@ -788,50 +788,35 @@ M.unique_link = function(timestamp)
 end
 
 ---Replace the URL under the cursor with a markdown link using its fetched title.
-M.link_url = function()
-  local weblink = require "obsidian.weblink"
-  local cursor_url = weblink.url_at_cursor()
-  if not cursor_url then
+---@param bufnr? integer
+---@param position? lsp.Position UTF-8 coordinates; defaults to the active cursor.
+M.link_url = function(bufnr, position)
+  local url = require "obsidian.url"
+  local match = url.at_cursor(bufnr, position)
+  if not match then
     return log.warn "No remote URL found under cursor"
   end
 
-  return weblink.title_from_url_async(
-    cursor_url.url,
+  return require("obsidian.webpage").title_from_url_async(
+    match.url,
     nil,
     vim.schedule_wrap(function(title)
-      if not vim.api.nvim_buf_is_valid(cursor_url.bufnr) then
+      local buf, range = match.bufnr, match.range
+      if not vim.api.nvim_buf_is_loaded(buf) then
         return
       end
 
-      local line = vim.api.nvim_buf_get_lines(cursor_url.bufnr, cursor_url.lnum - 1, cursor_url.lnum, false)[1]
-      if not line or line:sub(cursor_url.start_col + 1, cursor_url.end_col) ~= cursor_url.text then
+      local line = vim.api.nvim_buf_get_lines(buf, range.start_row, range.end_row + 1, false)[1]
+      if not line or line:sub(range.start_col + 1, range.end_col) ~= match.text then
         return log.warn "URL changed before title fetch completed"
       end
 
-      local link = weblink.format_markdown_link(cursor_url.url, title)
-      vim.api.nvim_buf_set_text(
-        cursor_url.bufnr,
-        cursor_url.lnum - 1,
-        cursor_url.start_col,
-        cursor_url.lnum - 1,
-        cursor_url.end_col,
-        { link }
-      )
-      require("obsidian.ui").update(cursor_url.bufnr)
+      vim.api.nvim_buf_set_text(buf, range.start_row, range.start_col, range.end_row, range.end_col, {
+        url.format_markdown_link(match.url, title),
+      })
+      require("obsidian.ui").update(buf)
     end)
   )
-end
-
----Smart paste, the interactive counterpart of `api.paste`.
----
----Converts clipboard HTML to markdown, and prompts for how to insert
----bare URLs (markdown link, page content, or raw).
----
----@param opts obsidian.api.PasteOpts|?
-M.paste = function(opts)
-  opts = opts or {}
-  local paste = require "obsidian.paste"
-  return paste.paste(opts)
 end
 
 ---@param src  string?

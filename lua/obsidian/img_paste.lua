@@ -1,16 +1,12 @@
----Compatibility wrapper for the old image-paste module.
----
----Image paste now lives in `obsidian.paste` so it can share the same
----location-aware machinery as general paste. Keep these exports for existing
----`require("obsidian.img_paste")` users and `:Obsidian paste_img`.
+--- Compatibility entry points for the original image paste module.
 local M = {}
 
-M.get_clipboard_img_type = function(opts)
-  return require("obsidian.paste").get_clipboard_img_type(opts)
-end
+M.get_clipboard_img_type = require("obsidian.clipboard").get_image_format
 
-M.paste = function(path, img_type, opts)
-  return require("obsidian.paste").paste_image(path, img_type, opts)
+---@param path string|obsidian.Path
+---@param image_format obsidian.paste.ImageFormat
+M.paste = function(path, image_format)
+  return require("obsidian.paste").paste { kind = "image", path = path, image_format = image_format }
 end
 
 return M

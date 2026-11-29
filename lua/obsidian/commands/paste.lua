@@ -1,19 +1,18 @@
 local log = require "obsidian.log"
+local paste = require "obsidian.paste"
 
-local kinds = { "auto", "html", "url", "text", "image" }
-
----@param data obsidian.CommandArgs
+---@param data obsidian.commands.Args
 return function(data)
-  ---@type obsidian.api.PasteOpts
-  local opts = {}
-
-  local arg = vim.trim(data.args or "")
-  if arg ~= "" then
-    if not vim.list_contains(kinds, arg) then
-      return log.err("Invalid paste kind '%s', expected one of: %s", arg, table.concat(kinds, ", "))
-    end
-    opts.kind = arg --[[@as "auto"|"html"|"url"|"text"|"image"]]
+  local kind = vim.trim(data.args)
+  if kind == "" then
+    return paste.paste()
   end
-
-  require("obsidian.actions").paste(opts)
+  local kinds = vim.tbl_values(paste.Kind)
+  if not vim.list_contains(kinds, kind) then
+    table.sort(kinds)
+    return log.err("Invalid paste kind '%s', expected one of: %s", kind, table.concat(kinds, ", "))
+  end
+  return paste.paste {
+    kind = kind --[[@as obsidian.paste.Kind]],
+  }
 end
