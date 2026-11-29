@@ -53,10 +53,10 @@ local T = MiniTest.new_set {
   },
 }
 
-T["inserts plain text after the cursor without splitting UTF-8"] = function()
+T["the paste command falls back to plain text without splitting UTF-8"] = function()
   stub_text "è"
   set_lines { "🐈x" }
-  paste.paste()
+  require("obsidian.commands").handle_command { fargs = { "paste" }, range = 0 }
   eq({ "🐈èx" }, lines())
   eq({ 1, #"🐈" }, vim.api.nvim_win_get_cursor(0))
 end

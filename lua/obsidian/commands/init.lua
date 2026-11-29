@@ -321,15 +321,7 @@ M.register("rename", { nargs = "?", note_action = true })
 
 M.register("paste_img", { nargs = "?", note_action = true })
 
-M.register("paste", {
-  nargs = "?",
-  note_action = true,
-  complete = function(arg)
-    return vim.tbl_filter(function(kind)
-      return vim.startswith(kind, arg)
-    end, vim.tbl_values(require("obsidian.paste").Kind))
-  end,
-})
+M.register("paste", { nargs = 0, note_action = true })
 
 M.register("extract_note", { nargs = "?", range = true, note_action = true })
 

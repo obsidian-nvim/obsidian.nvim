@@ -8,8 +8,7 @@ local url = require "obsidian.url"
 
 local M = {}
 
----@enum obsidian.paste.Kind
-M.Kind = { Auto = "auto", HTML = "html", URL = "url", Text = "text", Image = "image" }
+---@alias obsidian.paste.Kind "auto"|"html"|"url"|"image"
 
 ---@alias obsidian.paste.ImageFormat "avif"|"bmp"|"gif"|"jpeg"|"jxl"|"png"|"webp"
 
@@ -191,6 +190,7 @@ local function paste_image(format, loc, opts)
   if not destination then
     local name = opts.name and vim.trim(opts.name)
     if not name or name == "" then
+      --- TODO: a more general attachment.name_func to handle new image attachment, file attachment, url converted to attachment naming
       local default_name = assert(config.img_name_func, "attachments.img_name_func is not configured")()
       name = default_name
       if not name or config.confirm_img_paste then

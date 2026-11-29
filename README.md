@@ -130,9 +130,9 @@ There's one entry point user command for this plugin: `Obsidian`
 - `:Obsidian template [NAME]` - insert a template from the templates folder, selecting from a list using your preferred picker
   - [Template](https://obsidian-nvim.github.io/obsidian.nvim/Template)
 - `:Obsidian links` - get a picker list of all links in current note
-- `:Obsidian paste [auto|html|url|text|image]` - smart paste clipboard content; `image` saves clipboard image data to the vault and inserts a markdown image link
+- `:Obsidian paste` - smart paste clipboard content, automatically detecting images, URLs, local files, and rich text
   - [Paste](https://obsidian-nvim.github.io/obsidian.nvim/Paste)
-- `:Obsidian paste_img [IMGNAME]` - compatibility command for image paste; prefer `:Obsidian paste image` for new mappings
+- `:Obsidian paste_img [IMGNAME]` - paste clipboard image data as an attachment, optionally with a specific name
   - [Attachment options](https://obsidian-nvim.github.io/obsidian.nvim/Attachment#options)
 - `:Obsidian rename [NEWNAME]` - rename the note of the current buffer (wherever the cursor is), updating all backlinks across the vault
   - runs `:wa` before renaming, and loads every note with backlinks into your buffer-list

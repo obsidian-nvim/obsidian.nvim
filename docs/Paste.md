@@ -19,9 +19,7 @@ When the `defuddle` CLI is available, URL title fetching uses it locally instead
 
 ## `:Obsidian paste`
 
-Smart-pastes the system clipboard at the cursor:
-
-In auto mode, the first applicable case wins:
+Smart-pastes the system clipboard at the cursor. The first applicable case wins:
 
 - Image data: save it as an attachment and insert the image link.
 - Bare HTTP(S) URL: ask whether to fetch its title for a Markdown link or insert the URL as-is.
@@ -29,7 +27,7 @@ In auto mode, the first applicable case wins:
 - HTML (e.g. rich text from a browser): convert to Markdown without frontmatter.
 - Otherwise: insert plain text.
 
-An optional argument forces the kind: `:Obsidian paste image`, `:Obsidian paste html`, `:Obsidian paste url`, `:Obsidian paste text`.
+Use `"+p` in Normal mode to bypass smart paste and put the plain-text clipboard directly. Use `:Obsidian paste_img [IMGNAME]` to paste only image data, optionally with a specific attachment name.
 
 The insertion point is recorded when the paste starts, so you can keep moving the cursor and editing while a title is fetched or HTML is converted.
 
@@ -75,5 +73,3 @@ Guarded by `vim.g.obsidian_auto_paste`, set it to `false` (e.g. in your config, 
 ```lua
 vim.g.obsidian_auto_paste = false
 ```
-
-`:Obsidian paste_img [IMGNAME]` is kept for compatibility. Both `paste_img` and `paste image` read image data; use `:Obsidian paste` without a kind for clipboard text containing a file path or `file://` URI.
