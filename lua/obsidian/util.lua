@@ -1,19 +1,6 @@
 local string, table = string, table
 local util = {}
 
--------------------
---- File tools ----
--------------------
-
----@param file string
----@param contents string
-util.write_file = function(file, contents)
-  -- Preserve caller-provided line endings instead of Windows text-mode translation.
-  local fd = assert(io.open(file, "wb"))
-  fd:write(contents)
-  fd:close()
-end
-
 --------------------
 --- String Tools ---
 --------------------

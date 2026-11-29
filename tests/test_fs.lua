@@ -1,9 +1,86 @@
-local eq = MiniTest.expect.equality
+local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 local h = dofile "tests/helpers.lua"
 local fs = require "obsidian.fs"
 local search = require "obsidian.search"
 
 local T = h.temp_vault
+
+T["read_file preserves exact bytes"] = function()
+  local path = vim.fn.tempname()
+  local bytes = "\239\187\191first\0line\r\n\nlast"
+  fs.write_file(path, bytes)
+  eq(bytes, fs.read_file(path))
+  vim.fn.delete(path)
+end
+
+T["read_lines"] = new_set {
+  parametrize = {
+    { "\239\187\191first\0line\r\n\nlast", { "\239\187\191first\0line", "", "last" }, false },
+    { "first\r\n\r\nlast\n", { "first", "", "last" }, true },
+    { "first\r\nlast", { "first" }, true, 1 },
+    { "first\n", {}, false, 0 },
+    { "", {}, false },
+  },
+}
+
+T["read_lines"]["normalizes line endings and respects the line limit"] = function(bytes, expected, eol, max_lines)
+  local path = vim.fn.tempname()
+  fs.write_file(path, bytes)
+  local lines, err, endofline = fs.read_lines(path, max_lines)
+  vim.fn.delete(path)
+  eq(nil, err)
+  eq(expected, lines)
+  eq(eol, endofline)
+end
+
+T["read_lines joins lines across chunk boundaries"] = function()
+  local path = vim.fn.tempname()
+  local first = string.rep("a", 8191)
+  local last = string.rep("b\0", 8192)
+  fs.write_file(path, first .. "\r\n" .. last)
+  local lines, err, endofline = fs.read_lines(path)
+  vim.fn.delete(path)
+  eq(nil, err)
+  eq({ first, last }, lines)
+  eq(false, endofline)
+end
+
+T["readers return an error for a missing file"] = function()
+  local path = vim.fn.tempname()
+  for _, read in ipairs { fs.read_file, fs.read_lines } do
+    local contents, err = read(path)
+    eq(nil, contents)
+    eq("string", type(err))
+  end
+end
+
+T["write_file"] = new_set {
+  parametrize = {
+    { "first\nsecond\n" },
+    { "first\r\nsecond\r\n" },
+    { "no trailing newline" },
+  },
+}
+
+T["write_file"]["preserves exact bytes without newline translation"] = function(contents)
+  local path = vim.fn.tempname()
+  fs.write_file(path, contents)
+  local file = assert(io.open(path, "rb"), "written file must be readable")
+  local actual = file:read "*a"
+  file:close()
+  vim.fn.delete(path)
+  eq(contents, actual)
+end
+
+T["atomic_write"] = function()
+  local path = vim.fn.tempname()
+  fs.atomic_write(path, "first")
+  eq({ "first" }, vim.fn.readfile(path))
+  fs.atomic_write(path, "second")
+  eq({ "second" }, vim.fn.readfile(path))
+  eq(0, vim.fn.filereadable(path .. ".tmp"))
+  vim.fn.delete(path)
+end
 
 T["ignore gitignore"] = function()
   local gitignore = {

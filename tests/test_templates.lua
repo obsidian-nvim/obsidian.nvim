@@ -201,6 +201,25 @@ T["clone_template()"]["should transfer title from partial_note"] = function()
   eq("My Note Title", result.title)
 end
 
+T["clone_template()"]["substitutes variables without changing line endings"] = function()
+  local template = Obsidian.dir / "templates" / "crlf.md"
+  require("obsidian.fs").write_file(tostring(template), "{{title}}\r\n\r\nlast line")
+
+  local destination = Obsidian.dir / "test-note.md"
+  M.clone_template {
+    type = "clone_template",
+    template_name = "crlf.md",
+    destination_path = destination,
+    templates_dir = api.templates_dir(),
+    partial_note = Note.new("test-note", {}, {}, nil, "My Note Title"),
+  }
+
+  local file = assert(io.open(tostring(destination), "rb"))
+  local contents = file:read "*a"
+  file:close()
+  eq("My Note Title\r\n\r\nlast line", contents)
+end
+
 T["config.normalize()"] = new_set()
 
 T["config.normalize()"]["custom substitutions should not clobber defaults"] = function()

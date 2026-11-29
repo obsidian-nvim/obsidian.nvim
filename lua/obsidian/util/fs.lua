@@ -60,20 +60,4 @@ function M.is_subpath(path, root)
   return path == root or vim.startswith(path, root .. "/")
 end
 
----@param path string
----@param contents string
-function M.atomic_write(path, contents)
-  local tmp = path .. ".tmp"
-  local f, err = io.open(tmp, "w")
-  if not f then
-    error("cannot open " .. tmp .. ": " .. tostring(err))
-  end
-  f:write(contents)
-  f:close()
-  local ok, rename_err = vim.uv.fs_rename(tmp, path)
-  if not ok then
-    error("rename failed: " .. tostring(rename_err))
-  end
-end
-
 return M
