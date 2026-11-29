@@ -35,7 +35,7 @@ function M.continue(direction, mode)
   local line = vim.api.nvim_get_current_line()
 
   local item
-  if Obsidian.opts.outline.enabled and count == 0 and vim.bo.modifiable then
+  if count == 0 and vim.bo.modifiable then
     if mode == "n" or (col == #line and vim.fn.pumvisible() == 0) then
       item = list_items.parse(line)
     end

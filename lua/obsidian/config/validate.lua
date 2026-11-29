@@ -107,7 +107,6 @@ local config_sections = {
   "link",
   "note",
   "open",
-  "outline",
   "picker",
   "search",
   "statusline",
@@ -463,7 +462,6 @@ function M.validate(opts, skip_workspace_overrides)
   end
 
   nested_fields(errors, "comment", opts.comment, { { "enabled", "boolean" } })
-  nested_fields(errors, "outline", opts.outline, { { "enabled", "boolean" } })
   nested_fields(errors, "slides", opts.slides, { { "enabled", "boolean" } })
   nested_fields(errors, "cache", opts.cache, {
     { "enabled", "boolean" },
