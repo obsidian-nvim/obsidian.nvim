@@ -79,9 +79,6 @@ The plugin provides the following remappable functions:
 - `nav_link ["next"|"prev"] [include_hints]`
   - Will navigate cursor to the next valid link in the buffer
   - If `include_hints` is `true` and the cache is enabled, link suggestion hints are included
-- `outline_continue ["above"|"below"] ["i"|"n"]`
-  - Continue Markdown lists. Set `outline = { enabled = true }` in setup to enable insert `<CR>` (at end of line) and normal `o`/`O` in Markdown and Quarto buffers, including files outside configured vaults. As with other default mappings, `vim.g.obsidian_default_keymap = false` disables the bindings.
-  - New checkboxes are unchecked. `o` and `<CR>` increment an ordered marker; `O` copies it without renumbering the surrounding list. Continuing an empty item downward removes its checkbox or, if there is no checkbox, its list marker.
 - `set_checkbox [state]`
   - If cursor is on a checkbox, set the state to the parameter given
   - If cursor is on a checkbox and no parameter was given, set the state to the next input
@@ -111,6 +108,17 @@ require("obsidian").setup {
     end,
   },
 }
+```
+
+## Recommended mappings
+
+To continue Markdown lists and checkboxes, add these mappings in your `enter_note` callback (see [[Autocmds]]). No mappings are installed by this action.
+
+```lua
+local actions = require "obsidian.actions"
+vim.keymap.set("i", "<CR>", function() actions.outline_continue() end, { buffer = true })
+vim.keymap.set("n", "o", function() actions.outline_continue() end, { buffer = true })
+vim.keymap.set("n", "O", function() actions.outline_continue("above") end, { buffer = true })
 ```
 
 ## See also

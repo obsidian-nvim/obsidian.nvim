@@ -6,7 +6,6 @@ local list_items = require "obsidian.parse.line.list_items"
 local M = {}
 
 ---@alias obsidian.outline.Direction "above"|"below"
----@alias obsidian.outline.Mode "i"|"n"
 
 ---@param prefix string
 ---@param above boolean
@@ -25,9 +24,8 @@ end
 ---Continue a Markdown list above or below the cursor. In insert mode, only
 ---continue at the end of the line and leave the completion menu alone.
 ---@param direction obsidian.outline.Direction? Defaults to "below".
----@param mode obsidian.outline.Mode? Defaults to the current mode.
-function M.continue(direction, mode)
-  mode = mode or (vim.fn.mode():sub(1, 1) == "i" and "i" or "n")
+function M.continue(direction)
+  local mode = vim.fn.mode():sub(1, 1) == "i" and "i" or "n"
   local above = mode == "n" and direction == "above"
   local count = mode == "n" and vim.v.count or 0
   local cursor = vim.api.nvim_win_get_cursor(0)

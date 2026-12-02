@@ -419,9 +419,8 @@ M.set_checkbox = function(state)
 end
 
 ---@param direction obsidian.outline.Direction?
----@param mode obsidian.outline.Mode?
-M.outline_continue = function(direction, mode)
-  require("obsidian.outline").continue(direction, mode)
+M.outline_continue = function(direction)
+  require("obsidian.outline").continue(direction)
 end
 
 --- Calculate the byte position after a UTF-8 character at the given byte position.

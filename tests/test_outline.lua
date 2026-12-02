@@ -15,14 +15,22 @@ end
 map_outline = function()
   child.lua [[
     local actions = require "obsidian.actions"
-    vim.keymap.set("i", "<CR>", function() actions.outline_continue("below", "i") end, { buffer = true })
-    vim.keymap.set("n", "o", function() actions.outline_continue("below", "n") end, { buffer = true })
-    vim.keymap.set("n", "O", function() actions.outline_continue("above", "n") end, { buffer = true })
+    vim.keymap.set("i", "<CR>", function() actions.outline_continue() end, { buffer = true })
+    vim.keymap.set("n", "o", function() actions.outline_continue() end, { buffer = true })
+    vim.keymap.set("n", "O", function() actions.outline_continue("above") end, { buffer = true })
   ]]
 end
 
 local function lines()
   return child.api.nvim_buf_get_lines(0, 0, -1, false)
+end
+
+T["no mappings are installed automatically"] = function()
+  child.cmd "enew"
+  child.cmd "setfiletype markdown"
+  eq("", child.lua_get [[vim.fn.maparg("o", "n")]])
+  eq("", child.lua_get [[vim.fn.maparg("O", "n")]])
+  eq("", child.lua_get [[vim.fn.maparg("<CR>", "i")]])
 end
 
 T["actions work in regular Markdown buffers with user mappings"] = function()
