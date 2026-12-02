@@ -386,6 +386,22 @@ end
 
 T["write"] = new_set()
 
+T["write"]["preserves Unicode and dotted frontmatter keys when saving a buffer"] = function()
+  local path = Obsidian.dir / "note.md"
+  local properties = { "criação: 2024-01-01", "título: Foo", "chain.type: stuff" }
+  h.write("---\n" .. table.concat(properties, "\n") .. "\n---\nBody", path)
+
+  vim.cmd.edit(vim.fn.fnameescape(tostring(path)))
+  vim.cmd "write"
+  vim.cmd "bwipeout"
+
+  local saved = h.read(path)
+  eq(true, vim.list_contains(saved, "id: note")) -- Confirm that :write rewrote the frontmatter.
+  for _, property in ipairs(properties) do
+    eq(true, vim.list_contains(saved, property), { fail_reason = "Missing frontmatter line: " .. property })
+  end
+end
+
 T["write"]["should not add default frontmatter template when frontmatter is disabled"] = function()
   Obsidian.opts.frontmatter.enabled = false
 
