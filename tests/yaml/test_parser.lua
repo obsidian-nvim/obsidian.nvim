@@ -123,6 +123,26 @@ T["should parse mappings with spaces for keys"] = function()
   }, result)
 end
 
+T["should preserve plain keys with Unicode and punctuation"] = function()
+  local result, order = parser:parse {
+    "café: sim",
+    "属性:",
+    "_foo: bar",
+    "-foo: bar",
+    "(x): bar",
+    "ns:field:\tbar",
+  }
+  eq({
+    ["café"] = "sim",
+    ["属性"] = vim.NIL,
+    _foo = "bar",
+    ["-foo"] = "bar",
+    ["(x)"] = "bar",
+    ["ns:field"] = "bar",
+  }, result)
+  eq({ "café", "属性", "_foo", "-foo", "(x)", "ns:field" }, order)
+end
+
 T["should parse mappings with parens for keys"] = function()
   local result = parser:parse(table.concat({
     "bar: 5",
@@ -247,11 +267,17 @@ end
 T["should parse array mapping continuations after blank lines"] = function()
   local result = parser:parse(table.concat({
     "items:",
-    "  - count: 1",
+    "  - item.name: foo",
     "",
-    "    name: foo",
+    "    属性: bar",
   }, "\n"))
-  eq({ items = { { count = 1, name = "foo" } } }, result)
+  eq({ items = { { ["item.name"] = "foo", ["属性"] = "bar" } } }, result)
+end
+
+T["should not treat colons in flow collections or wikilinks as block separators"] = function()
+  eq({ key = "value" }, parser:parse "{key: value}")
+  eq({ { key = "value" } }, parser:parse "[{key: value}]")
+  eq({ "[[note: title]]" }, parser:parse "- [[note: title]]")
 end
 
 T["should parse array item strings with ':' in them"] = function()

@@ -239,13 +239,7 @@ Parser._parse_next = function(self, lines, i, text, col)
     return i, value, YamlType.ArrayItem
   end
 
-  -- Check for a block string field, like `foo: |`.
-  ok, i, value = self:_try_parse_block_string(lines, i, text, col)
-  if ok then
-    return i, value, YamlType.Mapping
-  end
-
-  -- Check for any other `key: value` fields.
+  -- Check for `key: value` fields, including block strings.
   ok, i, value = self:_try_parse_field(lines, i, text, col)
   if ok then
     return i, value, YamlType.Mapping
@@ -278,46 +272,46 @@ Parser._error_msg = function(_, msg, line_num, line_text)
   return full_msg
 end
 
-local YAML_KEY_REGEX = "([a-zA-Z0-9_-()/]+[a-zA-Z0-9_()/ -]*)"
-local YAML_MAPPING_START_REGEX = string.format("%s:$", YAML_KEY_REGEX)
-local YAML_MAPPING_INLINE_REGEX = string.format("%s: (.*)", YAML_KEY_REGEX)
+---@param text string Trimmed line content, without the sequence item prefix.
+---@return integer?
+local function mapping_separator(text)
+  -- A plain key starts at the beginning of the text. Leave indicators such as
+  -- '[' and '{' to the flow parser, rather than reading a colon inside them.
+  if text:match "^[!&*{}%[%],#|>%%@`\"']" or text:match "^[-?]%s" then
+    return nil
+  end
+  -- A colon within a plain key (or scalar such as a URL) is not a separator
+  -- unless it is followed by whitespace or ends the line.
+  local separator = text:find ":%s" or text:find ":$"
+  return separator ~= 1 and separator or nil
+end
 
 ---@param self obsidian.yaml.Parser
 ---@param i integer
 ---@param lines obsidian.yaml.Line[]
----@param text string|?
----@param col integer?
+---@param text string
+---@param col integer
 ---@return boolean, integer, any
 Parser._try_parse_field = function(self, lines, i, text, col)
   local line = lines[i]
   ---@cast line -nil
-  text = text and text or yaml_util.strip_comments(line.content)
-  col = col or line.content_col
 
-  local _, key, value
-  local is_sequence_mapping = type(self._path[#self._path]) == "number"
-
-  -- First look for start of mapping, array, block, etc, e.g. 'foo:'
-  _, _, key = string.find(text, YAML_MAPPING_START_REGEX)
-  if not key then
-    -- Then try inline field, e.g. 'foo: bar'
-    _, _, key, value = string.find(text, YAML_MAPPING_INLINE_REGEX)
-  end
-
-  if key == nil then
+  local separator = mapping_separator(text)
+  if not separator then
     return false, i, nil
   end
-  local value_col = value and col + #text - #value or col + #text
-  if value then
-    value_col = value_col + #value - #util.lstrip_whitespace(value)
-    value = vim.trim(value)
-  end
-  if value == "" then
-    value = nil
-  end
+  local key = vim.trim(text:sub(1, separator - 1))
+  local value = text:sub(separator + 1)
+  local value_col = col + separator + #value - #util.lstrip_whitespace(value)
+  value = vim.trim(value)
+  local is_sequence_mapping = type(self._path[#self._path]) == "number"
   self._path[#self._path + 1] = key
 
-  if value ~= nil then
+  if value == "|" then
+    local j, block = self:_parse_block_string(lines, i, text, value_col)
+    self._path[#self._path] = nil
+    return true, j, { [key] = block }
+  elseif value ~= "" then
     -- This is a mapping, e.g. `foo: 1`.
     local out = {}
     value = self:_parse_inline_value(i, value, value_col)
@@ -336,10 +330,7 @@ Parser._try_parse_field = function(self, lines, i, text, col)
       while next_line ~= nil and (next_line:is_empty() or next_line.indent == continuation_indent) do
         local next_value_str = yaml_util.strip_comments(next_line.content)
         if string.len(next_value_str) > 0 then
-          if
-            is_sequence_mapping
-            and (next_value_str:match(YAML_MAPPING_START_REGEX) or next_value_str:match(YAML_MAPPING_INLINE_REGEX))
-          then
+          if is_sequence_mapping and mapping_separator(next_value_str) then
             break
           end
           local next_value = self:_parse_inline_value(j, next_value_str, next_line.content_col)
@@ -397,51 +388,38 @@ end
 ---@param self obsidian.yaml.Parser
 ---@param i integer
 ---@param lines obsidian.yaml.Line[]
----@param text string|?
----@param col integer?
----@return boolean, integer, any
-Parser._try_parse_block_string = function(self, lines, i, text, col)
+---@param text string
+---@param indicator_col integer
+---@return integer, string
+Parser._parse_block_string = function(self, lines, i, text, indicator_col)
   local line = lines[i]
   ---@cast line -nil
-  text = text and text or yaml_util.strip_comments(line.content)
-  col = col or line.content_col
-  local _, _, block_key = string.find(text, "^([a-zA-Z0-9_-]+):%s*|%s*$")
-  if block_key ~= nil then
-    local block_lines = {}
-    local j = i + 1
-    local next_line = lines[j]
-    if next_line == nil then
-      error(self:_error_msg("expected another line", i, text))
-    end
-    local first_content = j
-    while lines[first_content] and vim.trim(lines[first_content].source) == "" do
-      first_content = first_content + 1
-    end
-    local block_indent = math.max(line.indent + 1, lines[first_content] and lines[first_content].indent or 0)
-    while j <= #lines do
-      next_line = lines[j]
-      ---@diagnostic disable-next-line: preferred-local-alias
-      if next_line ~= nil and (vim.trim(next_line.source) == "" or next_line.indent >= block_indent) then
-        j = j + 1
-        table.insert(block_lines, util.lstrip_whitespace(next_line.raw_content, block_indent))
-      else
-        break
-      end
-    end
-    local out = {}
-    out[block_key] = table.concat(block_lines, "\n")
-    self._path[#self._path + 1] = block_key
-    local indicator_col = col + assert(text:find("|", 1, true)) - 1
-    local element = self:_record_scalar(i, indicator_col, "|", out[block_key])
-    if j > i + 1 then
-      local last_line = assert(lines[j - 1], "missing final block scalar line")
-      element.range = Range.new(line.row, indicator_col, last_line.row, #last_line.source)
-    end
-    self._path[#self._path] = nil
-    return true, j, out
-  else
-    return false, i, nil
+  local block_lines = {}
+  local j = i + 1
+  if not lines[j] then
+    error(self:_error_msg("expected another line", i, text))
   end
+  local first_content = j
+  while lines[first_content] and vim.trim(lines[first_content].source) == "" do
+    first_content = first_content + 1
+  end
+  local block_indent = math.max(line.indent + 1, lines[first_content] and lines[first_content].indent or 0)
+  while j <= #lines do
+    local next_line = lines[j]
+    if next_line ~= nil and (vim.trim(next_line.source) == "" or next_line.indent >= block_indent) then
+      j = j + 1
+      table.insert(block_lines, util.lstrip_whitespace(next_line.raw_content, block_indent))
+    else
+      break
+    end
+  end
+  local value = table.concat(block_lines, "\n")
+  local element = self:_record_scalar(i, indicator_col, "|", value)
+  if j > i + 1 then
+    local last_line = assert(lines[j - 1], "missing final block scalar line")
+    element.range = Range.new(line.row, indicator_col, last_line.row, #last_line.source)
+  end
+  return j, value
 end
 
 ---@param self obsidian.yaml.Parser

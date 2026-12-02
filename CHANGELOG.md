@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - telescope.nvim file selection actions for Obsidian entries.
 - Resolve lazy-loaded and non-standard-path picker plugins by falling back to `require()` when the plugin directory is not yet on `runtimepath`.
 - Detect loadable pickers in `:checkhealth obsidian` by requiring their modules; this may trigger lazy loading.
+- Preserve Unicode and punctuation in YAML frontmatter keys when saving notes (#1051).
 - Fix picker previews for binary attachments containing NUL bytes.
 
 ### Changed
