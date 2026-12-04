@@ -14,12 +14,21 @@ local function buffer_changed(bufnr, changedtick)
 end
 
 ---@param params lsp.InlayHintParams
----@param callback fun(_: any, hints: lsp.InlayHint[])
-return function(params, callback)
+---@param respond fun(_: any, hints: lsp.InlayHint[])
+return function(params, respond)
   local uri = params and params.textDocument and params.textDocument.uri
   local bufnr = uri and vim.uri_to_bufnr(uri) or 0
   local range = params and params.range or nil
   local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
+
+  -- Declarations can change without editing this note (even outside Neovim).
+  -- Cache resolver hints only, and decorate each response with current types.
+  local function callback(err, hints)
+    if vim.api.nvim_buf_is_loaded(bufnr) then
+      vim.list_extend(hints, require("obsidian.frontmatter.types").hints(bufnr, range))
+    end
+    respond(err, hints)
+  end
 
   local function cached_response()
     return vim.deepcopy(hint_cache.get(uri, bufnr, range, { allow_stale = true }) or {})

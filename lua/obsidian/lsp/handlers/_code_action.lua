@@ -80,7 +80,28 @@ local function cache_enabled()
   return require("obsidian.cache").is_enabled()
 end
 
+local function property_target(params)
+  local buf, pos = resolve_position(params)
+  if not buf or not pos then
+    return
+  end
+  local types = require "obsidian.frontmatter.types"
+  local field, dir = types.at(buf, pos.line)
+  if field and not types.builtins[vim.fn.tolower(field.key)] then
+    return { dir, field.key }
+  end
+end
+
 local default_actions = {
+  set_property_type = {
+    title = "Set vault property type",
+    cond = function(_, params)
+      return property_target(params) ~= nil
+    end,
+    arguments = function(_, params)
+      return property_target(params)
+    end,
+  },
   add_property = {
     title = "Add file property",
   },

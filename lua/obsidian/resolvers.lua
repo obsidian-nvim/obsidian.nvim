@@ -19,6 +19,8 @@ local M = {}
 ---@field offset_start integer|?
 ---@field offset_end integer|?
 ---@field default_timestamp integer|?
+---@field bufnr integer? Source note for set_property.
+---@field key string? Property name for set_property.
 
 ---@class obsidian.resolver.DateResult
 ---@field timestamp integer Unix timestamp.
@@ -98,6 +100,29 @@ end
 
 ---@type obsidian.resolver.Resolver
 M.builtin.date = function(ctx, done)
+  if ctx.intent == "set_property" then
+    -- Start at the current value (or today), then offer nearby calendar days.
+    -- Use calendar arithmetic rather than 24h steps across DST changes.
+    local base = os.date("*t", ctx.default_timestamp or os.time())
+    ---@cast base std.osdate
+    local function day(offset)
+      return os.time { year = base.year, month = base.month, day = base.day + offset, hour = 12 }
+    end
+    local days = { day(0) }
+    for offset = 1, 7 do
+      days[#days + 1] = day(offset)
+      days[#days + 1] = day(-offset)
+    end
+    picker.select(days, {
+      prompt = "Date: " .. ctx.key,
+      format_item = function(ts)
+        return os.date("%Y-%m-%d", ts)
+      end,
+    }, function(entries)
+      done(entries and entries[1] and { timestamp = entries[1], precision = "day" } or nil)
+    end)
+    return
+  end
   if ctx.offset_start == nil or ctx.offset_end == nil then
     done {
       timestamp = ctx.default_timestamp or os.time(),

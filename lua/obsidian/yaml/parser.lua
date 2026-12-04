@@ -46,6 +46,7 @@ end
 ---@field _lines obsidian.yaml.Line[]
 ---@field _elements obsidian.yaml.Element[]
 ---@field _path (string|integer)[]
+---@field fields table<integer, {key:string, row:integer, colon:integer, value?:any, scalar?:obsidian.Range}> Top-level mapping headers keyed by document row.
 local Parser = {}
 Parser.__index = Parser
 
@@ -106,7 +107,7 @@ Parser.parse = function(self, str, opts)
     end
     lines[#lines + 1] = result
   end
-  self._lines, self._elements, self._path = lines, {}, {}
+  self._lines, self._elements, self._path, self.fields = lines, {}, {}, {}
 
   -- Now iterate over the root elements, differing to `self:_parse_next()` to recurse into child elements.
   ---@type any
@@ -301,6 +302,9 @@ Parser._try_parse_field = function(self, lines, i, text, col)
     return false, i, nil
   end
   local key = vim.trim(text:sub(1, separator - 1))
+  if #self._path == 0 then
+    self.fields[line.row] = { key = key, row = line.row, colon = col + separator - 1 }
+  end
   local value = text:sub(separator + 1)
   local value_col = col + separator + #value - #util.lstrip_whitespace(value)
   value = vim.trim(value)

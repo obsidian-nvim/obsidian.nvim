@@ -81,6 +81,25 @@ add_builtin("block_reference_new", function(args)
   require("obsidian.block").create_reference(opts)
 end)
 
+add_builtin("set_property_type", function(dir, key)
+  local types = require "obsidian.frontmatter.types"
+  vim.ui.select(types.choices, { prompt = "Vault property type for " .. key .. ":" }, function(choice)
+    if not choice then
+      return
+    end
+    local ok, err = pcall(types.set, dir, key, choice)
+    if not ok then
+      vim.notify(tostring(err), vim.log.levels.ERROR)
+      return
+    end
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(buf) and vim.b[buf].obsidian_buffer and types.vault(buf) == dir then
+        require("obsidian.inlay_hints").refresh(buf)
+      end
+    end
+  end)
+end)
+
 add_builtin("footnote_new", function(...)
   require("obsidian.footnotes").create(...)
 end)

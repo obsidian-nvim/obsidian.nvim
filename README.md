@@ -69,7 +69,8 @@ Vault-wide block candidates are indexed in memory on first use and updated per n
   - If cursor is on a link, follow the link.
   - If cursor is on a tag, show all notes with that tag in a picker.
   - If cursor is on a checkbox, toggle the checkbox, see [Checkbox.create_new](https://obsidian-nvim.github.io/obsidian.nvim/Checkbox#create-new).
-  - If cursor is on a heading or in frontmatter, toggle its fold. See [Folding](https://obsidian-nvim.github.io/obsidian.nvim/Folding) for setup and Org-style fold actions.
+  - On a typed frontmatter `date` or `checkbox`, pick a date or toggle the boolean.
+  - Otherwise, if the cursor is on a heading or in frontmatter, toggle its fold. See [Folding](https://obsidian-nvim.github.io/obsidian.nvim/Folding) for setup and Org-style fold actions.
 - `nav_link`, bind to `[o` and `]o` will navigate cursor to next valid link in the buffer.
 
 For other available actions and remapping default ones, see [Keymaps](https://obsidian-nvim.github.io/obsidian.nvim/Keymaps)
@@ -137,6 +138,23 @@ There's one entry point user command for this plugin: `Obsidian`
   - after renaming you need to do `:wa` again for changes to take effect
   - to rename the element under the cursor (note link, attachment, block id, heading, footnote, tag), call `vim.lsp.buf.rename` or use `grn`
 - `:Obsidian toggle_checkbox` - cycle through checkbox options
+
+Vault property declarations are read from `.obsidian/types.json`. Use
+`require("obsidian.frontmatter.types").list(0)` to inspect the current note's
+properties in source order (`key`, zero-based `row`, decoded YAML `value`, optional
+`type`, and `explicit`). This does not infer types from date-looking text, coerce
+values, or rewrite frontmatter. Tags, aliases and CSS classes retain their built-in
+types without a declaration. With LSP inlay hints enabled, explicit declarations
+appear beside top-level keys. Run `vim.lsp.buf.code_action()` on a property header
+and choose **Set vault property type** to select text, list (`multitext`), number,
+checkbox, date or date & time (`datetime`). This changes the vault schema for all
+notes; it does not convert existing values.
+
+Press `<CR>` in Normal mode on a `date` property to pick a date, or on a
+`checkbox` property to flip `true` / `false` (empty starts at `true`). The date
+list starts at the field's current date, or today if empty. To open a calendar
+instead, configure [`resolvers.date`](https://obsidian-nvim.github.io/obsidian.nvim/Resolvers).
+Moving the cursor or typing does not open a picker.
 
 With daily notes enabled, `vim.lsp.buf.definition()` on a `YYYY-MM-DD` frontmatter value whose key has type `date` in the vault's `.obsidian/types.json` opens its daily note (prompting before creating a missing note). Date properties are not yet included in backlinks.
 
