@@ -38,14 +38,24 @@ end
 ---@field value any
 ---@field range obsidian.Range
 
+--- A top-level mapping entry, including empty values and collections.
+---@class obsidian.yaml.Field
+---@field key string
+---@field row integer
+---@field colon integer Byte offset of the separator.
+---@field value any
+---@field scalar obsidian.Range? Only present for a single-line scalar.
+
 ---@class obsidian.yaml.ParseOpts
 ---@field base_row integer? Document row of the first input line (default 0).
+---@field collect_fields? boolean Collect top-level mapping fields in source order.
 
 ---@class obsidian.yaml.Parser
 ---@field opts obsidian.yaml.ParserOpts
 ---@field _lines obsidian.yaml.Line[]
 ---@field _elements obsidian.yaml.Element[]
 ---@field _path (string|integer)[]
+---@field _fields obsidian.yaml.Field[]?
 local Parser = {}
 Parser.__index = Parser
 
@@ -80,6 +90,7 @@ end
 ---@return any value
 ---@return string[] order
 ---@return obsidian.yaml.Element[] elements Scalar occurrences in source order.
+---@return obsidian.yaml.Field[]? fields Only when collect_fields is enabled.
 Parser.parse = function(self, str, opts)
   opts = opts or {}
   local base_row = opts.base_row or 0
@@ -107,6 +118,7 @@ Parser.parse = function(self, str, opts)
     lines[#lines + 1] = result
   end
   self._lines, self._elements, self._path = lines, {}, {}
+  self._fields = opts.collect_fields and {} or nil
 
   -- Now iterate over the root elements, differing to `self:_parse_next()` to recurse into child elements.
   ---@type any
@@ -179,7 +191,7 @@ Parser.parse = function(self, str, opts)
     end
   end
 
-  return root_value, order, self._elements
+  return root_value, order, self._elements, self._fields
 end
 
 ---@param i integer
@@ -307,16 +319,14 @@ Parser._try_parse_field = function(self, lines, i, text, col)
   local is_sequence_mapping = type(self._path[#self._path]) == "number"
   self._path[#self._path + 1] = key
 
+  local j = i + 1
+  local out = {}
   if value == "|" then
-    local j, block = self:_parse_block_string(lines, i, text, value_col)
-    self._path[#self._path] = nil
-    return true, j, { [key] = block }
+    j, out[key] = self:_parse_block_string(lines, i, text, value_col)
   elseif value ~= "" then
     -- This is a mapping, e.g. `foo: 1`.
-    local out = {}
     value = self:_parse_inline_value(i, value, value_col)
     local element = self._elements[#self._elements]
-    local j = i + 1
     -- Check for multi-line string here.
     local next_content = j
     while lines[next_content] and lines[next_content]:is_empty() do
@@ -352,11 +362,7 @@ Parser._try_parse_field = function(self, lines, i, text, col)
       end
     end
     out[key] = value
-    self._path[#self._path] = nil
-    return true, j, out
   else
-    local out = {}
-    local j = i + 1
     while lines[j] and lines[j]:is_empty() do
       j = j + 1
     end
@@ -367,22 +373,26 @@ Parser._try_parse_field = function(self, lines, i, text, col)
       and (next_line.content == "-" or vim.startswith(next_line.content, "- "))
     then
       -- This is the start of an array.
-      local array
-      j, array = self:_parse_array(lines, j)
-      out[key] = array
+      j, out[key] = self:_parse_array(lines, j)
     elseif next_line ~= nil and next_line.indent > line.indent then
       -- This is the start of a mapping.
-      local mapping
-      j, mapping = self:_parse_mapping(j, lines)
-      out[key] = mapping
+      j, out[key] = self:_parse_mapping(j, lines)
     else
       -- This is an implicit null field.
       out[key] = self:_new_null()
       self:_record_scalar(i, col + #text, "", out[key])
     end
-    self._path[#self._path] = nil
-    return true, j, out
   end
+  self._path[#self._path] = nil
+  if self._fields and #self._path == 0 then
+    local field = { key = key, row = line.row, colon = col + separator - 1, value = out[key] }
+    local element = self._elements[#self._elements]
+    if element and #element.path == 1 and element.range.start_row == line.row and element.range.end_row == line.row then
+      field.scalar = element.range
+    end
+    self._fields[#self._fields + 1] = field
+  end
+  return true, j, out
 end
 
 ---@param self obsidian.yaml.Parser
@@ -814,7 +824,7 @@ end
 ---Deserialize a YAML string.
 ---@param str string|string[]
 ---@param opts obsidian.yaml.ParseOpts?
----@return any, string[], obsidian.yaml.Element[]
+---@return any, string[], obsidian.yaml.Element[], obsidian.yaml.Field[]?
 m.loads = function(str, opts)
   local parser = m.new()
   return parser:parse(str, opts)

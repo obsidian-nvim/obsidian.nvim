@@ -71,7 +71,8 @@ Vault-wide block candidates are indexed in memory on first use and updated per n
   - If cursor is on a link, follow the link.
   - If cursor is on a tag, show all notes with that tag in a picker.
   - If cursor is on a checkbox, toggle the checkbox, see [Checkbox.create_new](https://obsidian-nvim.github.io/obsidian.nvim/Checkbox#create-new).
-  - If cursor is on a heading or in frontmatter, toggle its fold. See [Folding](https://obsidian-nvim.github.io/obsidian.nvim/Folding) for setup and Org-style fold actions.
+  - On a typed frontmatter `date` or `checkbox`, pick a date or toggle the boolean.
+  - Otherwise, if the cursor is on a heading or in frontmatter, toggle its fold. See [Folding](https://obsidian-nvim.github.io/obsidian.nvim/Folding) for setup and Org-style fold actions.
 - `nav_link`, bind to `[o` and `]o` will navigate cursor to next valid link in the buffer.
 
 For other available actions and remapping default ones, see [Keymaps](https://obsidian-nvim.github.io/obsidian.nvim/Keymaps)
@@ -140,8 +141,6 @@ There's one entry point user command for this plugin: `Obsidian`
   - to rename the element under the cursor (note link, attachment, block id, heading, footnote, tag), call `vim.lsp.buf.rename` or use `grn`
 - `:Obsidian toggle_checkbox` - cycle through checkbox options
 
-With daily notes enabled, `vim.lsp.buf.definition()` on a `YYYY-MM-DD` frontmatter value whose key has type `date` in the vault's `.obsidian/types.json` opens its daily note (prompting before creating a missing note). Date properties are not yet included in backlinks.
-
 #### Visual mode commands
 
 - `:Obsidian extract_note [TITLE]` - extract the visually selected text into a new note and link to it
@@ -153,6 +152,7 @@ With daily notes enabled, `vim.lsp.buf.definition()` on a `YYYY-MM-DD` frontmatt
 ### LSP code actions
 
 - Use `gra` or `:=vim.lsp.buf.code_action()` to trigger note specific actions.
+- On a [frontmatter property](https://obsidian-nvim.github.io/obsidian.nvim/Frontmatter#property-types), choose **Set vault property type** to declare its type across the vault. Use `vim.lsp.buf.definition()` on a typed date to open its daily note.
 - See [LSP code actions](https://obsidian-nvim.github.io/obsidian.nvim/LSP#code-actions) and [Actions](https://obsidian-nvim.github.io/obsidian.nvim/Actions) for more info.
 
 ## 📝 Requirements

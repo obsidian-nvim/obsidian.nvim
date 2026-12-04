@@ -195,7 +195,11 @@ M.smart_action = function()
     return legacy and "<cmd>ObsidianFollowLink<cr>" or "<cmd>Obsidian follow_link<cr>"
   elseif api.cursor_tag() then
     return legacy and "<cmd>ObsidianTags<cr>" or "<cmd>Obsidian tags<cr>"
-  elseif has_markdown_folding() and (api.cursor_heading() or api.cursor_frontmatter()) then
+  end
+  local in_frontmatter = api.cursor_frontmatter()
+  if in_frontmatter and require("obsidian.frontmatter.action").available() then
+    return "<cmd>lua require('obsidian.frontmatter.action').apply()<cr>"
+  elseif has_markdown_folding() and (in_frontmatter or api.cursor_heading()) then
     return require("obsidian.folding").configured() and "<cmd>lua require('obsidian.folding').cycle()<cr>" or "za"
   elseif Obsidian.opts.checkbox.enabled and (api.cursor_checkbox() or Obsidian.opts.checkbox.create_new) then
     return legacy and "<cmd>ObsidianToggleCheckbox<cr>" or "<cmd>Obsidian toggle_checkbox<cr>"
@@ -937,6 +941,34 @@ M.add_bookmark = function()
 end
 
 M._bookmark_context = bookmark_context
+
+--- Change a vault declaration without modifying any note values.
+---@param source_path string
+---@param key string
+M.set_property_type = function(source_path, key)
+  local ws = Workspace.find(source_path)
+  if not ws or not require("obsidian.filetypes").is_note(source_path, ws) then
+    return
+  end
+  local types = require "obsidian.frontmatter.types"
+  vim.ui.select(types.choices, { prompt = "Vault property type for " .. key .. ":" }, function(choice)
+    if not choice then
+      return
+    end
+    local ok, err = pcall(types.set, ws.root, key, choice)
+    if not ok then
+      return log.err("%s", err)
+    end
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(buf) and vim.b[buf].obsidian_buffer then
+        local owner = Workspace.find(vim.api.nvim_buf_get_name(buf))
+        if owner and owner.root == ws.root then
+          require("obsidian.inlay_hints").refresh(buf)
+        end
+      end
+    end
+  end)
+end
 
 M.add_property = function()
   local note = assert(api.current_note(0))

@@ -1053,14 +1053,7 @@ Note.from_lines = function(lines, path, opts)
   end
 
   local document = opts.document or Document.parse(raw_contents)
-  local frontmatter = document.frontmatter
-  local has_frontmatter = frontmatter ~= nil
-  local frontmatter_lines = {}
-  if frontmatter and frontmatter.body_range then
-    for source_idx = frontmatter.body_range.start_row + 1, frontmatter.body_range.end_row do
-      frontmatter_lines[#frontmatter_lines + 1] = raw_contents[source_idx]
-    end
-  end
+  local has_frontmatter = document.frontmatter ~= nil
 
   ---@type obsidian.Section[]|?, table<string, obsidian.note.Block>|?, obsidian.Section[]|?
   local sections, blocks, block_candidates
@@ -1107,8 +1100,8 @@ Note.from_lines = function(lines, path, opts)
   -- Parse the frontmatter YAML.
   local metadata = {}
   local frontmatter_elements = {}
-  if #frontmatter_lines > 0 then
-    info, metadata, warnings, frontmatter_elements = Frontmatter.parse(frontmatter_lines, path, { base_row = 1 })
+  if has_frontmatter then
+    info, metadata, warnings, frontmatter_elements = Frontmatter.from_document(document, path, opts.document ~= nil)
   end
 
   local id, aliases, tags = info.id, info.aliases, info.tags

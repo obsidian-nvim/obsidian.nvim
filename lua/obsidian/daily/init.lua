@@ -2,26 +2,26 @@ local Path = require "obsidian.path"
 local Note = require "obsidian.note"
 local resolvers = require "obsidian.resolvers"
 local date = require "obsidian.date"
+local Workspace = require "obsidian.workspace"
 local M = {}
 
 ---@class obsidian.daily.DailyOpts
 ---@field offset? integer Offset in days from today (e.g. -1 for yesterday,
 ---@field date? integer|? Specific date as a timestamp (overrides offset)
 ---@field load? obsidian.note.LoadOpts|? Options to pass to Note.from_file when loading an existing note
----@field dir? string|obsidian.Path Override the active workspace root, retaining its daily settings
+---@field dir? string|obsidian.Path Override the workspace root, retaining its daily settings
+---@field workspace? obsidian.Workspace Source note's workspace, defaults to the selected one.
 
---- Get the path to a daily note using the active workspace's settings.
+--- Get the path to a daily note using the given or selected workspace's settings.
 ---
 ---@param datetime integer|?
----@param dir string|obsidian.Path|? Override the active workspace root.
+---@param dir string|obsidian.Path|? Override the workspace root.
+---@param workspace? obsidian.Workspace
 ---@return obsidian.Path, string (Path, ID) The path and ID of the note.
-M.daily_note_path = function(datetime, dir)
-  datetime = datetime and datetime or os.time()
-
-  ---@type obsidian.Path
-  local path = Path.new(dir or require("obsidian.workspace").current().root):resolve()
-
-  local options = Obsidian.opts
+M.daily_note_path = function(datetime, dir, workspace)
+  datetime = datetime or os.time()
+  local path = Path.new(dir or (workspace or Workspace.current()).root):resolve()
+  local options = Workspace.options(workspace)
 
   if options.daily_notes.folder ~= nil then
     path = Path.new(vim.fs.joinpath(tostring(path), options.daily_notes.folder))
@@ -47,16 +47,15 @@ end
 --- must call `note:write { template = ... }` themselves.
 ---
 ---@param datetime integer
----@param opts { load: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|? }|?
+---@param opts obsidian.daily.DailyOpts?
 ---
 ---@return obsidian.Note
 ---
 local _daily = function(datetime, opts)
   opts = opts or {}
 
-  local path, id = M.daily_note_path(datetime, opts.dir)
-
-  local options = Obsidian.opts
+  local path, id = M.daily_note_path(datetime, opts.dir, opts.workspace)
+  local options = Workspace.options(opts.workspace)
 
   ---@type string|?
   local alias
@@ -75,6 +74,7 @@ local _daily = function(datetime, opts)
       aliases = {},
       tags = options.daily_notes.default_tags or {},
       dir = path:parent(),
+      source_path = opts.workspace and opts.workspace.path,
       template = options.daily_notes.template,
       scope = "daily",
     }

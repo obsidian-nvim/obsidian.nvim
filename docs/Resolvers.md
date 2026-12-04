@@ -71,7 +71,7 @@ The built-in resolver keeps the default behavior: explicit file paths are used, 
 
 ## Date resolver
 
-`opts.resolvers.date` is used by daily-note picking APIs, including `:Obsidian dailies` through `daily.pick()`.
+`opts.resolvers.date` serves both `:Obsidian dailies` (`intent = "open_daily"`) and the smart action on a typed `date` property (`intent = "set_property"`). The latter supplies the note buffer, property key, and an optional timestamp for the current date. Selecting a date replaces the scalar, without opening or creating a daily note.
 
 ```lua
 ---@class obsidian.resolver.DateCtx
@@ -80,6 +80,8 @@ The built-in resolver keeps the default behavior: explicit file paths are used, 
 ---@field offset_start integer|?
 ---@field offset_end integer|?
 ---@field default_timestamp integer|?
+---@field bufnr integer? Source note for set_property.
+---@field key string? Property name for set_property.
 
 ---@class obsidian.resolver.DateResult
 ---@field timestamp integer Unix timestamp.
