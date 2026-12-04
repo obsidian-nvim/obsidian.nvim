@@ -1,4 +1,4 @@
-local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local fs_util = require "obsidian.util.fs"
 local tag = require "obsidian.tag"
 local volatile = require "obsidian.cache.volatile"
@@ -15,7 +15,7 @@ local function normalize(path)
 end
 
 local function in_scope(path, context)
-  if not fs_util.is_subpath(path, context.dir) or not api.path_is_note(path, context.workspace) then
+  if not fs_util.is_subpath(path, context.dir) or not is_note(path, context.workspace) then
     return false
   end
   local relative = fs_util.relpath(context.workspace_root, path)

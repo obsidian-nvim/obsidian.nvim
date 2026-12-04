@@ -2,14 +2,10 @@ local Path = require "obsidian.path"
 
 local M = {}
 
-local BASE_CMD = {
-  "rg",
-  "--no-config",
-  "--type-add",
-  "md:*.qmd",
-  "--type-add",
-  "md:*.base",
-}
+local BASE_CMD = { "rg", "--no-config" }
+for _, ext in ipairs(require("obsidian.filetypes").note_extensions) do
+  vim.list_extend(BASE_CMD, { "--type-add", "md:*." .. ext })
+end
 
 -- `--crlf` makes ripgrep treat `\r\n` as a line terminator so that `$`
 -- anchors in search patterns (e.g. frontmatter tag lists) also match files

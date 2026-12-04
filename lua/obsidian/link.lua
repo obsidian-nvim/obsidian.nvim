@@ -1,4 +1,5 @@
 local Path = require "obsidian.path"
+local filetypes = require "obsidian.filetypes"
 local search = require "obsidian.search"
 local attachment = require "obsidian.attachment"
 local api = require "obsidian.api"
@@ -147,11 +148,7 @@ M.resolve_link_path = function(location, source_path)
   -- Prefer an exact note next to the source over a same-named note elsewhere.
   if current_dir and not Path.new(location):is_absolute() then
     local source_location = location
-    if
-      not vim.endswith(source_location, ".md")
-      and not vim.endswith(source_location, ".qmd")
-      and not vim.endswith(source_location, ".base")
-    then
+    if filetypes.kind(source_location) ~= "note" then
       source_location = source_location .. ".md"
     end
     local source_candidate = Path.new(current_dir) / source_location

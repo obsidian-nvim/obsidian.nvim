@@ -5,6 +5,7 @@ local parse_refs = require "obsidian.parse.refs"
 local parse_tags = require "obsidian.parse.tags"
 local Note = require "obsidian.note"
 local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local log = require "obsidian.log"
 
 local M = {}
@@ -98,7 +99,7 @@ symbol_index = require("obsidian.cache.volatile").vault_index {
     local by_text = {}
     for path, row in pairs(rows) do
       path = vim.fs.normalize(path)
-      if not context.workspace or api.path_is_note(path, context.workspace) then
+      if not context.workspace or is_note(path, context.workspace) then
         add_symbol(by_text, basename(path), path)
         for _, alias in ipairs(row.aliases or {}) do
           add_symbol(by_text, alias, path)

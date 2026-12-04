@@ -1,6 +1,7 @@
 local M = {}
 local ns_id = vim.api.nvim_create_namespace "obsidian.footer"
 local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local fs = require "obsidian.fs"
 local Note = require "obsidian.note"
 local watchfiles = require "obsidian.lsp.watchfiles"
@@ -140,7 +141,7 @@ local function event_affects_backlinks(event, workspace)
   local root = vim.fs.normalize(tostring(workspace.root))
   for _, key in ipairs { "path", "old_path", "new_path" } do
     local path = event[key]
-    if path and api.path_is_note(path, workspace) then
+    if path and is_note(path, workspace) then
       -- Only the components below the workspace root decide hidden-ness. If
       -- the event path is not a plain prefix of the root (e.g. a differently
       -- resolved or symlinked form), fall back to refreshing — the behavior
