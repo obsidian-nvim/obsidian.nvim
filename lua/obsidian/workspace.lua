@@ -195,6 +195,11 @@ Workspace.set = function(workspace)
   util.fire_callback("post_set_workspace", options.callbacks.post_set_workspace, workspace)
 
   vim.api.nvim_exec_autocmds("User", {
+    pattern = "ObsidianWorkspaceSet",
+    data = { workspace = workspace },
+  })
+  -- Compatibility for subscribers to the misspelled event. Remove in the next major release.
+  vim.api.nvim_exec_autocmds("User", {
     pattern = "ObsidianWorkpspaceSet",
     data = { workspace = workspace },
   })
@@ -243,13 +248,13 @@ Workspace.setup = function(specs)
 
   local current_workspace = Workspace.find(assert(vim.uv.cwd()), workspaces)
 
+  Obsidian.workspaces = workspaces
+
   if current_workspace then
     Workspace.set(current_workspace)
   else
     Workspace.set(workspaces[1])
   end
-
-  Obsidian.workspaces = workspaces
 
   return workspaces
 end

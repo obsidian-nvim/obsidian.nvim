@@ -21,6 +21,8 @@ Autocmd events provide by this plugin follows following conventions:
 | `ObsidianNoteWritePost`   | `BufWritePost`                     |                    |
 | `ObsidianNoteWritePre`    | `BufWritePre`                      |                    |
 | `ObsidianWorkspaceSet`    | When you enter or switch workspace | `workspace` object |
+
+The misspelled `ObsidianWorkpspaceSet` event is also emitted for compatibility. It is deprecated and will be removed in the next major release.
 | `ObsidianSyncChanged`     | When obsidian sync changes status  |                    |
 | `ObsidianAttachmentAdded` | After adding an attachment         | `{ path, ctx }`    |
 
