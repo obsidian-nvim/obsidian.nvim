@@ -378,7 +378,7 @@ M.find_notes = function(term, opts)
   opts = opts or {}
   opts.timeout = opts.timeout or 1000
   local result = async.block_on(function(cb)
-    M.find_notes_async(term, cb, { search = opts.search, notes = opts.notes })
+    M.find_notes_async(term, cb, { search = opts.search, notes = opts.notes, dir = opts.dir })
   end, opts.timeout)
   ---@cast result obsidian.Note[]?
   return result or {}
