@@ -198,11 +198,6 @@ Workspace.set = function(workspace)
     pattern = "ObsidianWorkspaceSet",
     data = { workspace = workspace },
   })
-  -- Compatibility for subscribers to the misspelled event. Remove in the next major release.
-  vim.api.nvim_exec_autocmds("User", {
-    pattern = "ObsidianWorkpspaceSet",
-    data = { workspace = workspace },
-  })
 end
 
 ---Resolve a directory to a workspace that it belongs to.

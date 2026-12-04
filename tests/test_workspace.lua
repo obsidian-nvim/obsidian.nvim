@@ -120,7 +120,7 @@ T["setup"]["publishes the workspace list before firing events"] = function()
   local a, b = root / "a", root / "b"
   a:mkdir { parents = true }
   b:mkdir { parents = true }
-  local observed, legacy = {}, {}
+  local observed = {}
   local group = vim.api.nvim_create_augroup("ObsidianWorkspaceEventTest", { clear = true })
   vim.api.nvim_create_autocmd("User", {
     group = group,
@@ -133,19 +133,11 @@ T["setup"]["publishes the workspace list before firing events"] = function()
       }
     end,
   })
-  vim.api.nvim_create_autocmd("User", {
-    group = group,
-    pattern = "ObsidianWorkpspaceSet",
-    callback = function(ev)
-      legacy[#legacy + 1] = ev.data.workspace.name
-    end,
-  })
   local ok, err = pcall(function()
     Obsidian = { _opts = require("obsidian.config").normalize { legacy_commands = false } }
     local workspaces = workspace.setup { { path = a, name = "a" }, { path = b, name = "b" } }
     workspace.set(workspaces[2])
     eq({ { name = "a", current = "a", count = 2 }, { name = "b", current = "b", count = 2 } }, observed)
-    eq({ "a", "b" }, legacy)
   end)
   vim.api.nvim_del_augroup_by_id(group)
   Obsidian = original or {}
