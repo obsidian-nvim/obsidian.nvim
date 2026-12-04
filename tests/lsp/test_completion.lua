@@ -22,6 +22,12 @@ local function run_completion(line, character)
   )
 end
 
+local function complete_at(filename, row, col)
+  child.cmd("edit " .. tostring(child.Obsidian.dir / filename))
+  child.api.nvim_win_set_cursor(0, { row, col })
+  return run_completion(row - 1, col)
+end
+
 local function accept_completion(item)
   child.lua(([[
     local item = %s
@@ -159,10 +165,7 @@ T["completion"]["triggers on [^ with new footnote first, then numeric order"] = 
     ["test.md"] = "claim[^\n\n[^10]: tenth\n[^1]: https://neovim.io\n[^2]: second",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("test.md", 1, 7)
   eq("table", type(result))
 
   ---@type lsp.CompletionItem[]
@@ -194,10 +197,7 @@ T["completion"]["truncates long footnote labels"] = function()
     ["test.md"] = "claim[^\n\n[^1]: " .. string.rep("x", 100),
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("test.md", 1, 7)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.filterText == "[^1]"
   end)
@@ -212,10 +212,7 @@ T["completion"]["suggests [^2] when [^1] exists"] = function()
     ["test.md"] = "claim[^\n\n[^1]: https://neovim.io",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("test.md", 1, 7)
   eq("table", type(result))
 
   local found = false
@@ -235,10 +232,7 @@ T["completion"]["offers create item for unresolved footnote"] = function()
     ["test.md"] = "claim[^new",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("test.md", 1, 10)
   eq("table", type(result))
 
   ---@type lsp.CompletionItem|?
@@ -283,10 +277,7 @@ Target note content
 ]==],
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-
-  local result = run_completion(0, 4)
+  local result = complete_at("test.md", 1, 4)
   eq("table", type(result))
   eq(true, result.isIncomplete)
 
@@ -307,10 +298,7 @@ T["completion"]["escapes the alias pipe inside a table row"] = function()
     ["target.md"] = "---\nid: target\naliases:\n  - Target alias\n---\nTarget note content\n",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 3, 6 })
-
-  local result = run_completion(2, 6)
+  local result = complete_at("test.md", 3, 6)
   local escaped = vim.tbl_filter(function(item)
     return item.textEdit and item.textEdit.newText:find("\\|", 1, true) ~= nil
   end, result.items or {})
@@ -348,9 +336,7 @@ Cached note content
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-  local result = run_completion(0, 4)
+  local result = complete_at("source.md", 1, 4)
 
   local path_item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.textEdit and candidate.textEdit.newText == "[[test-document]]"
@@ -409,10 +395,7 @@ T["completion"]["cached note references use unsaved loaded metadata"] = function
   h.child_wait(child, [[return require("obsidian.cache").is_ready()]], { desc = "cache ready" })
   child.cmd("edit " .. tostring(child.Obsidian.dir / "target.md"))
   child.api.nvim_buf_set_lines(0, 0, 4, false, { "---", "aliases:", "  - Unsaved Alias", "---" })
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-
-  local result = run_completion(0, 4)
+  local result = complete_at("source.md", 1, 4)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.textEdit and candidate.textEdit.newText == "[[target|Unsaved Alias]]"
@@ -628,10 +611,7 @@ T["completion"]["searches vault headings without cache"] = function()
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("source.md", 1, 7)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "HTTP API Guide — target"
   end)
@@ -649,10 +629,7 @@ T["completion"]["searches normalized heading anchors without cache"] = function(
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 12 })
-
-  local result = run_completion(0, 12)
+  local result = complete_at("source.md", 1, 12)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "HTTP API Guide — target"
   end)
@@ -666,10 +643,7 @@ T["completion"]["heading search takes precedence over block syntax"] = function(
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("source.md", 1, 7)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "x^2 Formula — target"
   end)
@@ -683,10 +657,7 @@ T["completion"]["uses parseable anchors for headings with wiki delimiters"] = fu
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "Input | Output — target"
   end)
@@ -704,10 +675,7 @@ T["completion"]["disambiguates duplicate note basenames"] = function()
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local links = {}
   for _, item in ipairs(result.items or {}) do
     if item.label == "Shared One — target" or item.label == "Shared Two — target" then
@@ -733,10 +701,7 @@ T["completion"]["lists vault headings with an empty query"] = function()
   })
 
   child.lua [[require("obsidian.cache").shutdown()]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-
-  local result = run_completion(0, 4)
+  local result = complete_at("source.md", 1, 4)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "Any Heading — target"
   end)
@@ -759,9 +724,7 @@ T["completion"]["searches cached vault headings without filesystem search"] = fu
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
 
   child.lua [[
     require("obsidian.search").find_notes_async = _G.original_find_notes_async
@@ -786,10 +749,7 @@ T["completion"]["cached heading search uses unsaved loaded buffers"] = function(
   h.child_wait(child, [[return require("obsidian.cache").is_ready()]], { desc = "cache ready" })
   child.cmd("edit " .. tostring(child.Obsidian.dir / "target.md"))
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "# Unsaved Heading" })
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 11 })
-
-  local result = run_completion(0, 11)
+  local result = complete_at("source.md", 1, 11)
   child.lua [[require("obsidian.cache").shutdown()]]
 
   local item = vim.iter(result.items or {}):find(function(candidate)
@@ -809,10 +769,7 @@ T["completion"]["vault heading completion honors markdown link style"] = functio
     require("obsidian.cache").shutdown()
     Obsidian.opts.link.style = "markdown"
   ]]
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("source.md", 1, 7)
   child.lua [[Obsidian.opts.link.style = "wiki"]]
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "HTTP API Guide — target"
@@ -826,10 +783,7 @@ T["completion"]["preserves heading case in current-note wiki-link labels"] = fun
     ["test.md"] = "# HTTP API Guide\n\n[[#http",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 3, 7 })
-
-  local result = run_completion(2, 7)
+  local result = complete_at("test.md", 3, 7)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.textEdit and candidate.textEdit.newText == "[[#HTTP API Guide]]"
   end)
@@ -848,10 +802,7 @@ T["completion"]["preserves heading case in named-note wiki links"] = function()
     ["target.md"] = "# HTTP API Guide",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 14 })
-
-  local result = run_completion(0, 14)
+  local result = complete_at("test.md", 1, 14)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.textEdit and candidate.textEdit.newText == "[[target#HTTP API Guide]]"
   end)
@@ -866,10 +817,7 @@ T["completion"]["preserves nested heading case in named-note wiki links"] = func
     ["target.md"] = "# Parent Heading\n\n## Child Heading",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 27 })
-
-  local result = run_completion(0, 27)
+  local result = complete_at("test.md", 1, 27)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.textEdit and candidate.textEdit.newText == "[[target#Parent Heading#Child Heading]]"
   end)
@@ -884,10 +832,7 @@ T["completion"]["uses normalized wiki anchors when heading text contains link sy
     ["target.md"] = "# HTTP | API",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 13 })
-
-  local result = run_completion(0, 13)
+  local result = complete_at("test.md", 1, 13)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.textEdit and candidate.textEdit.newText == "[[target#http--api]]"
   end)
@@ -902,10 +847,7 @@ T["completion"]["creates a vault-wide block reference from unlabeled content"] =
     ["target.md"] = "A needle paragraph",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.command.command == "obsidian.block_reference_new"
   end)
@@ -933,9 +875,7 @@ T["completion"]["honors min chars for vault block queries while warming the inde
   })
   child.lua [[Obsidian.opts.completion.min_chars = 2]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 5 })
-  local result = run_completion(0, 5)
+  local result = complete_at("source.md", 1, 5)
   eq({}, result.items)
 
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "[[^^ne" })
@@ -1018,9 +958,7 @@ T["completion"]["keeps generated vault block IDs unique across filtered queries"
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
   local alpha = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "Alpha paragraph — target"
   end)
@@ -1094,9 +1032,7 @@ T["completion"]["refreshes only the changed note in the vault block index"] = fu
     ["untouched.md"] = "Untouched cached block",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.label == "Untouched cached block — untouched"
@@ -1169,9 +1105,7 @@ T["completion"]["uses the indexed workspace ignore filters during incremental re
     _G.secondary_block_workspace_dir = secondary_dir
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 11 })
-  local result = run_completion(0, 11)
+  local result = complete_at("source.md", 1, 11)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.label == "Visible target block — visible"
@@ -1210,9 +1144,7 @@ T["completion"]["retains a saved buffer overlay until the vault index is invalid
     ["target.md"] = "Old target block",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-  local result = run_completion(0, 7)
+  local result = complete_at("source.md", 1, 7)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.label == "Old target block — target"
@@ -1289,9 +1221,7 @@ T["completion"]["restarts a bare vault block warm-up invalidated while loading"]
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-  local result = run_completion(0, 4)
+  local result = complete_at("source.md", 1, 4)
   eq({}, result.items)
   h.child_wait(child, [[return _G.block_search_scans == 2]], { desc = "restarted bare block-index warm-up" })
 
@@ -1335,9 +1265,7 @@ T["completion"]["rebuilds a vault block index invalidated while loading"] = func
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
 
   eq(2, child.lua_get "_G.block_search_scans")
   assert(
@@ -1423,9 +1351,7 @@ T["completion"]["refreshes vault block candidates after note creation and deleti
     ["untouched.md"] = "Untouched cached block",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.label == "Alpha original — old"
@@ -1492,10 +1418,7 @@ T["completion"]["creates a block embed while preserving the leading bang"] = fun
     ["target.md"] = "An embed needle paragraph",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 17 })
-
-  local result = run_completion(0, 17)
+  local result = complete_at("source.md", 1, 17)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "An embed needle paragraph — target"
   end)
@@ -1518,9 +1441,7 @@ T["completion"]["honors min chars for named-note block queries"] = function()
   })
   child.lua [[Obsidian.opts.completion.min_chars = 2]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 11 })
-  local result = run_completion(0, 11)
+  local result = complete_at("source.md", 1, 11)
   eq({}, result.items)
 
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "[[target#^ne" })
@@ -1540,10 +1461,7 @@ T["completion"]["creates a named-note block reference from unlabeled content aft
     ["target.md"] = "A named needle paragraph",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 16 })
-
-  local result = run_completion(0, 16)
+  local result = complete_at("source.md", 1, 16)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "A named needle paragraph"
   end)
@@ -1572,10 +1490,7 @@ T["completion"]["creates a named-note block reference from unlabeled content aft
     ["target.md"] = "A second named needle paragraph",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 21 })
-
-  local result = run_completion(0, 21)
+  local result = complete_at("source.md", 1, 21)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "A second named needle paragraph"
   end)
@@ -1603,10 +1518,7 @@ T["completion"]["searches and displays existing block IDs"] = function()
     ["target.md"] = "# Target Title\n\nUnrelated content ^quote-of-the-day",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 20 })
-
-  local result = run_completion(0, 20)
+  local result = complete_at("source.md", 1, 20)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "Unrelated content ^quote-of-the-day — target"
   end)
@@ -1624,9 +1536,7 @@ T["completion"]["honors min chars for current-note block queries"] = function()
   })
   child.lua [[Obsidian.opts.completion.min_chars = 2]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 3, 4 })
-  local result = run_completion(2, 4)
+  local result = complete_at("source.md", 3, 4)
   eq({}, result.items)
 
   child.api.nvim_buf_set_lines(0, 2, 3, false, { "[[^lo" })
@@ -1646,10 +1556,7 @@ T["completion"]["creates a current-note block reference from a bare caret trigge
   })
   child.lua [[Obsidian.opts.completion.min_chars = 0]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 3, 3 })
-
-  local result = run_completion(2, 3)
+  local result = complete_at("source.md", 3, 3)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.command.command == "obsidian.block_reference_new"
   end)
@@ -1669,10 +1576,7 @@ T["completion"]["adds a block ID to the selected list item"] = function()
     ["target.md"] = "- first item\n- second item",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 14 })
-
-  local result = run_completion(0, 14)
+  local result = complete_at("source.md", 1, 14)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "- first item — target"
   end)
@@ -1693,10 +1597,7 @@ T["completion"]["adds a multiline list-item ID on an indented line"] = function(
     ["target.md"] = "- Gemmy\n    $$Paperclip / Pen$$\n- Unhelpful assistant",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 13 })
-
-  local result = run_completion(0, 13)
+  local result = complete_at("source.md", 1, 13)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "- Gemmy $$Paperclip / Pen$$ — target"
   end)
@@ -1724,10 +1625,7 @@ T["completion"]["creates a reference to a whole list"] = function()
   child.cmd "set hidden"
   child.cmd("edit " .. tostring(child.Obsidian.dir / "target.md"))
   local target_bufnr = child.api.nvim_get_current_buf()
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 15 })
-
-  local result = run_completion(0, 15)
+  local result = complete_at("source.md", 1, 15)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "- Alpha whole - Beta whole — target"
   end)
@@ -1747,10 +1645,7 @@ T["completion"]["reuses a whole-list block ID"] = function()
     ["target.md"] = "- Alpha manual\n- Beta manual\n\n^whole-list",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 16 })
-
-  local result = run_completion(0, 16)
+  local result = complete_at("source.md", 1, 16)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "- Alpha manual - Beta manual ^whole-list — target"
   end)
@@ -1764,10 +1659,7 @@ T["completion"]["keeps the cursor on a same-note link after multiline list-item 
     ["source.md"] = "- Gemmy\n    $$Paperclip / Pen$$\n\n[[^Paperclip",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 4, 12 })
-
-  local result = run_completion(3, 12)
+  local result = complete_at("source.md", 4, 12)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label:find("Paperclip", 1, true)
   end)
@@ -1787,10 +1679,7 @@ T["completion"]["separates quotations from preceding list items"] = function()
     ["target.md"] = "- list item\n> quoted target\n> continuation",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 17 })
-
-  local result = run_completion(0, 17)
+  local result = complete_at("source.md", 1, 17)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label:find("quoted target", 1, true)
   end)
@@ -1804,10 +1693,7 @@ T["completion"]["keeps lazy continuation lines inside quotations"] = function()
     ["target.md"] = "> quoted start\nlazy continuation",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 21 })
-
-  local result = run_completion(0, 21)
+  local result = complete_at("source.md", 1, 21)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label:find("lazy continuation", 1, true)
   end)
@@ -1821,10 +1707,7 @@ T["completion"]["reuses an existing block ID"] = function()
     ["target.md"] = "A manual needle ^manual",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 17 })
-
-  local result = run_completion(0, 17)
+  local result = complete_at("source.md", 1, 17)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.label == "A manual needle ^manual — target"
   end)
@@ -1843,10 +1726,7 @@ T["completion"]["places a blockquote ID on its own line"] = function()
     ["target.md"] = "> quoted first\n> quoted second",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label:find("quoted first", 1, true)
   end)
@@ -1872,10 +1752,7 @@ T["completion"]["separates callouts from paragraphs and surrounds their IDs with
   child.cmd "set hidden"
   child.cmd("edit " .. tostring(child.Obsidian.dir / "target.md"))
   local target_bufnr = child.api.nvim_get_current_buf()
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 16 })
-
-  local result = run_completion(0, 16)
+  local result = complete_at("source.md", 1, 16)
   local expected_label = "> [!note] Quoted target > Callout body — target"
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == expected_label
@@ -1900,10 +1777,7 @@ T["completion"]["places a table ID on its own line"] = function()
     ["target.md"] = "Key | Value\n--- | ---\nOne | Two",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 9 })
-
-  local result = run_completion(0, 9)
+  local result = complete_at("source.md", 1, 9)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label:find("Key | Value", 1, true)
   end)
@@ -1926,10 +1800,7 @@ T["completion"]["separates tables from adjacent paragraphs"] = function()
     ["target.md"] = "Key | Value\n--- | ---\nOne | Two\nA plain target",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 16 })
-
-  local result = run_completion(0, 16)
+  local result = complete_at("source.md", 1, 16)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label:find("plain target", 1, true)
   end)
@@ -1954,10 +1825,7 @@ T["completion"]["keeps list-like rows inside tables"] = function()
     ["target.md"] = "Name | Value\n--- | ---\n- foo | bar",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("source.md", 1, 7)
   assert(
     vim.iter(result.items or {}):any(function(candidate)
       return candidate.label == "Name | Value --- | --- - foo | bar — target"
@@ -1979,10 +1847,7 @@ T["completion"]["updates a loaded unsaved target without overwriting it"] = func
   child.cmd("edit " .. tostring(child.Obsidian.dir / "target.md"))
   local target_bufnr = child.api.nvim_get_current_buf()
   child.api.nvim_buf_set_lines(target_bufnr, 0, 1, false, { "Unsaved needle paragraph" })
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "Unsaved needle paragraph — target"
   end)
@@ -2001,10 +1866,7 @@ T["completion"]["does not create a dangling link when the target changes"] = fun
     ["target.md"] = "A needle paragraph\n\nA needle paragraph",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.command.arguments[1].target_range.start.line == 2
   end)
@@ -2035,10 +1897,7 @@ T["completion"]["does not link when the target save fails"] = function()
     })
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 10 })
-
-  local result = run_completion(0, 10)
+  local result = complete_at("source.md", 1, 10)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.command.command == "obsidian.block_reference_new"
   end)
@@ -2056,10 +1915,7 @@ T["completion"]["searches beyond the configured note line cap"] = function()
   })
   child.lua [[Obsidian.opts.search.max_lines = 1]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 15 })
-
-  local result = run_completion(0, 15)
+  local result = complete_at("source.md", 1, 15)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "Deep needle paragraph — target"
   end)
@@ -2079,9 +1935,7 @@ T["completion"]["avoids generated block ID collisions"] = function()
     end
   ]]
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-  local result = run_completion(0, 4)
+  local result = complete_at("source.md", 1, 4)
   child.lua [[
     vim.fn.sha256 = _G.obsidian_test_sha256
     _G.obsidian_test_sha256 = nil
@@ -2106,9 +1960,7 @@ T["completion"]["preserves trailing whitespace in the target block"] = function(
     ["target.md"] = "Trailing paragraph  ",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 12 })
-  local result = run_completion(0, 12)
+  local result = complete_at("source.md", 1, 12)
   local item = vim.iter(result.items or {}):find(function(candidate)
     return candidate.command and candidate.label == "Trailing paragraph — target"
   end)
@@ -2135,10 +1987,7 @@ tags:
 ]==],
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 3 })
-
-  local result = run_completion(0, 3)
+  local result = complete_at("test.md", 1, 3)
   eq("table", type(result))
 end
 
@@ -2149,10 +1998,7 @@ T["completion"]["deduplicates tag casing and combines occurrence counts"] = func
     ["b.md"] = "#work",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 3 })
-
-  local result = run_completion(0, 3)
+  local result = complete_at("test.md", 1, 3)
   local matches = vim.tbl_filter(function(item)
     return item.textEdit and item.textEdit.newText:lower() == "#work"
   end, result.items or {})
@@ -2166,10 +2012,7 @@ T["completion"]["isIncomplete is true"] = function()
     ["test.md"] = "[[fo",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 4 })
-
-  local result = run_completion(0, 4)
+  local result = complete_at("test.md", 1, 4)
   local is_incomplete = result and result.isIncomplete
   eq(true, is_incomplete)
 end
@@ -2216,10 +2059,7 @@ tags:
 ]==],
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 5 })
-
-  local result = run_completion(0, 5)
+  local result = complete_at("test.md", 1, 5)
   eq("table", type(result))
 
   local found = false
@@ -2244,10 +2084,7 @@ tags:
 ]==],
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 3, 7 })
-
-  local result = run_completion(2, 7)
+  local result = complete_at("test.md", 3, 7)
   eq("table", type(result))
 
   local found = false
@@ -2388,10 +2225,7 @@ Existing note content
 ]==],
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 7 })
-
-  local result = run_completion(0, 7)
+  local result = complete_at("test.md", 1, 7)
   eq("table", type(result))
 
   local existing_idx, create_idx
@@ -2413,10 +2247,7 @@ T["completion"]["daily create command carries daily scope"] = function()
     ["test.md"] = "[[@today",
   })
 
-  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
-  child.api.nvim_win_set_cursor(0, { 1, 8 })
-
-  local result = run_completion(0, 8)
+  local result = complete_at("test.md", 1, 8)
   local daily_item = vim.iter(result.items or {}):find(function(item)
     return item.command and item.command.command == "obsidian.write_note" and item.command.arguments[2] == "daily"
   end)

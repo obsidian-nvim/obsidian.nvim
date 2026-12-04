@@ -418,12 +418,22 @@ local function entry_range(entry)
   end
 end
 
---- Prompt to create a new note when a link target does not exist.
----
----@param location string Note id or path.
----@param callback (fun(locations: lsp.Location[]|nil)|nil)?
----@param opts { range: [integer, integer]|?, label: string|?, bufnr: integer|?, cursor_row: integer|?, anchor: string|?, block: string|?, references: obsidian.api.NoteCreationReference[]|?, source_path: string|? }|?
-M.create_new_note = function(location, callback, opts)
+---@class obsidian.api.NoteCreationOpts
+---@field range? [integer, integer]
+---@field label? string
+---@field bufnr? integer
+---@field cursor_row? integer
+---@field anchor? string
+---@field block? string
+---@field references? obsidian.api.NoteCreationReference[]
+---@field source_path? string
+
+---@private
+---@param location string
+---@param callback? fun(locations: lsp.Location[]|nil)
+---@param opts? obsidian.api.NoteCreationOpts
+---@param resolve_relative? boolean Resolve explicit relative targets from the source note.
+M._create_new_note = function(location, callback, opts, resolve_relative)
   opts = opts or {}
   local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
   local cursor_row = opts.cursor_row or vim.api.nvim_win_get_cursor(0)[1]
@@ -555,7 +565,9 @@ M.create_new_note = function(location, callback, opts)
 
   local function on_created(note)
     update_link(note)
-    update_references(note)
+    if opts.references then
+      update_references(note)
+    end
     if callback then
       callback { note:_location() }
     end
@@ -566,7 +578,7 @@ M.create_new_note = function(location, callback, opts)
   local action_opts = { source_path = source_path }
   local workspace_dir = M.resolve_workspace_dir(source_path)
   local creation_location = location
-  if source_path and (vim.startswith(location, "./") or vim.startswith(location, "../")) then
+  if resolve_relative and source_path and (vim.startswith(location, "./") or vim.startswith(location, "../")) then
     local target = vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), location))
     if fs_util.is_subpath(target, tostring(workspace_dir)) then
       creation_location = assert(fs_util.relpath(tostring(workspace_dir), target))
@@ -591,6 +603,14 @@ M.create_new_note = function(location, callback, opts)
   else
     return log.warn "Aborted"
   end
+end
+
+--- Prompt to create a new note when a link target does not exist.
+---@param location string Note id or path.
+---@param callback? fun(locations: lsp.Location[]|nil)
+---@param opts? obsidian.api.NoteCreationOpts
+M.create_new_note = function(location, callback, opts)
+  return M._create_new_note(location, callback, opts, true)
 end
 
 --- Open a quickfix entry in buffer, with open strategy
