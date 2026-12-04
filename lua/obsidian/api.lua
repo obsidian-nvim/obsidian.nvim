@@ -6,6 +6,7 @@ local Document = require "obsidian.parse.document"
 local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
 local fs = require "obsidian.fs"
+local is_note = require("obsidian.filetypes").is_note
 local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
 local string, table = string, table
@@ -82,39 +83,8 @@ M.templates_dir = function(workspace)
   return nil
 end
 
---- Check if a path represents a note in the workspace.
----
----@param path string|obsidian.Path
----@param workspace obsidian.Workspace|?
----
----@return boolean
-M.path_is_note = function(path, workspace)
-  path = Path.new(path):resolve()
-  workspace = workspace or Obsidian.workspace
-
-  local in_vault = fs_util.is_subpath(path.filename, tostring(workspace.root))
-  if not in_vault then
-    return false
-  end
-
-  -- Check file extension instead of vim.filetype.match to avoid fast event
-  -- context issues. vim.filetype.match calls getenv() which is not allowed in
-  -- completion context.
-  local extension = tostring(path):match "%.([^%.]+)$"
-  if not vim.list_contains({ "md", "markdown", "qmd", "base" }, extension) then
-    return false
-  end
-
-  -- Ignore markdown files in the templates directory.
-  local templates_dir = M.templates_dir(workspace)
-  if templates_dir ~= nil then
-    if templates_dir:is_parent_of(path) then
-      return false
-    end
-  end
-
-  return true
-end
+---@deprecated use `require("obsidian.filetypes").is_note` instead.
+M.path_is_note = is_note
 
 ---@param path string
 ---@param style obsidian.link.LinkFormat?
@@ -205,7 +175,7 @@ M.current_note = function(bufnr, opts)
   local Note = require "obsidian.note"
   local path = vim.api.nvim_buf_get_name(bufnr)
   local workspace = M.find_workspace(path)
-  if not workspace or not M.path_is_note(path, workspace) then
+  if not workspace or not is_note(path, workspace) then
     return nil
   end
 

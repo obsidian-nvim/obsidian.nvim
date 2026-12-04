@@ -20,6 +20,7 @@ local block_ids = require "obsidian.parse.block_id"
 local fs = require "obsidian.fs"
 local text_insertion = require "obsidian.util.text_insertion"
 local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
 local ignore = require "obsidian.ignore"
@@ -573,7 +574,7 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
       local bufpath = bufname ~= "" and Path.new(bufname):resolve() or nil
       local cwd = Path.new(vim.fn.getcwd(0, 0)):resolve()
 
-      if bufpath ~= nil and api.path_is_note(bufpath, workspace) then
+      if bufpath ~= nil and is_note(bufpath, workspace) then
         if not is_in_daily_notes(bufpath) then
           base_dir = assert(bufpath:parent())
         end

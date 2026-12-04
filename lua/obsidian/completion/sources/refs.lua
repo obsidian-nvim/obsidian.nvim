@@ -7,6 +7,7 @@ local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local search = require "obsidian.search"
 local cache = require "obsidian.cache"
 
@@ -235,7 +236,7 @@ local function include_loaded_notes(results, dir, note_opts, include_unmatched)
     if vim.api.nvim_buf_is_loaded(bufnr) then
       local path = vim.uv.fs_realpath(vim.fn.resolve(vim.api.nvim_buf_get_name(bufnr)))
       path = path and vim.fs.normalize(path)
-      if path and fs_util.is_subpath(path, tostring(dir)) and api.path_is_note(path) then
+      if path and fs_util.is_subpath(path, tostring(dir)) and is_note(path) then
         local idx = path_to_idx[path]
         if not idx or vim.bo[bufnr].modified then
           local note = Note.from_buffer(bufnr, note_opts)
@@ -395,7 +396,7 @@ local function cached_heading_notes(query)
   local path_to_anchors = {}
 
   for _, heading in ipairs(cache.notes.find_headings(query)) do
-    if api.path_is_note(heading.path) then
+    if is_note(heading.path) then
       local note = path_to_note[heading.path]
       local anchors = path_to_anchors[heading.path]
       if not note then

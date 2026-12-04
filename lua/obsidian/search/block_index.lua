@@ -1,4 +1,4 @@
-local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local block_ids = require "obsidian.parse.block_id"
 local fs_util = require "obsidian.util.fs"
 local volatile = require "obsidian.cache.volatile"
@@ -169,7 +169,7 @@ local function build_value(context, notes)
 end
 
 local function path_is_allowed(value, path)
-  if not api.path_is_note(path, value.workspace) then
+  if not is_note(path, value.workspace) then
     return false
   end
   local relative = fs_util.relpath(value.dir, path)

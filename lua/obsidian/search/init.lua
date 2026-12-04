@@ -6,6 +6,7 @@ local block_id = require "obsidian.parse.block_id"
 local log = require "obsidian.log"
 local async = require "obsidian.async"
 local fs = require "obsidian.fs"
+local filetypes = require "obsidian.filetypes"
 local gitignore = require("obsidian.lib.glob").gitignore
 local api = require "obsidian.api"
 local tags = require "obsidian.tag"
@@ -166,7 +167,6 @@ M.find_async = function(dir, term, opts, on_match, on_exit)
 
   local query = term and string.lower(term) or nil
   local exclude = opts.exclude and gitignore(opts.exclude, { ignoreCase = true }) or nil
-  local markdown_extensions = { [".md"] = true, [".qmd"] = true, [".base"] = true }
 
   local cancelled = false
   local cancel_backend
@@ -195,8 +195,7 @@ M.find_async = function(dir, term, opts, on_match, on_exit)
         return exclude:check(relative_path)
       end,
       predicate = function(path)
-        local extension = "." .. vim.fn.fnamemodify(path, ":e"):lower()
-        if not opts.include_non_markdown and not markdown_extensions[extension] then
+        if not opts.include_non_markdown and filetypes.kind(path) ~= "note" then
           return false
         end
         return not query or string.find(string.lower(vim.fs.basename(path)), query, 1, true) ~= nil
@@ -481,7 +480,7 @@ M.resolve_note_async = function(query, callback, opts)
 
   -- Query might be a path.
   local fname = query
-  if not vim.endswith(fname, ".md") and not vim.endswith(fname, ".qmd") and not vim.endswith(fname, ".base") then
+  if filetypes.kind(fname) ~= "note" then
     fname = fname .. ".md"
   end
 

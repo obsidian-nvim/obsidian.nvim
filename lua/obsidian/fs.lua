@@ -2,6 +2,7 @@ local M = {}
 
 local gitignore = require("obsidian.lib.glob").gitignore
 local ignore = require "obsidian.ignore"
+local filetypes = require "obsidian.filetypes"
 
 ---Read a file without translating any bytes.
 ---@param path string|obsidian.Path
@@ -482,7 +483,7 @@ M.dir = function(dir)
       return vim.fs.normalize(path) == vim.fs.normalize(tostring(templates_dir))
     end or nil,
     predicate = function(path)
-      return vim.endswith(path, ".md") or vim.endswith(path, ".qmd") or vim.endswith(path, ".base")
+      return filetypes.kind(path) == "note"
     end,
     sort_by = false,
   })

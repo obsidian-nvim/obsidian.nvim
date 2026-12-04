@@ -1,4 +1,5 @@
 local api = require "obsidian.api"
+local is_note = require("obsidian.filetypes").is_note
 local actions = require "obsidian.actions"
 local util = require "obsidian.util"
 local Path = require "obsidian.path"
@@ -31,7 +32,7 @@ local function bufenter_callback(ev)
 
   -- Check if we're in *any* workspace.
   local workspace = api.find_workspace(ev.file)
-  if not workspace or not api.path_is_note(ev.file, workspace) then
+  if not workspace or not is_note(ev.file, workspace) then
     return
   end
 
@@ -173,7 +174,7 @@ vim.api.nvim_create_autocmd("User", {
     end
     local fname = vim.api.nvim_buf_get_name(ev.buf or 0)
     local ws = api.find_workspace(fname)
-    if not ws or not api.path_is_note(fname, ws) then
+    if not ws or not is_note(fname, ws) then
       return
     end
     local sync = require "obsidian.sync"

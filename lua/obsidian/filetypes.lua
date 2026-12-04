@@ -1,3 +1,6 @@
+local Path = require "obsidian.path"
+local fs_util = require "obsidian.util.fs"
+
 local M = {}
 
 M.note_extensions = {
@@ -47,14 +50,14 @@ local attachment_extensions = extension_set(M.attachment_extensions)
 
 ---@param path string
 ---@return string
-function M.extension(path)
-  return (path:match "%.([^./\\]+)$" or ""):lower()
+local function raw_extension(path)
+  return path:match "%.([^./\\]+)$" or ""
 end
 
 ---@param path string
----@return boolean
-function M.is_note(path)
-  return note_extensions[M.extension(path)] == true
+---@return string
+function M.extension(path)
+  return raw_extension(path):lower()
 end
 
 ---@param path string
@@ -66,11 +69,26 @@ end
 ---@param path string
 ---@return "note"|"attachment"|nil
 function M.kind(path)
-  if M.is_note(path) then
+  local ext = raw_extension(path)
+  if note_extensions[ext] then
     return "note"
-  elseif M.is_attachment(path) then
+  elseif attachment_extensions[ext:lower()] then
     return "attachment"
   end
+end
+
+---Whether the path is a note in the given (or active) workspace, excluding templates.
+---@param path string|obsidian.Path
+---@param workspace? obsidian.Workspace
+---@return boolean
+function M.is_note(path, workspace)
+  workspace = workspace or Obsidian.workspace
+  local resolved = Path.new(path):resolve()
+  if M.kind(resolved.filename) ~= "note" or not fs_util.is_subpath(resolved.filename, tostring(workspace.root)) then
+    return false
+  end
+  local templates = require("obsidian.api").templates_dir(workspace)
+  return templates == nil or not templates:is_parent_of(resolved)
 end
 
 return M
