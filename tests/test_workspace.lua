@@ -114,6 +114,37 @@ T["set"]["UI depends on its setting, not renderer availability"] = function()
   assert(ok, err)
 end
 
+T["setup"]["publishes the workspace list before firing events"] = function()
+  local original = Obsidian
+  local root = Path.temp()
+  local a, b = root / "a", root / "b"
+  a:mkdir { parents = true }
+  b:mkdir { parents = true }
+  local observed = {}
+  local group = vim.api.nvim_create_augroup("ObsidianWorkspaceEventTest", { clear = true })
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "ObsidianWorkspaceSet",
+    callback = function(ev)
+      observed[#observed + 1] = {
+        name = ev.data.workspace.name,
+        current = Obsidian.workspace.name,
+        count = #Obsidian.workspaces,
+      }
+    end,
+  })
+  local ok, err = pcall(function()
+    Obsidian = { _opts = require("obsidian.config").normalize { legacy_commands = false } }
+    local workspaces = workspace.setup { { path = a, name = "a" }, { path = b, name = "b" } }
+    workspace.set(workspaces[2])
+    eq({ { name = "a", current = "a", count = 2 }, { name = "b", current = "b", count = 2 } }, observed)
+  end)
+  vim.api.nvim_del_augroup_by_id(group)
+  Obsidian = original or {}
+  vim.fn.delete(tostring(root), "rf")
+  assert(ok, err)
+end
+
 T["find"] = new_set()
 
 T["find"]["find and resolve workspace based on dirs"] = function()
