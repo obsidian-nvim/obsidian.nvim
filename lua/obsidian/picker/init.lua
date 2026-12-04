@@ -1,11 +1,10 @@
 local picker_util = require "obsidian.picker.util"
 local api = require "obsidian.api"
-local icons = require "obsidian.icons"
 local log = require "obsidian.log"
 local PickerName = require("obsidian.types").Picker
 local Mappings = require "obsidian.picker.mappings"
-local Path = require "obsidian.path"
 local search = require "obsidian.search"
+local fs_util = require "obsidian.util.fs"
 
 ---@alias obsidian.Picker obsidian.picker.Module
 ---@class obsidian.picker.Module
@@ -57,18 +56,13 @@ end
 ---@alias obsidian.picker.MappingTable table<string, obsidian.picker.MappingOpts>
 
 ---@alias obsidian.PickerFindOpts obsidian.picker.FindOpts
----@class obsidian.picker.FindOpts
+---@class obsidian.picker.FindOpts: obsidian.search.FindFilesOpts
 ---
 ---@field prompt_title string|?
----@field dir string|obsidian.Path|?
 ---@field callback fun(paths: string[])|?
 ---@field no_default_mappings boolean|?
----@field query string|?
 ---@field query_mappings obsidian.picker.MappingTable|?
 ---@field selection_mappings obsidian.picker.MappingTable|?
----@field include_non_markdown boolean|?
----@field show_existing_only boolean|?
----@field show_attachments boolean|?
 
 ---@alias obsidian.PickerGrepOpts obsidian.picker.GrepOpts
 ---@class obsidian.picker.GrepOpts
@@ -102,11 +96,7 @@ end
 ---@field query string|?
 ---
 ---@alias obsidian.PickerEntryUserData obsidian.picker.EntryUserData
----@class obsidian.picker.EntryUserData
----@field attachment boolean|?
----@field missing boolean|?
----@field references obsidian.api.NoteCreationReference[]|?
----@field target string|?
+---@alias obsidian.picker.EntryUserData obsidian.search.FileData
 ---
 ---@alias obsidian.PickerPickOpts obsidian.picker.PickOpts
 ---@class obsidian.picker.PickOpts: obsidian.picker.SelectOpts
@@ -117,6 +107,136 @@ end
 ------------------------------------------------------------------
 --- Concrete methods with a default implementation subclasses. ---
 ------------------------------------------------------------------
+
+---@param path string
+---@return string
+local function vault_relative_path(path)
+  return fs_util.relpath(tostring(Obsidian.dir), path) or path
+end
+
+---@param entry obsidian.picker.Entry
+---@return obsidian.picker.PreviewSpec
+local function preview_file_entry(entry)
+  local data = entry.user_data or {}
+  if not data.missing and entry.filename then
+    return picker_util.preview_path(entry.filename)
+  end
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  if data.missing then
+    local references = vim.deepcopy(data.references or {})
+    table.sort(references, function(a, b)
+      local a_path = vault_relative_path(a.filename)
+      local b_path = vault_relative_path(b.filename)
+      if a_path ~= b_path then
+        return a_path < b_path
+      elseif a.lnum ~= b.lnum then
+        return a.lnum < b.lnum
+      else
+        return a.col < b.col
+      end
+    end)
+
+    local lines = {}
+    for i, reference in ipairs(references) do
+      if i > 1 then
+        lines[#lines + 1] = ""
+      end
+      lines[#lines + 1] = ("%s:%d:%d"):format(vault_relative_path(reference.filename), reference.lnum, reference.col)
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = "```markdown"
+      lines[#lines + 1] = reference.raw
+      lines[#lines + 1] = "```"
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].filetype = "markdown"
+  end
+
+  return { buf = buf }
+end
+
+---@param items obsidian.picker.Entry[]
+---@param opts obsidian.picker.FindOpts
+local function handle_file_selection(items, opts)
+  if #items == 0 then
+    return
+  end
+
+  local paths = vim.tbl_filter(
+    function(path)
+      return path ~= nil
+    end,
+    vim.tbl_map(function(item)
+      return item.filename
+    end, items)
+  )
+  if opts.callback then
+    opts.callback(paths)
+    return
+  end
+
+  local selected_notes = {}
+  for _, item in ipairs(items) do
+    local path = item.filename
+    local data = item.user_data or {}
+    if path and data.attachment and data.missing then
+      require("obsidian.actions").add_attachment(nil, {
+        insert = false,
+        bufnr = state.calling_bufnr,
+        dst = path,
+      })
+    elseif path and data.attachment then
+      vim.ui.open(path)
+    elseif path and data.missing then
+      local choice = api.confirm("How to handle missing reference?", "&Create New Note\n&Open References")
+      if choice == "Create New Note" then
+        local location = data.target or vault_relative_path(path):gsub("%.md$", "")
+        api.create_new_note(location, function(locations)
+          if locations and locations[1] then
+            api.open_note(vim.uri_to_fname(locations[1].uri))
+          end
+        end, {
+          references = data.references,
+          source_path = data.references and data.references[1] and data.references[1].filename or nil,
+        })
+      elseif choice == "Open References" then
+        M.select(data.references or {}, { prompt = "Unresolved References" }, function(choices)
+          if choices and #choices > 0 then
+            picker_util.open_notes(choices)
+          end
+        end)
+      end
+    elseif path then
+      selected_notes[#selected_notes + 1] = item
+    end
+  end
+  picker_util.open_notes(selected_notes)
+end
+
+---@param entries obsidian.picker.Entry[]
+---@param opts obsidian.picker.FindOpts
+---@param query_applied boolean
+local function present_file_entries(entries, opts, query_applied)
+  local pick_query = opts.query
+  if query_applied and #entries > 0 then
+    pick_query = nil
+  end
+
+  M.select(entries, {
+    prompt = opts.prompt_title,
+    allow_multiple = true,
+    query = pick_query,
+    query_mappings = opts.query_mappings,
+    selection_mappings = opts.selection_mappings,
+    format_item = picker_util.make_display,
+    preview_item = preview_file_entry,
+  }, function(items)
+    if items then
+      handle_file_selection(items, opts)
+    end
+  end)
+end
 
 --- Backwards-compatible shim for the old picker API.
 ---
@@ -153,48 +273,13 @@ end
 
 M.pick = pick
 
---- Find files using the shared filesystem iterator and present them with the active picker.
----
+--- Present file search results with the active picker.
 ---@param opts obsidian.picker.FindOpts?
 local find_files = function(opts)
   opts = opts or {}
 
-  if require("obsidian.cache").find_files(opts) then
-    return
-  end
-
-  -- search.find_async() resolves its root before enumerating files. Use the
-  -- same canonical root here so aliases such as macOS's /var -> /private/var
-  -- and Windows short paths remain relative to the picker directory.
-  local dir = Path.new(opts.dir or api.resolve_workspace_dir()):resolve { strict = true }
-  local paths = {}
-
-  search.find_async(dir, nil, {
-    sort_by = Obsidian.opts.search.sort_by,
-    sort_reversed = Obsidian.opts.search.sort_reversed,
-    include_non_markdown = opts.include_non_markdown,
-  }, function(path)
-    paths[#paths + 1] = path
-  end, function(code)
-    if code ~= 0 then
-      log.err("Failed to enumerate files in '%s'", dir)
-      return
-    end
-
-    M.select(paths, {
-      prompt = opts.prompt_title,
-      allow_multiple = true,
-      query = opts.query,
-      query_mappings = opts.query_mappings,
-      selection_mappings = opts.selection_mappings,
-      format_item = function(path)
-        return icons.get_path_icon(path) .. " " .. tostring(Path.new(path):relative_to(dir))
-      end,
-      preview_item = picker_util.preview_path,
-    }, function(items)
-      local callback = opts.callback or picker_util.open_notes
-      callback(items)
-    end)
+  search.find_files(opts, function(entries, query_applied)
+    present_file_entries(entries, opts, query_applied)
   end)
 end
 

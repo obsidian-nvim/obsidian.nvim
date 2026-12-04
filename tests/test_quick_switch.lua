@@ -103,11 +103,11 @@ cache.notes.rel_path = function(path)
   relative_paths = relative_paths + 1
   return notes_rel_path(path)
 end
-cache.find_files {}
+picker.find_files {}
 cache.attachments.all = attachments_all
 cache.notes.rel_path = notes_rel_path
-cache.find_files { show_existing_only = false }
-cache.find_files { show_existing_only = false, show_attachments = true }
+picker.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false, show_attachments = true }
 
 local formatted_missing = picker_util.make_display {
   text = "Missing",
@@ -253,7 +253,7 @@ picker.select = function(values)
     end
   end
 end
-cache.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false }
 picker.select = original_select
 return targets
   ]]
@@ -283,7 +283,7 @@ local entries
 picker.select = function(values)
   entries = values
 end
-cache.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false }
 picker.select = original_select
 
 return vim.tbl_map(function(entry)
@@ -343,7 +343,7 @@ api.confirm = function(prompt)
 end
 api.open_note = function() end
 
-cache.find_files {
+picker.find_files {
   show_existing_only = false,
   show_attachments = true,
 }

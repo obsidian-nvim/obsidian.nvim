@@ -428,7 +428,12 @@ T["find_files presents filesystem paths without a shell command"] = function()
     end)
   end)
 
-  eq(expected_paths, picked_values)
+  eq(
+    expected_paths,
+    vim.tbl_map(function(value)
+      return value.filename
+    end, picked_values)
+  )
   eq(true, vim.endswith(picked_opts.format_item(picked_values[1]), "a.md"))
   eq(true, vim.endswith(picked_opts.format_item(picked_values[2]), "b.md"))
   eq("initial", picked_opts.query)

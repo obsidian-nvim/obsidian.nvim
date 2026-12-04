@@ -6,6 +6,7 @@ local block_id = require "obsidian.parse.block_id"
 local log = require "obsidian.log"
 local async = require "obsidian.async"
 local fs = require "obsidian.fs"
+local fs_util = require "obsidian.util.fs"
 local gitignore = require("obsidian.lib.glob").gitignore
 local api = require "obsidian.api"
 local tags = require "obsidian.tag"
@@ -242,6 +243,63 @@ M.find_async = function(dir, term, opts, on_match, on_exit)
       cancel_backend()
     end
   end
+end
+
+---Metadata in a file entry's user_data, when available.
+---@class obsidian.search.FileData
+---@field alias? string
+---@field attachment? boolean
+---@field missing? boolean
+---@field references? obsidian.api.NoteCreationReference[]
+---@field target? string
+
+---@class obsidian.search.FindFilesOpts
+---@field dir? string|obsidian.Path
+---@field query? string Initial query; the vault index prefilters it, path enumeration does not.
+---@field include_non_markdown? boolean Enumerate all file types, bypassing the vault index.
+---@field show_existing_only? boolean Set to false to include unresolved targets from the index.
+---@field show_attachments? boolean Include indexed attachments.
+
+---List file entries for selection. The index can additionally supply aliases and
+---unresolved references. rg --files (or its filesystem fallback) only lists paths.
+---The callback's second argument indicates whether the initial query was applied.
+---@param opts obsidian.search.FindFilesOpts
+---@param callback fun(entries: vim.quickfix.entry[], query_applied: boolean)
+M.find_files = function(opts, callback)
+  local root = opts.dir or api.resolve_workspace_dir()
+  local cache = require "obsidian.cache"
+  if
+    cache.is_enabled()
+    and not opts.include_non_markdown
+    and fs_util.is_subpath(tostring(root), tostring(Obsidian.dir))
+  then
+    cache.when_ready(function()
+      local entries = require("obsidian.cache.api").find_files(vim.fs.normalize(tostring(root)), opts)
+      callback(entries, vim.trim(opts.query or "") ~= "")
+    end)
+    return
+  end
+
+  -- find_async enumerates canonical paths (e.g. /private/var on macOS).
+  local dir = Path.new(root):resolve { strict = true }
+  local entries = {}
+  M.find_async(dir, nil, {
+    sort_by = Obsidian.opts.search.sort_by,
+    sort_reversed = Obsidian.opts.search.sort_reversed,
+    include_non_markdown = opts.include_non_markdown,
+  }, function(path)
+    entries[#entries + 1] = {
+      filename = path,
+      text = tostring(Path.new(path):relative_to(dir)),
+      user_data = { attachment = false, missing = false },
+    }
+  end, function(code)
+    if code ~= 0 then
+      log.err("Failed to enumerate files in '%s'", dir)
+      return
+    end
+    callback(entries, false)
+  end)
 end
 
 ---@param term string

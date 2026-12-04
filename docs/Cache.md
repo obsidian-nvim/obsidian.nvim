@@ -61,7 +61,7 @@ custom backend.
 
 ## Quick Switch Options
 
-By default quick switch only shows existing notes, not attachments. With the cache enabled you can opt into missing links and attachments:
+Without the cache, quick switch lists paths using `rg --files` (or a filesystem walk if ripgrep is unavailable). It does not read note frontmatter, so it cannot offer alias entries. By default quick switch only shows existing notes, not attachments. With the cache enabled you can opt into missing links and attachments:
 
 ```lua
 require("obsidian").setup {
