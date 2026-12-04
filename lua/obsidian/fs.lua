@@ -71,28 +71,73 @@ function M.read_lines(path, max_lines)
   return lines, nil, endofline
 end
 
+---@param file file
+---@param path string
+---@param contents string
+---@return boolean? ok
+---@return string? err
+local function write_and_close(file, path, contents)
+  local write_call_ok, write_result, write_err = pcall(file.write, file, contents)
+  local close_call_ok, close_result, close_err = pcall(file.close, file)
+
+  local failure
+  if not write_call_ok then
+    failure = "write failed: " .. tostring(write_result)
+  elseif not write_result then
+    failure = "write failed: " .. tostring(write_err)
+  end
+
+  local close_failure
+  if not close_call_ok then
+    close_failure = "close failed: " .. tostring(close_result)
+  elseif not close_result then
+    close_failure = "close failed: " .. tostring(close_err)
+  end
+
+  if failure and close_failure then
+    return nil, ("cannot write '%s': %s; %s"):format(path, failure, close_failure)
+  elseif failure then
+    return nil, ("cannot write '%s': %s"):format(path, failure)
+  elseif close_failure then
+    return nil, ("cannot write '%s': %s"):format(path, close_failure)
+  end
+
+  return true
+end
+
 ---@param path string
 ---@param contents string
 function M.write_file(path, contents)
   -- Preserve caller-provided line endings instead of Windows text-mode translation.
-  local fd = assert(io.open(path, "wb"))
-  fd:write(contents)
-  fd:close()
+  local file, open_err = io.open(path, "wb")
+  if not file then
+    error(("cannot open '%s': %s"):format(path, tostring(open_err)), 0)
+  end
+
+  local ok, err = write_and_close(file, path, contents)
+  if not ok then
+    error(err, 0)
+  end
 end
 
 ---@param path string
 ---@param contents string
 function M.atomic_write(path, contents)
   local tmp = path .. ".tmp"
-  local f, err = io.open(tmp, "w")
-  if not f then
-    error("cannot open " .. tmp .. ": " .. tostring(err))
+  local file, open_err = io.open(tmp, "wb")
+  if not file then
+    error(("cannot open '%s': %s"):format(tmp, tostring(open_err)), 0)
   end
-  f:write(contents)
-  f:close()
-  local ok, rename_err = vim.uv.fs_rename(tmp, path)
+
+  local ok, err = write_and_close(file, tmp, contents)
   if not ok then
-    error("rename failed: " .. tostring(rename_err))
+    vim.uv.fs_unlink(tmp)
+    error(err, 0)
+  end
+
+  local renamed, rename_err = vim.uv.fs_rename(tmp, path)
+  if not renamed then
+    error("rename failed: " .. tostring(rename_err), 0)
   end
 end
 

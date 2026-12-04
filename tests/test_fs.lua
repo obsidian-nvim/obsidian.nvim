@@ -1,9 +1,44 @@
-local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
+local new_set, eq, has_error = MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.error
 local h = dofile "tests/helpers.lua"
 local fs = require "obsidian.fs"
 local search = require "obsidian.search"
 
 local T = h.temp_vault
+
+local function with_open_failure(failure, run)
+  local real_open = io.open
+  local close_called = false
+  rawset(io, "open", function(path, mode)
+    local file, err = real_open(path, mode)
+    if not file then
+      return nil, err
+    end
+
+    return {
+      write = function(_, contents)
+        if failure == "write" then
+          return nil, "injected write failure"
+        end
+        return file:write(contents)
+      end,
+      close = function()
+        close_called = true
+        local ok, close_err = file:close()
+        if failure == "close" and ok then
+          return nil, "injected close failure"
+        end
+        return ok, close_err
+      end,
+    }
+  end)
+
+  local ok, err = xpcall(run, debug.traceback)
+  rawset(io, "open", real_open)
+  if not ok then
+    error(err, 0)
+  end
+  return close_called
+end
 
 T["read_file preserves exact bytes"] = function()
   local path = vim.fn.tempname()
@@ -72,7 +107,30 @@ T["write_file"]["preserves exact bytes without newline translation"] = function(
   eq(contents, actual)
 end
 
-T["atomic_write"] = function()
+T["write_file"]["propagates write failures and closes the file"] = function(contents)
+  local path = vim.fn.tempname()
+  local close_called = with_open_failure("write", function()
+    has_error(function()
+      fs.write_file(path, contents)
+    end, "injected write failure")
+  end)
+  eq(true, close_called)
+  vim.fn.delete(path)
+end
+
+T["write_file"]["propagates buffered close failures"] = function(contents)
+  local path = vim.fn.tempname()
+  with_open_failure("close", function()
+    has_error(function()
+      fs.write_file(path, contents)
+    end, "injected close failure")
+  end)
+  vim.fn.delete(path)
+end
+
+T["atomic_write"] = new_set()
+
+T["atomic_write"]["replaces the destination"] = function()
   local path = vim.fn.tempname()
   fs.atomic_write(path, "first")
   eq({ "first" }, vim.fn.readfile(path))
@@ -80,6 +138,23 @@ T["atomic_write"] = function()
   eq({ "second" }, vim.fn.readfile(path))
   eq(0, vim.fn.filereadable(path .. ".tmp"))
   vim.fn.delete(path)
+end
+
+T["atomic_write"]["does not replace the destination after write or close failure"] = function()
+  for _, failure in ipairs { "write", "close" } do
+    local path = vim.fn.tempname()
+    fs.write_file(path, "original")
+
+    with_open_failure(failure, function()
+      has_error(function()
+        fs.atomic_write(path, "replacement")
+      end, "injected " .. failure .. " failure")
+    end)
+
+    eq({ "original" }, vim.fn.readfile(path))
+    eq(0, vim.fn.filereadable(path .. ".tmp"))
+    vim.fn.delete(path)
+  end
 end
 
 T["ignore gitignore"] = function()

@@ -6,7 +6,37 @@ local Path = require "obsidian.path"
 local fs = require "obsidian.fs"
 local builtin = require "obsidian.builtin"
 
-local new_set, eq, not_eq = MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.no_equality
+local new_set, eq, not_eq, has_error =
+  MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.no_equality, MiniTest.expect.error
+
+local function with_close_failure(run)
+  local real_open = io.open
+  rawset(io, "open", function(path, mode)
+    local file, err = real_open(path, mode)
+    if not file then
+      return nil, err
+    end
+
+    return {
+      write = function(_, contents)
+        return file:write(contents)
+      end,
+      close = function()
+        local ok, close_err = file:close()
+        if ok then
+          return nil, "injected close failure"
+        end
+        return ok, close_err
+      end,
+    }
+  end)
+
+  local ok, err = xpcall(run, debug.traceback)
+  rawset(io, "open", real_open)
+  if not ok then
+    error(err, 0)
+  end
+end
 
 T["new"] = new_set()
 T["new"]["should be able to be initialize directly"] = function()
@@ -303,6 +333,28 @@ T["save"]["should preserve unsaved changes in an open buffer"] = function()
   eq({ "original", "unsaved change" }, vim.fn.readfile(temp_path))
   eq({ "original", "unsaved change" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
   eq(false, vim.bo[bufnr].modified)
+
+  vim.cmd "bwipeout!"
+  vim.fn.delete(temp_path)
+end
+
+T["save"]["keeps the source buffer dirty when the file cannot be closed"] = function()
+  local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
+  fs.write_file(temp_path, "original\n")
+  local note = M.from_file(temp_path)
+
+  vim.cmd.edit(vim.fn.fnameescape(temp_path))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "original", "unsaved change" })
+
+  with_close_failure(function()
+    has_error(function()
+      note:save()
+    end, "injected close failure")
+  end)
+
+  eq({ "original", "unsaved change" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+  eq(true, vim.bo[bufnr].modified)
 
   vim.cmd "bwipeout!"
   vim.fn.delete(temp_path)
