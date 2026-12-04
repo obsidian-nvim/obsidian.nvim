@@ -466,39 +466,81 @@ function M.shutdown()
   state = nil
 end
 
--- ──────────────────────────────────────────────────────────────────────────────
--- Notes repository (CRUD)
--- ──────────────────────────────────────────────────────────────────────────────
-
----@class obsidian.cache.NotesRepo
-M.notes = {}
-
----@param row obsidian.cache.Row?
----@return boolean
-local function is_note_row(row)
-  return row ~= nil and row.kind == "note"
-end
-
----@param row obsidian.cache.Row?
----@return boolean
-local function is_attachment_row(row)
-  return row ~= nil and row.kind == "attachment"
-end
-
----@param predicate fun(row: obsidian.cache.Row?): boolean
----@return integer
-local function count_rows(predicate)
-  if not state or not state.ready then
-    return 0
+---@param path string
+---@return string
+local function rel_path(path)
+  assert(state, "cache not initialized")
+  local root = state.vault:gsub("/+$", "")
+  if vim.startswith(path, root .. "/") then
+    return path:sub(#root + 2)
   end
-  local count = 0
-  for _, row in pairs(state.backend:all()) do
-    if predicate(row) then
-      count = count + 1
+  return path
+end
+
+---@class obsidian.cache.ReadRepo<T>
+---@field get fun(path: string): T
+---@field find fun(path: string): T?
+---@field all fun(): table<string, T>
+---@field count fun(): integer
+---@field rel_path fun(path: string): string
+---@field basename fun(path: string): string
+
+---@overload fun(kind: "note", basename: fun(path: string): string): obsidian.cache.ReadRepo<obsidian.cache.NoteRow>
+---@overload fun(kind: "attachment", basename: fun(path: string): string): obsidian.cache.ReadRepo<obsidian.cache.AttachmentRow>
+---@param kind "note"|"attachment"
+---@param basename fun(path: string): string
+---@return obsidian.cache.ReadRepo<obsidian.cache.Row>
+local function read_repo(kind, basename)
+  local function find(path)
+    if not state or not state.ready then
+      return nil
+    end
+    local row = state.backend:get(vim.fs.normalize(path))
+    if row and row.kind == kind then
+      return row
     end
   end
-  return count
+
+  return {
+    find = find,
+    get = function(path)
+      assert(state and state.ready, "cache not ready")
+      local row = find(path)
+      if not row then
+        error("cache: no " .. kind .. " at " .. path)
+      end
+      return row
+    end,
+    all = function()
+      assert(state and state.ready, "cache not ready")
+      local rows = {}
+      for path, row in pairs(state.backend:all()) do
+        if row.kind == kind then
+          rows[path] = row
+        end
+      end
+      return rows
+    end,
+    count = function()
+      local count = 0
+      if state and state.ready then
+        for _, row in pairs(state.backend:all()) do
+          if row.kind == kind then
+            count = count + 1
+          end
+        end
+      end
+      return count
+    end,
+    rel_path = rel_path,
+    basename = basename,
+  }
 end
+
+---@class obsidian.cache.NotesRepo : obsidian.cache.ReadRepo<obsidian.cache.NoteRow>
+M.notes = read_repo("note", function(path)
+  return vim.fn.fnamemodify(path, ":t:r")
+end)
 
 ---Count cached outgoing links that target `note`.
 ---@param note obsidian.Note
@@ -553,72 +595,6 @@ function M.notes.find_headings(query)
   return results
 end
 
----@param path string
----@return string
-local function rel_path(path)
-  assert(state, "cache not initialized")
-  local root = state.vault:gsub("/+$", "")
-  if vim.startswith(path, root .. "/") then
-    return path:sub(#root + 2)
-  end
-  return path
-end
-
----@param path string  absolute path
----@return obsidian.cache.NoteRow
-function M.notes.get(path)
-  assert(state and state.ready, "cache not ready")
-  local row = state.backend:get(vim.fs.normalize(path))
-  if not is_note_row(row) then
-    error("cache: no note at " .. path)
-  end
-  ---@cast row obsidian.cache.NoteRow
-  return row
-end
-
----@param path string
----@return obsidian.cache.NoteRow?
-function M.notes.find(path)
-  if not state or not state.ready then
-    return nil
-  end
-  local row = state.backend:get(vim.fs.normalize(path))
-  if is_note_row(row) then
-    ---@cast row obsidian.cache.NoteRow
-    return row
-  end
-end
-
----@return table<string, obsidian.cache.NoteRow>
-function M.notes.all()
-  assert(state and state.ready, "cache not ready")
-  local rows = {}
-  for path, row in pairs(state.backend:all()) do
-    if is_note_row(row) then
-      ---@cast row obsidian.cache.NoteRow
-      rows[path] = row
-    end
-  end
-  return rows
-end
-
----@return integer
-function M.notes.count()
-  return count_rows(is_note_row)
-end
-
----@param path string
----@return string
-function M.notes.rel_path(path)
-  return rel_path(path)
-end
-
----@param path string
----@return string
-function M.notes.basename(path)
-  return vim.fn.fnamemodify(path, ":t:r")
-end
-
 ---@param row table  must include `path`
 function M.notes.upsert(row)
   assert(state, "cache not initialized")
@@ -637,7 +613,7 @@ function M.notes.update(path, patch)
   assert(state, "cache not initialized")
   path = vim.fs.normalize(path)
   local row = state.backend:get(path)
-  if not is_note_row(row) then
+  if not row or row.kind ~= "note" then
     error("cache: no note at " .. path)
   end
   ---@cast row obsidian.cache.NoteRow
@@ -655,7 +631,8 @@ function M.notes.delete(path)
     return
   end
   path = vim.fs.normalize(path)
-  if is_note_row(state.backend:get(path)) then
+  local row = state.backend:get(path)
+  if row and row.kind == "note" then
     state.backend:delete(path)
     schedule_flush()
   end
@@ -689,66 +666,7 @@ function M.notes.reindex()
   initial_scan(true)
 end
 
--- ──────────────────────────────────────────────────────────────────────────────
--- Attachments repository (read-only)
--- ──────────────────────────────────────────────────────────────────────────────
-
----@class obsidian.cache.AttachmentsRepo
-M.attachments = {}
-
----@param path string
----@return obsidian.cache.AttachmentRow
-function M.attachments.get(path)
-  assert(state and state.ready, "cache not ready")
-  local row = state.backend:get(vim.fs.normalize(path))
-  if not is_attachment_row(row) then
-    error("cache: no attachment at " .. path)
-  end
-  ---@cast row obsidian.cache.AttachmentRow
-  return row
-end
-
----@param path string
----@return obsidian.cache.AttachmentRow?
-function M.attachments.find(path)
-  if not state or not state.ready then
-    return nil
-  end
-  local row = state.backend:get(vim.fs.normalize(path))
-  if is_attachment_row(row) then
-    ---@cast row obsidian.cache.AttachmentRow
-    return row
-  end
-end
-
----@return table<string, obsidian.cache.AttachmentRow>
-function M.attachments.all()
-  assert(state and state.ready, "cache not ready")
-  local rows = {}
-  for path, row in pairs(state.backend:all()) do
-    if is_attachment_row(row) then
-      ---@cast row obsidian.cache.AttachmentRow
-      rows[path] = row
-    end
-  end
-  return rows
-end
-
----@return integer
-function M.attachments.count()
-  return count_rows(is_attachment_row)
-end
-
----@param path string
----@return string
-function M.attachments.rel_path(path)
-  return rel_path(path)
-end
-
----@param path string
----@return string
-function M.attachments.basename(path)
-  return vim.fs.basename(path)
-end
+---@class obsidian.cache.AttachmentsRepo : obsidian.cache.ReadRepo<obsidian.cache.AttachmentRow>
+M.attachments = read_repo("attachment", vim.fs.basename)
 
 return M

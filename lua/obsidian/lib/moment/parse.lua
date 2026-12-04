@@ -1,76 +1,7 @@
+local grammar = require "obsidian.lib.moment.grammar"
 local lpeg = vim.lpeg
 
 local P, R, S, C, Ct, Cc = lpeg.P, lpeg.R, lpeg.S, lpeg.C, lpeg.Ct, lpeg.Cc
-
-----------------------------------------------------
--- Locale data (must match moment.lua)
-----------------------------------------------------
-
-local MONTHS = {
-  [1] = "January",
-  [2] = "February",
-  [3] = "March",
-  [4] = "April",
-  [5] = "May",
-  [6] = "June",
-  [7] = "July",
-  [8] = "August",
-  [9] = "September",
-  [10] = "October",
-  [11] = "November",
-  [12] = "December",
-}
-
-local MONTHS_SHORT = {
-  [1] = "Jan",
-  [2] = "Feb",
-  [3] = "Mar",
-  [4] = "Apr",
-  [5] = "May",
-  [6] = "Jun",
-  [7] = "Jul",
-  [8] = "Aug",
-  [9] = "Sep",
-  [10] = "Oct",
-  [11] = "Nov",
-  [12] = "Dec",
-}
-
-local MONTH_NAME_TO_NUM = {}
-for num, name in pairs(MONTHS) do
-  MONTH_NAME_TO_NUM[name:lower()] = num
-end
-for num, name in pairs(MONTHS_SHORT) do
-  MONTH_NAME_TO_NUM[name:lower()] = num
-end
-
-local WEEKDAYS = {
-  [1] = "Sunday",
-  [2] = "Monday",
-  [3] = "Tuesday",
-  [4] = "Wednesday",
-  [5] = "Thursday",
-  [6] = "Friday",
-  [7] = "Saturday",
-}
-
-local WEEKDAYS_SHORT = {
-  [1] = "Sun",
-  [2] = "Mon",
-  [3] = "Tue",
-  [4] = "Wed",
-  [5] = "Thu",
-  [6] = "Fri",
-  [7] = "Sat",
-}
-
-local WEEKDAY_NAME_TO_NUM = {}
-for num, name in pairs(WEEKDAYS) do
-  WEEKDAY_NAME_TO_NUM[name:lower()] = num
-end
-for num, name in pairs(WEEKDAYS_SHORT) do
-  WEEKDAY_NAME_TO_NUM[name:lower()] = num
-end
 
 ----------------------------------------------------
 -- Case-insensitive pattern builder
@@ -104,56 +35,22 @@ local function ordinal_pattern()
   end
 end
 
-----------------------------------------------------
--- Month name patterns
-----------------------------------------------------
-
-local function build_month_pattern(long_names, short_names)
+---@param names string[]
+---@param widths integer[] Longest names first so an abbreviation doesn't consume a full name.
+---@return vim.lpeg.Pattern
+local function name_pattern(names, widths)
   local pattern = P(false)
-
-  -- Add long names first (longest match first)
-  for _, name in ipairs(long_names) do
-    pattern = pattern + case_insensitive(name) * Cc(MONTH_NAME_TO_NUM[name:lower()])
+  for _, width in ipairs(widths) do
+    for i, name in ipairs(names) do
+      pattern = pattern + case_insensitive(name:sub(1, width)) * Cc(i)
+    end
   end
-
-  -- Then short names
-  for _, name in ipairs(short_names) do
-    pattern = pattern + case_insensitive(name) * Cc(MONTH_NAME_TO_NUM[name:lower()])
-  end
-
   return pattern
 end
 
-local month_name_pattern = build_month_pattern(MONTHS, MONTHS_SHORT)
-
-----------------------------------------------------
--- Weekday name patterns
-----------------------------------------------------
-
-local function build_weekday_pattern(long_names, short_names)
-  local pattern = P(false)
-
-  -- Add long names first
-  for _, name in ipairs(long_names) do
-    pattern = pattern + case_insensitive(name) * Cc(WEEKDAY_NAME_TO_NUM[name:lower()])
-  end
-
-  -- Then short names
-  for _, name in ipairs(short_names) do
-    pattern = pattern + case_insensitive(name) * Cc(WEEKDAY_NAME_TO_NUM[name:lower()])
-  end
-
-  return pattern
-end
-
-local weekday_pattern = build_weekday_pattern(WEEKDAYS, WEEKDAYS_SHORT)
-local weekday_short_2char_pattern = case_insensitive "Su"
-  + case_insensitive "Mo"
-  + case_insensitive "Tu"
-  + case_insensitive "We"
-  + case_insensitive "Th"
-  + case_insensitive "Fr"
-  + case_insensitive "Sa"
+local month_name_pattern = name_pattern(grammar.months, { -1, 3 })
+local weekday_pattern = name_pattern(grammar.weekdays, { -1, 3 })
+local weekday_short_2char_pattern = name_pattern(grammar.weekdays, { 2 })
 
 ----------------------------------------------------
 -- Year pivot for YY format (moment.js uses ±68 years)
@@ -301,12 +198,7 @@ token_patterns["ddd"] = function()
 end
 
 token_patterns["dd"] = function()
-  -- 2-character weekday
   return weekday_short_2char_pattern
-    / function(wd)
-      local map = { su = 1, mo = 2, tu = 3, we = 4, th = 5, fr = 6, sa = 7 }
-      return map[wd:lower()]
-    end
 end
 
 token_patterns["d"] = function()
@@ -410,104 +302,6 @@ token_patterns["x"] = function()
     end
 end
 
-----------------------------------------------------
--- Build parser from format string
-----------------------------------------------------
-
-local function token(name)
-  return P(name) / function()
-    return { type = "token", value = name }
-  end
-end
-
--- Same token pattern as moment.lua
--- Order matters: longer tokens first, then shorter ones
-local token_pattern = token "YYYY"
-  + token "GGGG"
-  + token "MMMM"
-  + token "dddd"
-  + token "DDDD"
-  + token "LLLL"
-  + token "MMM"
-  + token "ddd"
-  + token "DDD"
-  + token "LTS"
-  + token "LLL"
-  + token "GG"
-  + token "YY"
-  + token "MM"
-  + token "DD"
-  + token "Do"
-  + token "HH"
-  + token "hh"
-  + token "ZZ"
-  + token "Qo"
-  + token "Wo"
-  + token "WW"
-  + token "ww"
-  + token "mm"
-  + token "ss"
-  + token "dd"
-  + token "LL"
-  + token "LT"
-  + token "M"
-  + token "D"
-  + token "H"
-  + token "h"
-  + token "m"
-  + token "s"
-  + token "Z"
-  + token "W"
-  + token "w"
-  + token "A"
-  + token "a"
-  + token "d"
-  + token "E"
-  + token "Q"
-  + token "X"
-  + token "x"
-  + token "L"
-
-local literal = P "[" * C((P(1) - P "]") ^ 0) * P "]" / function(s)
-  return { type = "literal", value = s }
-end
-
-local text = C(P(1)) / function(s)
-  return { type = "text", value = s }
-end
-
-local format_grammar = Ct((literal + token_pattern + text) ^ 0)
-
-local LONG_DATE_FORMAT = {
-  L = "MM/DD/YYYY",
-  LL = "MMMM D, YYYY",
-  LLL = "MMMM D, YYYY h:mm A",
-  LLLL = "dddd, MMMM D, YYYY h:mm A",
-  LT = "h:mm A",
-  LTS = "h:mm:ss A",
-}
-
-local function expand_localized(ast)
-  local out = {}
-
-  for _, node in ipairs(ast) do
-    if node.type == "token" and LONG_DATE_FORMAT[node.value] then
-      local expanded = format_grammar:match(LONG_DATE_FORMAT[node.value])
-      for _, e in ipairs(expanded) do
-        out[#out + 1] = e
-      end
-    else
-      out[#out + 1] = node
-    end
-  end
-
-  return out
-end
-
-----------------------------------------------------
--- Build the parsing grammar
-----------------------------------------------------
-
 -- Default values for unspecified fields
 ---@type table<string, any>
 local DEFAULTS = {
@@ -531,14 +325,7 @@ return function(input, fmt)
     return nil, "Empty format"
   end
 
-  -- Parse format string into AST
-  local ast = format_grammar:match(fmt)
-  if not ast then
-    return nil, "Invalid format string"
-  end
-
-  -- Expand localized formats
-  ast = expand_localized(ast)
+  local ast = grammar.parse_format(fmt)
 
   -- Build parsing patterns
   local patterns = {}

@@ -1,61 +1,4 @@
--- moment_lpeg.lua
-local lpeg = vim.lpeg
-
-local P, C, Ct = lpeg.P, lpeg.C, lpeg.Ct
-
-----------------------------------------------------
--- Locale data (can be swapped later)
-----------------------------------------------------
-
-local MONTHS = {
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-}
-
-local MONTHS_SHORT = {
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-}
-
-local WEEKDAYS = {
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-}
-
-local WEEKDAYS_SHORT = {
-  "Sun",
-  "Mon",
-  "Tue",
-  "Wed",
-  "Thu",
-  "Fri",
-  "Sat",
-}
+local grammar = require "obsidian.lib.moment.grammar"
 
 ----------------------------------------------------
 -- Token handlers
@@ -121,10 +64,10 @@ handlers["YY"] = function(d)
 end
 
 handlers["MMMM"] = function(d)
-  return MONTHS[d.month]
+  return grammar.months[d.month]
 end
 handlers["MMM"] = function(d)
-  return MONTHS_SHORT[d.month]
+  return grammar.months[d.month]:sub(1, 3)
 end
 handlers["MM"] = function(d)
   return string.format("%02d", d.month)
@@ -194,13 +137,13 @@ handlers["a"] = function(d)
 end
 
 handlers["dddd"] = function(d)
-  return WEEKDAYS[d.wday]
+  return grammar.weekdays[d.wday]
 end
 handlers["ddd"] = function(d)
-  return WEEKDAYS_SHORT[d.wday]
+  return grammar.weekdays[d.wday]:sub(1, 3)
 end
 handlers["dd"] = function(d)
-  return string.sub(WEEKDAYS_SHORT[d.wday], 1, 2)
+  return grammar.weekdays[d.wday]:sub(1, 2)
 end
 handlers["d"] = function(d)
   return d.wday - 1
@@ -251,118 +194,19 @@ handlers["x"] = function(_, time)
   return math.floor(time * 1000)
 end
 
-----------------------------------------------------
--- LPeg grammar
-----------------------------------------------------
-
-local function token(name)
-  return P(name) / function()
-    return { type = "token", value = name }
-  end
-end
-
--- Order matters (longest first!)
-local token_pattern = token "YYYY"
-  + token "GGGG"
-  + token "MMMM"
-  + token "dddd"
-  + token "DDDD"
-  + token "MMM"
-  + token "ddd"
-  + token "DDD"
-  + token "GG"
-  + token "YY"
-  + token "MM"
-  + token "DD"
-  + token "Do"
-  + token "HH"
-  + token "hh"
-  + token "ZZ"
-  + token "Qo"
-  + token "Wo"
-  + token "WW"
-  + token "ww"
-  + token "mm"
-  + token "ss"
-  + token "dd"
-  + token "M"
-  + token "D"
-  + token "H"
-  + token "h"
-  + token "m"
-  + token "s"
-  + token "Z"
-  + token "W"
-  + token "w"
-  + token "A"
-  + token "a"
-  + token "d"
-  + token "E"
-  + token "Q"
-  + token "X"
-  + token "x"
-  -- localized
-  + token "LLLL"
-  + token "LLL"
-  + token "LL"
-  + token "LTS"
-  + token "LT"
-  + token "L"
-
----@diagnostic disable-next-line: param-type-mismatch
-local literal = P "[" * C((1 - P "]") ^ 0) * P "]" / function(s)
-  return { type = "literal", value = s }
-end
-
--- Any other character
-local text = C(1) / function(s)
-  return { type = "text", value = s }
-end
-
-local grammar = Ct((literal + token_pattern + text) ^ 0)
-
-local LONG_DATE_FORMAT = {
-  L = "MM/DD/YYYY",
-  LL = "MMMM D, YYYY",
-  LLL = "MMMM D, YYYY h:mm A",
-  LLLL = "dddd, MMMM D, YYYY h:mm A",
-  LT = "h:mm A",
-  LTS = "h:mm:ss A",
-}
-
-local function expand_localized(ast)
-  local out = {}
-
-  for _, node in ipairs(ast) do
-    if node.type == "token" and LONG_DATE_FORMAT[node.value] then
-      -- Parse the expanded format recursively
-      local expanded = grammar:match(LONG_DATE_FORMAT[node.value])
-      for _, e in ipairs(expanded) do
-        out[#out + 1] = e
-      end
-    else
-      out[#out + 1] = node
-    end
-  end
-
-  return out
-end
-
 ---@param time number
 ---@param fmt string
 ---@param start_of_week? integer 0 is Sunday, 1 is Monday, ..., 6 is Saturday.
----@returns string
+---@return string
 return function(time, fmt, start_of_week)
   local date = os.date("*t", time)
-  local ast = grammar:match(fmt)
-
-  ast = expand_localized(ast)
-
+  local ast = grammar.parse_format(fmt)
   local out = {}
 
   for _, node in ipairs(ast) do
     if node.type == "token" then
-      out[#out + 1] = tostring(handlers[node.value](date, time, start_of_week))
+      local handler = assert(handlers[node.value], "Missing Moment format handler")
+      out[#out + 1] = tostring(handler(date, time, start_of_week))
     else
       out[#out + 1] = node.value
     end

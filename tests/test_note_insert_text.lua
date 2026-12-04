@@ -7,6 +7,14 @@ local H = {}
 local EXPECTED_LINE = "> [!IMPORTANT] INSERTED TEXT."
 local EXPECTED_HEADING = "INSERTED HEADING"
 
+local body = { "Body1." }
+local headings = { "# H1", "", "Body1.", "", "## H2", "", "Body2." }
+local empty_heading = { "# H1" }
+local setext = { "H1", "===", "", "Body1.", "", "H2", "---", "", "Body2." }
+local preamble = { "Lorem.", "", "Ipsum." }
+local preamble_headings = vim.list_extend({ "Lorem.", "" }, headings)
+local preamble_setext = vim.list_extend({ "Lorem.", "" }, setext)
+
 T["insert_text"] = new_set()
 T["insert_text"]["section nil"] = new_set()
 T["insert_text"]["section found"] = new_set()
@@ -17,9 +25,7 @@ T["insert_text"]["section missing"]["cancel"] = new_set()
 T["insert_text"]["section missing"]["invalid key"] = new_set()
 
 T["insert_text"]["section nil"]["should insert at top of preamble_only"] = function()
-  local note = H.save_note {
-    "Body1.",
-  }
+  local note = H.save_note(body)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = nil })
 
@@ -30,9 +36,7 @@ T["insert_text"]["section nil"]["should insert at top of preamble_only"] = funct
 end
 
 T["insert_text"]["section nil"]["should insert at bot of preamble_only"] = function()
-  local note = H.save_note {
-    "Body1.",
-  }
+  local note = H.save_note(body)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = nil })
 
@@ -43,15 +47,7 @@ T["insert_text"]["section nil"]["should insert at bot of preamble_only"] = funct
 end
 
 T["insert_text"]["section nil"]["should insert at top of preamble in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = nil })
 
@@ -70,15 +66,7 @@ T["insert_text"]["section nil"]["should insert at top of preamble in multi"] = f
 end
 
 T["insert_text"]["section nil"]["should insert at bot of preamble in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = nil })
 
@@ -97,17 +85,7 @@ T["insert_text"]["section nil"]["should insert at bot of preamble in multi"] = f
 end
 
 T["insert_text"]["section nil"]["should insert at top of preamble in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = nil })
 
@@ -126,17 +104,7 @@ T["insert_text"]["section nil"]["should insert at top of preamble in preamble_mu
 end
 
 T["insert_text"]["section nil"]["should insert at bot of preamble in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = nil })
 
@@ -155,9 +123,7 @@ T["insert_text"]["section nil"]["should insert at bot of preamble in preamble_mu
 end
 
 T["insert_text"]["section nil"]["should replace empty content"] = function()
-  local note = H.save_note {
-    "# H1",
-  }
+  local note = H.save_note(empty_heading)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = nil })
 
@@ -170,15 +136,7 @@ T["insert_text"]["section nil"]["should replace empty content"] = function()
 end
 
 T["insert_text"]["section found"]["should insert at top of H1 in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 1, header = "H1" } })
 
@@ -195,15 +153,7 @@ T["insert_text"]["section found"]["should insert at top of H1 in multi"] = funct
 end
 
 T["insert_text"]["section found"]["should insert at bot of H1 in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 1, header = "H1" } })
 
@@ -220,15 +170,7 @@ T["insert_text"]["section found"]["should insert at bot of H1 in multi"] = funct
 end
 
 T["insert_text"]["section found"]["should insert at top of H2 in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 2, header = "H2" } })
 
@@ -245,15 +187,7 @@ T["insert_text"]["section found"]["should insert at top of H2 in multi"] = funct
 end
 
 T["insert_text"]["section found"]["should insert at bot of H2 in multi"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 2, header = "H2" } })
 
@@ -270,17 +204,7 @@ T["insert_text"]["section found"]["should insert at bot of H2 in multi"] = funct
 end
 
 T["insert_text"]["section found"]["should insert at top of H1 in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 1, header = "H1" } })
 
@@ -299,17 +223,7 @@ T["insert_text"]["section found"]["should insert at top of H1 in preamble_multi"
 end
 
 T["insert_text"]["section found"]["should insert at bot of H1 in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 1, header = "H1" } })
 
@@ -328,17 +242,7 @@ T["insert_text"]["section found"]["should insert at bot of H1 in preamble_multi"
 end
 
 T["insert_text"]["section found"]["should insert at top of H2 in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 2, header = "H2" } })
 
@@ -357,17 +261,7 @@ T["insert_text"]["section found"]["should insert at top of H2 in preamble_multi"
 end
 
 T["insert_text"]["section found"]["should insert at bot of H2 in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 2, header = "H2" } })
 
@@ -386,17 +280,7 @@ T["insert_text"]["section found"]["should insert at bot of H2 in preamble_multi"
 end
 
 T["insert_text"]["section found"]["should insert at top of H1 w/ underline in multi"] = function()
-  local note = H.save_note {
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 1, header = "H1" } })
 
@@ -415,17 +299,7 @@ T["insert_text"]["section found"]["should insert at top of H1 w/ underline in mu
 end
 
 T["insert_text"]["section found"]["should insert at bot of H1 w/ underline in multi"] = function()
-  local note = H.save_note {
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 1, header = "H1" } })
 
@@ -444,17 +318,7 @@ T["insert_text"]["section found"]["should insert at bot of H1 w/ underline in mu
 end
 
 T["insert_text"]["section found"]["should insert at top of H2 w/ underline in multi"] = function()
-  local note = H.save_note {
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 2, header = "H2" } })
 
@@ -473,17 +337,7 @@ T["insert_text"]["section found"]["should insert at top of H2 w/ underline in mu
 end
 
 T["insert_text"]["section found"]["should insert at bot of H2 w/ underline in multi"] = function()
-  local note = H.save_note {
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 2, header = "H2" } })
 
@@ -502,19 +356,7 @@ T["insert_text"]["section found"]["should insert at bot of H2 w/ underline in mu
 end
 
 T["insert_text"]["section found"]["should insert at top of H1 w/ underline in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 1, header = "H1" } })
 
@@ -535,19 +377,7 @@ T["insert_text"]["section found"]["should insert at top of H1 w/ underline in pr
 end
 
 T["insert_text"]["section found"]["should insert at bot of H1 w/ underline in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 1, header = "H1" } })
 
@@ -568,19 +398,7 @@ T["insert_text"]["section found"]["should insert at bot of H1 w/ underline in pr
 end
 
 T["insert_text"]["section found"]["should insert at top of H2 w/ underline in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 2, header = "H2" } })
 
@@ -601,19 +419,7 @@ T["insert_text"]["section found"]["should insert at top of H2 w/ underline in pr
 end
 
 T["insert_text"]["section found"]["should insert at bot of H2 w/ underline in preamble_multi"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "H1",
-    "===",
-    "",
-    "Body1.",
-    "",
-    "H2",
-    "---",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_setext)
 
   note:insert_text(EXPECTED_LINE, { placement = "bot", section = { level = 2, header = "H2" } })
 
@@ -663,9 +469,7 @@ T["insert_text"]["section found"]["should disregard headings within a code block
 end
 
 T["insert_text"]["section found"]["should replace empty content"] = function()
-  local note = H.save_note {
-    "# H1",
-  }
+  local note = H.save_note(empty_heading)
 
   note:insert_text(EXPECTED_LINE, { placement = "top", section = { level = 1, header = "H1" } })
 
@@ -734,11 +538,7 @@ T["insert_text"]["section missing"]["create"]["should create in empty bot"] = fu
 end
 
 T["insert_text"]["section missing"]["create"]["should create in preamble_only top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -757,11 +557,7 @@ T["insert_text"]["section missing"]["create"]["should create in preamble_only to
 end
 
 T["insert_text"]["section missing"]["create"]["should create in preamble_only bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -780,15 +576,7 @@ T["insert_text"]["section missing"]["create"]["should create in preamble_only bo
 end
 
 T["insert_text"]["section missing"]["create"]["should create in multi top"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -811,15 +599,7 @@ T["insert_text"]["section missing"]["create"]["should create in multi top"] = fu
 end
 
 T["insert_text"]["section missing"]["create"]["should fix top padding"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(EXPECTED_LINE, {
     placement = "top",
@@ -872,15 +652,7 @@ T["insert_text"]["section missing"]["create"]["should preserve correct padding"]
 end
 
 T["insert_text"]["section missing"]["create"]["should create in multi bot"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -903,17 +675,7 @@ T["insert_text"]["section missing"]["create"]["should create in multi bot"] = fu
 end
 
 T["insert_text"]["section missing"]["create"]["should create in preamble_multi top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -938,17 +700,7 @@ T["insert_text"]["section missing"]["create"]["should create in preamble_multi t
 end
 
 T["insert_text"]["section missing"]["create"]["should create in preamble_multi bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -995,11 +747,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ empty bot"] = func
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ preamble_only top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   has_error(function()
     note:insert_text(
@@ -1010,11 +758,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ preamble_only top"
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ preamble_only bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   has_error(function()
     note:insert_text(
@@ -1025,15 +769,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ preamble_only bot"
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ multi top"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   has_error(function()
     note:insert_text(
@@ -1044,15 +780,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ multi top"] = func
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ multi bot"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   has_error(function()
     note:insert_text(
@@ -1063,17 +791,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ multi bot"] = func
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ preamble_multi top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   has_error(function()
     note:insert_text(
@@ -1084,17 +802,7 @@ T["insert_text"]["section missing"]["error"]["should error w/ preamble_multi top
 end
 
 T["insert_text"]["section missing"]["error"]["should error w/ preamble_multi bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   has_error(function()
     note:insert_text(
@@ -1127,11 +835,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in empty bot"] = fu
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_only top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1146,11 +850,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_only to
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_only bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "Ipsum.",
-  }
+  local note = H.save_note(preamble)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1165,15 +865,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_only bo
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in multi top"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1192,15 +884,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in multi top"] = fu
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in multi bot"] = function()
-  local note = H.save_note {
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1219,17 +903,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in multi bot"] = fu
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_multi top"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1250,17 +924,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_multi t
 end
 
 T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_multi bot"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   note:insert_text(
     EXPECTED_LINE,
@@ -1281,17 +945,7 @@ T["insert_text"]["section missing"]["cancel"]["should cancel in preamble_multi b
 end
 
 T["insert_text"]["section missing"]["invalid key"]["should error with invalid key details"] = function()
-  local note = H.save_note {
-    "Lorem.",
-    "",
-    "# H1",
-    "",
-    "Body1.",
-    "",
-    "## H2",
-    "",
-    "Body2.",
-  }
+  local note = H.save_note(preamble_headings)
 
   has_error(function()
     note:insert_text(
