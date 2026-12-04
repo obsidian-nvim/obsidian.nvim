@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Substitute multiple unknown template variables on one line independently and allow escaped literal braces (`\{{` and `\}}`).
 - Preserve the first line and full line length in linewise visual mode (`V`) selections such as `extract_note` and handle empty lines safely.
 - Write note content without Windows text-mode newline conversion, preventing stray carriage returns in open buffers after saving.
+- Propagate file write and buffered-close failures so failed note saves keep source buffers modified and atomic writes do not replace destinations.
 - Preserve percent-encoded query values when following URI links instead of decoding query delimiters before dispatch.
 - LSP rename (`vim.lsp.buf.rename()`) renames block ids, headings (ATX and setext, with the links naming them), footnotes, tags (inline and in the frontmatter, with their subtags; renaming onto an existing tag merges them) and attachments (the file and every reference) under the cursor.
 - Escape the alias pipe (`[[Note\|alias]]`) when a link is inserted into a table row, so the link no longer splits the cell.
