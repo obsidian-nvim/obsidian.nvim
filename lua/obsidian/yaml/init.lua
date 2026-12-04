@@ -9,6 +9,7 @@ local yaml = {}
 ---@return any value
 ---@return string[] order
 ---@return obsidian.yaml.Element[] elements
+---@return obsidian.yaml.Field[]? fields Only when collect_fields is enabled.
 yaml.loads = function(str, opts)
   return parser.loads(str, opts)
 end

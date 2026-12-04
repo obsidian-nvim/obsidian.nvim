@@ -101,6 +101,21 @@ T["records root and block sequence paths"] = function()
   eq(nested[2].path, { "items", 2, "name" })
 end
 
+T["optional field collection keeps only top-level headers and single-line scalar ranges"] = function()
+  local parser = Parser.new()
+  local lines = { "é: false", "list: []", "outer:", "  child: one", "empty:", "body: |", "  abc" }
+  local _, _, _, fields = parser:parse(lines, { base_row = 1, collect_fields = true })
+  eq(fields, {
+    { key = "é", row = 1, colon = 2, value = false, scalar = Range.new(1, 4, 1, 9) },
+    { key = "list", row = 2, colon = 4, value = {} },
+    { key = "outer", row = 3, colon = 5, value = { child = "one" } },
+    { key = "empty", row = 5, colon = 5, value = vim.NIL, scalar = Range.new(5, 6, 5, 6) },
+    { key = "body", row = 6, colon = 4, value = "abc" },
+  })
+  local _, _, _, disabled = parser:parse(lines)
+  eq(disabled, nil)
+end
+
 T["represents implicit nulls with empty ranges"] = function()
   local _, _, elements = yaml.loads { "absent:", "tags:", "  -", "  - null", "  - ~" }
   expect_element(elements[1], { "absent" }, vim.NIL, Range.new(0, 7, 0, 7))

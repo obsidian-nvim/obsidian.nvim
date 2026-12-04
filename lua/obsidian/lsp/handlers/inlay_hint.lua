@@ -1,6 +1,7 @@
 local vim_uri = require("obsidian.compat").uri
 local completion = require "obsidian.inlay_hints.completion"
 local hint_cache = require "obsidian.lsp.inlay_hint_cache"
+local Range = require "obsidian.range"
 
 ---@type table<string, fun(_: any, hints: lsp.InlayHint[])[]>
 local pending = {}
@@ -15,12 +16,31 @@ local function buffer_changed(bufnr, changedtick)
 end
 
 ---@param params lsp.InlayHintParams
----@param callback fun(_: any, hints: lsp.InlayHint[])
-return function(params, callback)
+---@param respond fun(_: any, hints: lsp.InlayHint[])
+return function(params, respond)
   local uri = params and params.textDocument and params.textDocument.uri
   local bufnr = uri and vim_uri.to_buf(uri) or 0
   local range = params and params.range or nil
   local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
+
+  -- Declarations can change without editing this note (even outside Neovim).
+  -- Cache resolver hints only, and decorate each response with current types.
+  local function callback(err, hints)
+    if not buffer_changed(bufnr, changedtick) then
+      local requested = range and Range.from_lsp(range, "utf-8")
+      for _, field in ipairs(require("obsidian.frontmatter.types").list(bufnr, requested)) do
+        if field.explicit and field.type then
+          hints[#hints + 1] = {
+            position = { line = field.row, character = field.colon },
+            label = "(" .. field.type .. ")",
+            paddingLeft = true,
+            kind = 1, -- InlayHintKind.Type
+          }
+        end
+      end
+    end
+    respond(err, hints)
+  end
 
   local function cached_response()
     return vim.deepcopy(hint_cache.get(uri, bufnr, range, { allow_stale = true }) or {})

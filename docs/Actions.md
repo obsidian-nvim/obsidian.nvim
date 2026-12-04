@@ -19,6 +19,7 @@ See [LSP code actions](LSP.md#code-actions) for actions exposed via the LSP inte
 | `unique_note`          | `n`      | Create a unique note.                                        | `timestamp`                  |
 | `unique_link`          | `n`      | Create and insert a unique note link.                        | `timestamp`                  |
 | `add_property`         | `n`      | Add frontmatter property.                                    |                              |
+| `set_property_type`    | `n`      | Pick a property type for the source note's vault.            | `source_path`, `key`         |
 | `insert_template`      | `n`      | Insert a template at cursor.                                 | `name`                       |
 | `rename`               | `n`      | Rename current note.                                         | `name`                       |
 | `move_note`            | `n`      | Move current note to another folder.                         |                              |

@@ -6,6 +6,7 @@ tags:
 ---
 
 - [Special keys](#special-keys)
+- [Property types](#property-types)
 - [Syntax](#syntax)
 - [Example](#example)
 - [Disabling frontmatter](#disabling-frontmatter)
@@ -22,6 +23,16 @@ obsidian.nvim reads YAML frontmatter at the top of a note (between `---` lines).
 - `tags`: string or list of strings
 
 Invalid types are ignored with a warning.
+
+## Property types
+
+On a top-level property, press `gra` and choose **Set vault property type** to select text, list (`multitext`), number, checkbox, date or date & time (`datetime`). This updates `.obsidian/types.json` in the note's vault, not the note itself. Existing values are not converted. Tags, aliases and CSS classes have built-in types and cannot be reassigned.
+
+- LSP inlay hints show explicit declarations next to property keys.
+- In Normal mode, press `<CR>` on a `checkbox` property to toggle `true` / `false` (empty starts at `true`). On a `date` property, `<CR>` opens a date picker starting at the current value or today. To use a calendar instead, configure [the date resolver](Resolvers.md#date-resolver).
+- With daily notes enabled, `vim.lsp.buf.definition()` on a `YYYY-MM-DD` value declared as `date` opens the corresponding daily note, prompting before creating a missing note. Date properties do not count as backlinks.
+
+`require("obsidian.frontmatter.types").list(0)` returns the current buffer's properties in source order, including unsaved edits. Each entry has a `key`, zero-based `row`, decoded YAML `value`, optional `type`, and `explicit` flag indicating whether the type was declared in the vault. Date-looking text alone does not imply a `date` type.
 
 ## Syntax
 

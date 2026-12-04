@@ -63,6 +63,22 @@ local function run_inlay_hint(range)
   )
 end
 
+T["property hints respect the requested range and changes to the vault schema"] = function()
+  local schema = child.Obsidian.dir / ".obsidian" / "types.json"
+  h.write('{"types":{"name":"text","people":"multitext"}}', schema)
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["source.md"] = "---\nname: hi\nPeople:\n  - Alice\naliases: []\n---",
+  })
+  child.cmd("edit " .. files["source.md"])
+  local range = { start = { line = 2, character = 6 }, ["end"] = { line = 5, character = 0 } }
+  local hint = { position = range.start, label = "(multitext)", paddingLeft = true, kind = 1 }
+  eq({ hint }, run_inlay_hint(range))
+  h.write('{"types":{"people":"text"}}', schema)
+  hint.label = "(text)"
+  eq({ hint }, run_inlay_hint(range))
+  eq({}, run_inlay_hint { start = { line = 0, character = 0 }, ["end"] = range.start })
+end
+
 T["suggests wiki brackets for link suggestions"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "# test",

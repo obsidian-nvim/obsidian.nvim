@@ -81,7 +81,22 @@ local function cache_enabled()
   return require("obsidian.cache").is_enabled()
 end
 
+local function property_key(note, params)
+  if params and note.bufnr then
+    return require("obsidian.frontmatter.types").assignable_key(note.bufnr, params.range.start.line)
+  end
+end
+
 local default_actions = {
+  set_property_type = {
+    title = "Set vault property type",
+    cond = function(note, params)
+      return property_key(note, params) ~= nil
+    end,
+    arguments = function(note, params)
+      return { tostring(note.path), property_key(note, params) }
+    end,
+  },
   add_property = {
     title = "Add file property",
   },

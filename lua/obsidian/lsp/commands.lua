@@ -44,6 +44,7 @@ for _, name in ipairs {
   "link_suggestions",
   "merge_note",
   "move_note",
+  "set_property_type",
   "start_presentation",
   "toggle_recording",
   "unlink",
