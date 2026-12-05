@@ -150,7 +150,7 @@ local function build_period_sections(items, opts)
 
   for _, item in ipairs(items) do
     for _, occ in ipairs(occurrences_for_range(item, from, to, today)) do
-      if occ.kind ~= "overdue" then
+      if occ.date and occ.kind ~= "overdue" then
         local s = by_key[dates.key(occ.date)]
         if s then
           s.items[#s.items + 1] = occ

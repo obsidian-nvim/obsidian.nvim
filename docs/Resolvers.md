@@ -32,6 +32,10 @@ require("obsidian").setup {
 
 A resolver may be synchronous or asynchronous. Call `done(nil)` to cancel, or `done(nil, "message")` to fail with an error message.
 
+## Agenda resolver
+
+`opts.resolvers.agenda(ctx, done)` supplies the tasks for `:Obsidian agenda`. The built-in resolver scans daily notes. `ctx.view` and `ctx.date` identify the requested view and base timestamp. Call `done(items)` with a list of `obsidian.agenda.Item` values; use an empty list for an empty agenda. See [Agenda](Agenda.md) for an example.
+
 ## Attachment resolver
 
 `opts.resolvers.attachment` is used by `require("obsidian.actions").add_attachment()` before the selected source is copied/downloaded and optionally inserted.

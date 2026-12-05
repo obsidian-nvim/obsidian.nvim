@@ -10,6 +10,13 @@ local M = {}
 ---@field load? obsidian.note.LoadOpts|? Options to pass to Note.from_file when loading an existing note
 ---@field dir? string|obsidian.Path Override the active workspace root, retaining its daily settings
 
+---@param dir string|obsidian.Path|? Override the active workspace root.
+---@return string
+M.note_dir = function(dir)
+  local root = tostring(Path.new(dir or Obsidian.dir):resolve())
+  return vim.fs.joinpath(root, Obsidian.opts.daily_notes.folder or Obsidian.opts.notes_subdir or "")
+end
+
 --- Get the path to a daily note using the active workspace's settings.
 ---
 ---@param datetime integer|?
@@ -18,21 +25,12 @@ local M = {}
 M.daily_note_path = function(datetime, dir)
   datetime = datetime and datetime or os.time()
 
-  ---@type obsidian.Path
-  local path = Path.new(dir or Obsidian.dir):resolve()
-
   local options = Obsidian.opts
-
-  if options.daily_notes.folder ~= nil then
-    path = Path.new(vim.fs.joinpath(tostring(path), options.daily_notes.folder))
-  elseif options.notes_subdir ~= nil then
-    path = Path.new(vim.fs.joinpath(tostring(path), options.notes_subdir))
-  end
 
   local date_format = assert(options.daily_notes.date_format, "daily notes date_format is required")
   local id = tostring(date.format(datetime, date_format, options.daily_notes.start_of_week))
 
-  path = Path.new(vim.fs.joinpath(tostring(path), id .. ".md"))
+  local path = Path.new(vim.fs.joinpath(M.note_dir(dir), id .. ".md"))
 
   -- ID may contain additional path components, so make sure we use the stem.
   id = path.stem

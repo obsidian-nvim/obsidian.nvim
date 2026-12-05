@@ -94,6 +94,7 @@ local sync_file_types = vim.tbl_values(types.SyncFileType)
 local sync_config_categories = vim.tbl_values(types.SyncConfigCategory)
 
 local config_sections = {
+  "agenda",
   "attachments",
   "backlinks",
   "cache",
@@ -278,6 +279,7 @@ local function validate_callbacks(errors, opts)
     { "post_set_workspace", "callable" },
   })
   nested_fields(errors, "resolvers", opts.resolvers, {
+    { "agenda", "callable" },
     { "attachment", "callable" },
     { "date", "callable" },
     { "hints", "callable" },
@@ -349,6 +351,12 @@ function M.validate(opts, skip_workspace_overrides)
   end
 
   validate_templates(errors, opts)
+  local agenda_views = { "day", "week", "month", "year", "todo" }
+  nested_fields(errors, "agenda", opts.agenda, {
+    { "enabled", "boolean" },
+    { "default_view", one_of(agenda_views), choices(agenda_views) },
+    { "views", "table" },
+  })
   nested_fields(errors, "backlinks", opts.backlinks, { { "parse_headers", "boolean" } })
   nested_fields(errors, "completion", opts.completion, {
     { "min_chars", integer, "integer" },

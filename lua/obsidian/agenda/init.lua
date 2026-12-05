@@ -1,19 +1,31 @@
 local dates = require "obsidian.agenda.dates"
-local source = require "obsidian.agenda.source"
 local views = require "obsidian.agenda.views"
+local resolvers = require "obsidian.resolvers"
 local log = require "obsidian.log"
 
--- TODO: special change state code actions for code actions
 local M = {}
-
-M.parser = require "obsidian.agenda.parser"
-M.dates = dates
-M.source = source
-M.task = require "obsidian.agenda.task"
-M.views = views
-
 local request_id = 0
-local current_handle
+local markers = { scheduled = "S", due = "D", overdue = "!", undated = "?", date = "-" }
+
+---@param view obsidian.agenda.View
+local function open_quickfix(view)
+  local entries = {}
+  for _, section in ipairs(view.sections) do
+    for _, occ in ipairs(section.items) do
+      local item = occ.item
+      local priority = item.priority and string.format("[#%s] ", item.priority) or ""
+      entries[#entries + 1] = {
+        filename = item.path,
+        lnum = item.lnum or 1,
+        col = item.col or 1,
+        text = string.format("[%s] %s %s%s", section.title, markers[occ.kind], priority, item.title),
+        user_data = { obsidian_agenda_item = item, obsidian_agenda_occurrence = occ },
+      }
+    end
+  end
+  vim.fn.setqflist({}, " ", { title = view.title, items = entries })
+  vim.cmd "copen"
+end
 
 ---@param name string|nil
 ---@return boolean
@@ -22,62 +34,25 @@ local function valid_view(name)
 end
 
 ---@param opts? obsidian.agenda.OpenOpts
----@return integer bufnr
 M.open = function(opts)
   opts = opts or {}
-  local view_name = opts.view or Obsidian.opts.agenda.default_view or "week"
-  if not valid_view(view_name) then
-    log.err("Unknown agenda view: " .. tostring(view_name))
-    return 0
+  local view = opts.view or Obsidian.opts.agenda.default_view or "week"
+  if not valid_view(view) then
+    log.err("Unknown agenda view: " .. tostring(view))
+    return
   end
-
-  local ui = Obsidian.opts.agenda.ui or {}
-  local renderer_name = ui.renderer or "quickfix"
-  local ok_renderer, renderer = pcall(require, "obsidian.agenda.renderers." .. renderer_name)
-  ---@cast renderer obsidian.agenda.Renderer
-  if not ok_renderer then
-    log.err("Unknown agenda renderer: " .. tostring(renderer_name))
-    return 0
-  end
-  ---@type obsidian.agenda.RendererState
-  local state = {
-    view_name = view_name,
-    base_date = opts.date or os.time(),
-    bufnr = opts.bufnr,
-  }
-
+  local date = opts.date or os.time()
   request_id = request_id + 1
-  state.request_id = request_id
-  local bufnr = renderer.loading(state)
-  state.bufnr = bufnr
-
-  if current_handle and type(current_handle) == "table" and type(current_handle.kill) == "function" then
-    pcall(current_handle.kill, current_handle, "sigterm")
-  end
-
-  local handle = source.collect(function(items, err)
-    vim.schedule(function()
-      if state.request_id ~= request_id then
-        return
+  local id = request_id
+  resolvers.resolve(
+    "agenda",
+    { view = view, date = date },
+    vim.schedule_wrap(function(items, err)
+      if items and not err and id == request_id then
+        open_quickfix(views.build(view, items, date))
       end
-      if err then
-        log.err(tostring(err))
-        return
-      end
-
-      local ok, view_or_err = pcall(views.build, view_name, items or {}, state.base_date)
-      if not ok then
-        log.err(tostring(view_or_err))
-        return
-      end
-      ---@cast view_or_err obsidian.agenda.View
-      renderer.render(bufnr, view_or_err, state)
     end)
-  end)
-
-  current_handle = handle
-  state.handle = handle
-  return bufnr
+  )
 end
 
 ---@param args string[]

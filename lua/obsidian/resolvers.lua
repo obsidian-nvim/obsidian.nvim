@@ -26,6 +26,12 @@ local M = {}
 ---@field label string|?
 ---@field offset integer|?
 
+---@class obsidian.resolver.AgendaCtx
+---@field view obsidian.agenda.ViewName
+---@field date integer Base date of the requested view.
+
+---@alias obsidian.resolver.Agenda fun(ctx: obsidian.resolver.AgendaCtx, done: fun(items: obsidian.agenda.Item[]|?, err: string|?))
+
 ---@class obsidian.resolver.HintsCtx
 ---@field bufnr integer
 ---@field note obsidian.Note
@@ -164,6 +170,47 @@ M.builtin.date = function(ctx, done)
       offset = entry.user_data.offset,
     }
   end)
+end
+
+--- Match the relative path that daily_note_path would generate, including any
+--- directories in the format. Round-tripping rejects normalized invalid dates.
+---@param name string Relative path without the .md extension.
+---@param fmt string
+---@return integer?
+local function daily_note_date(name, fmt)
+  local time
+  if fmt:find "%%" then
+    time = vim.fn.strptime(fmt, name)
+  else
+    local parsed = date.parse(name, fmt)
+    time = parsed and os.time(parsed)
+  end
+  if time and date.format(time, fmt, Obsidian.opts.daily_notes.start_of_week) == name then
+    return require("obsidian.agenda.dates").start_of_day(time)
+  end
+end
+
+---@type obsidian.resolver.Resolver
+M.builtin.agenda = function(_, done)
+  local parser = require "obsidian.agenda.parser"
+  local root = require("obsidian.daily").note_dir()
+  local fmt = assert(Obsidian.opts.daily_notes.date_format, "daily notes date_format is required")
+  local depth = #vim.split(fmt, "/", { plain = true })
+  local items = {}
+  for relative, kind in vim.fs.dir(root, { depth = depth }) do
+    if kind == "file" and vim.endswith(relative, ".md") then
+      local day = daily_note_date(relative:sub(1, -4), fmt)
+      if day then
+        for _, item in ipairs(parser.parse_file(vim.fs.joinpath(root, relative), { source = "daily" })) do
+          if not (item.date or item.due or item.scheduled) then
+            item.date = day
+          end
+          items[#items + 1] = item
+        end
+      end
+    end
+  end
+  done(items)
 end
 
 ---@type obsidian.resolver.Resolver

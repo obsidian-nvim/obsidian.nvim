@@ -198,20 +198,13 @@ T["normalize"]["should validate agenda.default_view"] = function()
   })
 
   eq(false, ok)
-  eq(true, tostring(err):match "Invalid 'agenda.default_view' option" ~= nil)
+  eq(true, tostring(err):match "agenda.default_view: expected one of" ~= nil)
 end
 
-T["normalize"]["should validate agenda.ui.renderer"] = function()
-  local ok, err = pcall(normalize, {
-    agenda = {
-      ui = {
-        renderer = "invalid",
-      },
-    },
-  })
-
+T["normalize"]["should validate resolvers.agenda"] = function()
+  local ok, err = pcall(normalize, { resolvers = { agenda = "invalid" } })
   eq(false, ok)
-  eq(true, tostring(err):match "Invalid 'agenda.ui.renderer' option" ~= nil)
+  eq(true, tostring(err):match "resolvers.agenda" ~= nil)
 end
 
 return T

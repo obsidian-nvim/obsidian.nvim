@@ -1,6 +1,7 @@
 local h = dofile "tests/helpers.lua"
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 
+local agenda = require "obsidian.agenda"
 local parser = require "obsidian.agenda.parser"
 local dates = require "obsidian.agenda.dates"
 
@@ -9,13 +10,13 @@ local T = new_set()
 T["parser"] = new_set()
 
 T["parser"]["parses checkbox task metadata"] = function()
-  local item = parser.parse_line("- [ ] Pay rent @due(2026-06-01) #home [#A]", { path = "agenda.md", lnum = 3 })
+  local item = parser.parse_line("- [ ] Pay rent @due(2026-06-01) #home [#A]", { path = "daily.md", lnum = 3 })
   eq("todo", item.status)
   eq("Pay rent #home", item.title)
   eq("A", item.priority)
   eq({ "home" }, item.tags)
   eq("2026-06-01", dates.format(item.due))
-  eq("agenda.md", item.path)
+  eq("daily.md", item.path)
   eq(3, item.lnum)
 end
 
@@ -42,60 +43,68 @@ T["integration"]["week respects start_of_week and includes undated"] = function(
   eq("No date", view.sections[#view.sections].items[1].item.title)
 end
 
-T["integration"]["custom get_items can finish asynchronously"] = function()
-  local agenda = require "obsidian.agenda"
-  Obsidian.opts.agenda.get_items = function(_, done)
+local function quickfix(opts)
+  local id = vim.fn.getqflist({ id = 0 }).id
+  agenda.open(opts)
+  eq(
+    true,
+    vim.wait(1000, function()
+      return vim.fn.getqflist({ id = 0 }).id ~= id
+    end)
+  )
+  return vim.fn.getqflist()
+end
+
+T["integration"]["custom agenda resolver can finish asynchronously"] = function()
+  local date = dates.parse "2026-06-01"
+  local context
+  Obsidian.opts.resolvers.agenda = function(ctx, done)
+    context = ctx
     vim.schedule(function()
-      done { { title = "Async task", status = "todo" } }
+      done { { title = "Async task", path = tostring(Obsidian.dir / "custom.md"), lnum = 3 } }
     end)
   end
-
-  agenda.open { view = "todo" }
-  vim.wait(1000, function()
-    return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find "Async task" ~= nil
-  end)
-  local lines = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-  eq(true, lines:find "Async task" ~= nil)
+  local entries = quickfix { view = "todo", date = date }
+  eq({ view = "todo", date = date }, context)
+  eq(1, #entries)
+  eq("Async task", entries[1].user_data.obsidian_agenda_item.title)
+  eq(3, entries[1].lnum)
 end
 
-T["integration"]["opens default file agenda in quickfix"] = function()
-  local agenda = require "obsidian.agenda"
-  h.write("- [ ] No date", Obsidian.dir / "agenda.md")
-  agenda.open { view = "todo" }
-  vim.wait(1000, function()
-    return vim.fn.getqflist({ title = 0 }).title == "Obsidian Agenda: Todo"
-  end)
-  local qf = vim.fn.getqflist { items = 0, title = 0 }
-  eq("Obsidian Agenda: Todo", qf.title)
-  eq("No date", qf.items[1].text:match "No date")
-  eq(
-    vim.fs.normalize(tostring((Obsidian.dir / "agenda.md"):resolve())),
-    vim.fs.normalize(vim.api.nvim_buf_get_name(qf.items[1].bufnr))
-  )
-end
-
-T["integration"]["buffer renderer remains available"] = function()
-  local agenda = require "obsidian.agenda"
-  Obsidian.opts.agenda.ui.renderer = "buffer"
-  h.write("- [ ] Buffer task", Obsidian.dir / "agenda.md")
-  local bufnr = agenda.open { view = "todo" }
-  vim.wait(1000, function()
-    return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n"):find "Buffer task" ~= nil
-  end)
-  eq("obsidian-agenda", vim.bo[bufnr].filetype)
-end
-
-T["integration"]["task.resolve uses agenda file by default and allows path override"] = function()
-  local agenda = require "obsidian.agenda"
-  local default_item = agenda.task.resolve { title = "Default target" }
-  eq(vim.fs.normalize(tostring((Obsidian.dir / "agenda.md"):resolve())), vim.fs.normalize(default_item.path))
-  eq(1, default_item.lnum)
-
-  local override_item = agenda.task.resolve({ title = "Override target", path = "other.md", lnum = 7 }, {
-    default_path = Obsidian.dir / "agenda.md",
+T["integration"]["collects checkboxes only from matching daily notes"] = function()
+  Obsidian.opts.daily_notes.folder = "journal"
+  Obsidian.opts.daily_notes.date_format = "YYYY/MM/DD"
+  local paths = h.mock_vault_contents(Obsidian.dir, {
+    ["journal/2026/06/01.md"] = "# Monday\n1. [ ] First\n- [x] Done\n```md\n- [ ] Example\n```",
+    ["journal/2026/06/02.md"] = "- [ ] Second @scheduled(2026-06-03)",
+    ["journal/2026/06/31.md"] = "- [ ] Invalid date",
+    ["journal/other.md"] = "- [ ] Not daily",
+    ["2026/06/03.md"] = "- [ ] Wrong folder",
   })
-  eq(vim.fs.normalize(tostring((Obsidian.dir / "other.md"):resolve())), vim.fs.normalize(override_item.path))
-  eq(7, override_item.lnum)
+  local entries = quickfix { view = "todo" }
+  eq(2, #entries)
+  eq(paths["journal/2026/06/01.md"], vim.api.nvim_buf_get_name(entries[1].bufnr))
+  eq(2, entries[1].lnum)
+  eq(4, entries[1].col)
+  eq("2026-06-01", dates.format(entries[1].user_data.obsidian_agenda_item.date))
+  local second = entries[2].user_data.obsidian_agenda_item
+  eq("Second", second.title)
+  eq(nil, second.date)
+  eq("2026-06-03", dates.format(second.scheduled))
+  Obsidian.opts.agenda.views.todo.show_done = true
+  eq(3, #quickfix { view = "todo" })
+end
+
+T["integration"]["uses notes_subdir and strftime when configured"] = function()
+  Obsidian.opts.notes_subdir = "notes"
+  Obsidian.opts.daily_notes.date_format = "%Y-%m-%d"
+  h.mock_vault_contents(Obsidian.dir, {
+    ["notes/2026-06-01.md"] = "- [ ] In notes",
+    ["2026-06-01.md"] = "- [ ] Outside notes",
+  })
+  local entries = quickfix { view = "day", date = dates.parse "2026-06-01" }
+  eq(1, #entries)
+  eq("In notes", entries[1].user_data.obsidian_agenda_item.title)
 end
 
 return T

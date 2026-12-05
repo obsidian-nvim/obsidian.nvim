@@ -1,4 +1,7 @@
 local dates = require "obsidian.agenda.dates"
+local tasks = require "obsidian.parse.line.tasks"
+local Document = require "obsidian.parse.document"
+local Range = require "obsidian.range"
 
 local M = {}
 
@@ -60,17 +63,15 @@ end
 M.parse_line = function(line, opts)
   opts = opts or {}
 
-  local start_pos, end_pos, marker, rest = line:find "^%s*[-*+] %[(.)%]%s*(.*)$"
-  if not start_pos then
+  local task = tasks.extract(line)[1]
+  if not task then
     return nil
   end
 
-  ---@cast marker string
-  ---@cast rest string
+  local marker, rest = task.task_state, task.text
   ---@type obsidian.agenda.ItemStatus
   local status = (marker == "x" or marker == "X") and "done" or "todo"
   local date, due, scheduled, done = parse_dates(rest)
-  local checkbox_col = assert(line:find("%[" .. vim.pesc(marker) .. "%]", 1) or end_pos)
 
   ---@type obsidian.agenda.Item
   local item = {
@@ -80,8 +81,7 @@ M.parse_line = function(line, opts)
     checkbox = marker,
     path = opts.path,
     lnum = opts.lnum,
-    col = 1,
-    checkbox_col = checkbox_col + 1,
+    col = task.task_marker_col + 1,
     date = date,
     due = due,
     scheduled = scheduled,
@@ -102,6 +102,7 @@ end
 M.parse_lines = function(lines, opts)
   opts = opts or {}
   local items = {}
+  local doc = Document.parse(lines)
   for i, line in ipairs(lines) do
     local item = M.parse_line(line, {
       path = opts.path,
@@ -109,7 +110,10 @@ M.parse_lines = function(lines, opts)
       source = opts.source,
     })
     if item then
-      items[#items + 1] = item
+      local col = assert(item.col, "parsed checkbox column is missing") - 1
+      if not doc:intersects(Range.new(i - 1, col, i - 1, col + 1), Document.BODY_EXCLUSIONS) then
+        items[#items + 1] = item
+      end
     end
   end
   return items
