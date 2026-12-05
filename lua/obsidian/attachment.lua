@@ -429,7 +429,7 @@ local function get_attachment_paths(src, bufnr, new_name, dst)
     end
   else
     local expanded = vim.fn.expand(src) --[[@as string]]
-    src_path = vim.fs.normalize(vim.fn.fnamemodify(expanded, ":p"))
+    src_path = vim.fs.normalize(vim.fs.abspath(expanded))
     fname = vim.fs.basename(src_path)
     if not fname or fname == "" then
       return nil, "Failed to resolve source filename from path"

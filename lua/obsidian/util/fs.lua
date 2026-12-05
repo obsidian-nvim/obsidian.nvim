@@ -55,9 +55,7 @@ end
 ---@param root string
 ---@return boolean
 function M.is_subpath(path, root)
-  path = vim.fs.normalize(path):gsub("/+$", "")
-  root = vim.fs.normalize(root):gsub("/+$", "")
-  return path == root or vim.startswith(path, root .. "/")
+  return vim.fs.relpath(root, path) ~= nil
 end
 
 return M

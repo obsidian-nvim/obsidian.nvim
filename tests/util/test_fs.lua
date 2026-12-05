@@ -14,6 +14,8 @@ T["is_subpath"] = function()
   eq(true, M.is_subpath("/a/b", "/a"))
   eq(true, M.is_subpath("/a", "/a/"))
   eq(false, M.is_subpath("/ab", "/a"))
+  eq(false, M.is_subpath("/a/../b", "/a"))
+  eq(true, M.is_subpath("./a/b", "./a"))
 end
 
 return T

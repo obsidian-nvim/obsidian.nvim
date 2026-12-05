@@ -201,4 +201,31 @@ return {
   eq(true, result.created_absolute)
 end
 
+T["relative note creation uses the source workspace"] = function()
+  local result = child.lua [[
+local Workspace = require "obsidian.workspace"
+local nested = Obsidian.dir / "nested-workspace"
+nested:mkdir()
+Obsidian.workspaces[#Obsidian.workspaces + 1] = Workspace.new {
+  name = "nested",
+  path = nested,
+  strict = true,
+}
+local source = tostring(nested / "folder" / "Current.md")
+local api = require "obsidian.api"
+local actions = require "obsidian.actions"
+local original_confirm, original_new = api.confirm, actions.new
+local locations = {}
+api.confirm = function() return "Yes" end
+actions.new = function(location) locations[#locations + 1] = location end
+api.create_new_note("./Sibling", nil, { source_path = source })
+api.create_new_note("../Root", nil, { source_path = source })
+api.create_new_note("../../Outside", nil, { source_path = source })
+api.confirm, actions.new = original_confirm, original_new
+return locations
+  ]]
+
+  eq({ "folder/Sibling", "/Root", "../../Outside" }, result)
+end
+
 return T

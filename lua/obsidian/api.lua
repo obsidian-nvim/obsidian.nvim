@@ -553,9 +553,9 @@ M.create_new_note = function(location, callback, opts)
   local creation_location = location
   if source_path and (vim.startswith(location, "./") or vim.startswith(location, "../")) then
     local target = vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), location))
-    local root = Workspace.dir(source_path)
-    if fs_util.is_subpath(target, root) then
-      creation_location = assert(fs_util.relpath(root, target))
+    local relative = vim.fs.relpath(Workspace.dir(source_path), target)
+    if relative then
+      creation_location = relative
       if not creation_location:find("/", 1, true) then
         creation_location = "/" .. creation_location
       end
