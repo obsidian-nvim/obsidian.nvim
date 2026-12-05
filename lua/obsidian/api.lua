@@ -17,7 +17,6 @@ local Range = require "obsidian.range"
 local parse_refs = require "obsidian.parse.refs"
 local parse_tags = require "obsidian.parse.tags"
 local parse_tasks = require "obsidian.parse.line.tasks"
-local platform = require "obsidian.platform"
 local prompts = require "obsidian.editor.prompt"
 local runtime = require "obsidian.runtime"
 
@@ -47,9 +46,9 @@ local runtime = require "obsidian.runtime"
 M.dir = fs.dir
 M.docs_dir = runtime.docs_dir
 M.get_plugin_info = runtime.get_plugin_info
-M.get_os = platform.get_os
----@alias obsidian.api.OSType obsidian.platform.OSType
-M.OSType = platform.OSType
+M.get_os = runtime.get_os
+---@alias obsidian.api.OSType obsidian.runtime.OSType
+M.OSType = runtime.OSType
 M.input = prompts.input
 M.confirm = prompts.confirm
 

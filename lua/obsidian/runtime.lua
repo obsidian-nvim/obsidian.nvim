@@ -1,5 +1,3 @@
-local platform = require "obsidian.platform"
-
 local M = {}
 
 local debug_info = debug.getinfo(1, "S")
@@ -17,10 +15,48 @@ M.get_plugin_dir = function()
   return plugin_dir
 end
 
---- Compatibility aliases for callers that used the original runtime OS helpers.
----@alias obsidian.runtime.OSType obsidian.platform.OSType
-M.OSType = platform.OSType
-M.get_os = platform.get_os
+---@enum obsidian.runtime.OSType
+M.OSType = {
+  Linux = "Linux",
+  Wsl = "Wsl",
+  Windows = "Windows",
+  Darwin = "Darwin",
+  FreeBSD = "FreeBSD",
+}
+
+---@type obsidian.runtime.OSType?
+M._current_os = nil
+
+--- Get the running operating system, distinguishing WSL from native Linux.
+--- Reference: https://vi.stackexchange.com/a/2577/33116
+---@return obsidian.runtime.OSType
+M.get_os = function()
+  if M._current_os ~= nil then
+    ---@diagnostic disable-next-line: return-type-mismatch
+    return M._current_os
+  end
+
+  ---@type obsidian.runtime.OSType
+  local this_os
+  if vim.fn.has "win32" == 1 then
+    this_os = M.OSType.Windows
+  else
+    local uname = vim.uv.os_uname()
+    if not uname then
+      return M.OSType.Linux -- HACK:
+    end
+    local sysname = uname.sysname
+    if sysname:lower() == "linux" and uname.release:lower():find("microsoft", 1, true) then
+      this_os = M.OSType.Wsl
+    else
+      ---@cast sysname obsidian.runtime.OSType
+      this_os = sysname
+    end
+  end
+
+  M._current_os = this_os
+  return this_os
+end
 
 ---@param name string
 ---@return string?

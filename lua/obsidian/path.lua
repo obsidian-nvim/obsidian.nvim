@@ -1,4 +1,4 @@
-local platform = require "obsidian.platform"
+local runtime = require "obsidian.runtime"
 
 local function coerce(v)
   if v == vim.NIL then
@@ -237,8 +237,8 @@ Path.is_absolute = function(self)
   if vim.startswith(self.filename, "/") then
     return true
   end
-  local os = platform.get_os()
-  return (os == platform.OSType.Windows or os == platform.OSType.Wsl) and self.filename:match "^[%a]:/.*$" ~= nil
+  local os = runtime.get_os()
+  return (os == runtime.OSType.Windows or os == runtime.OSType.Wsl) and self.filename:match "^[%a]:/.*$" ~= nil
 end
 
 --- Try to resolve a version of the path relative to the other.

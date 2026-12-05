@@ -14,7 +14,6 @@ T["leaf imports and an ordinary path check do not require setup"] = function()
   eq(
     {},
     child.lua [[
-    require "obsidian.platform"
     require "obsidian.runtime"
     require "obsidian.editor.prompt"
     local Path = require "obsidian.path"
@@ -41,13 +40,12 @@ T["legacy API and root access still expose the extracted helpers"] = function()
     true,
     child.lua [[
     local api = require "obsidian.api"
-    local platform = require "obsidian.platform"
     local runtime = require "obsidian.runtime"
     local prompt = require "obsidian.editor.prompt"
     local attachment = require "obsidian.attachment"
     return require("obsidian").api == api
       and api.input == prompt.input and api.confirm == prompt.confirm
-      and api.get_os == platform.get_os and api.OSType == platform.OSType
+      and api.get_os == runtime.get_os and api.OSType == runtime.OSType
       and api.get_plugin_info == runtime.get_plugin_info and api.docs_dir == runtime.docs_dir
       and api.dir == require("obsidian.fs").dir
       and api.resolve_attachment_path == attachment.destination_path
@@ -116,11 +114,11 @@ T["runtime discovery preserves path, Git metadata and unknown-revision fallback"
   )
 end
 
-T["platform classifies WSL and reuses the result"] = function()
+T["runtime classifies WSL and reuses the result"] = function()
   eq(
     { "Wsl", "Wsl", 1 },
     child.lua [[
-    local platform = require "obsidian.platform"
+    local runtime = require "obsidian.runtime"
     local has = vim.fn.has
     vim.fn.has = function(feature)
       return feature == "win32" and 0 or has(feature)
@@ -130,7 +128,7 @@ T["platform classifies WSL and reuses the result"] = function()
       calls = calls + 1
       return { sysname = "Linux", release = "microsoft-standard-WSL2" }
     end
-    return { platform.get_os(), platform.get_os(), calls }
+    return { runtime.get_os(), runtime.get_os(), calls }
   ]]
   )
 end

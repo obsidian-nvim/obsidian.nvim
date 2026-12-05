@@ -3,7 +3,6 @@ local VERSION = require "obsidian.version"
 local api = require "obsidian.api"
 local config = require "obsidian.config"
 local sync_client = require "obsidian.sync.client"
-local platform = require "obsidian.platform"
 local runtime = require "obsidian.runtime"
 
 local error = vim.health.error
@@ -130,7 +129,7 @@ local commit = function()
 end
 
 function M.check()
-  local os = platform.get_os()
+  local os = runtime.get_os()
   neovim("0.11", "0.12")
   start "Version"
   local plugin_info = commit()
@@ -194,7 +193,7 @@ function M.check()
   })
 
   start "Image paste"
-  if os == platform.OSType.Linux or os == platform.OSType.FreeBSD then
+  if os == runtime.OSType.Linux or os == runtime.OSType.FreeBSD then
     has_one_of_executable({
       "xclip",
       "wl-paste",
@@ -202,7 +201,7 @@ function M.check()
       feature = ":Obsidian paste_img",
       hint = "Use `xclip` on X11 or `wl-clipboard` (provides `wl-paste`) on Wayland.",
     })
-  elseif os == platform.OSType.Darwin then
+  elseif os == runtime.OSType.Darwin then
     has_one_of_executable({ "pngpaste" }, {
       feature = ":Obsidian paste_img",
       hint = "Install `pngpaste` to paste clipboard images.",
@@ -211,13 +210,13 @@ function M.check()
       feature = ":Obsidian paste_img",
       hint = "Install ImageMagick to correct pasted image gamma.",
     })
-  elseif os == platform.OSType.Windows or os == platform.OSType.Wsl then
+  elseif os == runtime.OSType.Windows or os == runtime.OSType.Wsl then
     ok_f ":Obsidian paste_img uses PowerShell clipboard support"
   else
     warn_f(":Obsidian paste_img is not implemented for %s", os)
   end
 
-  if os == platform.OSType.Wsl then
+  if os == runtime.OSType.Wsl then
     start "Open"
     has_one_of_executable({ "wsl-open" }, {
       feature = ":Obsidian open on WSL",
