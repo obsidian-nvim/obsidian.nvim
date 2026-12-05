@@ -31,7 +31,7 @@ obsidian.nvim brings vault-aware note workflows into Neovim. It works with your 
 3. Open a Markdown file inside that directory. The plugin starts its LSP for notes in the workspace; you do not need to install or configure another Markdown language server for obsidian.nvim features.
 4. Try `:Obsidian` to browse available commands. Start with `:Obsidian new`, `:Obsidian quick_switch`, `:Obsidian search`, or `:Obsidian today`.
 
-Neovim 0.11 or later is required. Install [ripgrep](https://github.com/BurntSushi/ripgrep) for search and completion features. For workspace options and setups with multiple vaults, see [[Workspace]].
+Neovim 0.12 or later is required. Install [ripgrep](https://github.com/BurntSushi/ripgrep) for search and completion features. For workspace options and setups with multiple vaults, see [[Workspace]].
 
 ## If you use the Obsidian app
 
@@ -41,7 +41,7 @@ The Obsidian app remains the better choice for Bases and other graphical extensi
 
 ## If you are coming from Neovim
 
-Neovim 0.11's built-in LSP mappings work with obsidian.nvim's in-process server. In Markdown buffers attached to `obsidian-ls`, you can use:
+Neovim's built-in LSP mappings work with obsidian.nvim's in-process server. In Markdown buffers attached to `obsidian-ls`, you can use:
 
 - `grn` to rename a note and update its references.
 - `grr` to find references. When the results open in the quickfix list, use `[q` and `]q` to move between them.

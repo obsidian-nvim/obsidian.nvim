@@ -98,16 +98,13 @@ local function has_one_of_executable(executables, opts)
 end
 
 ---@param minimum string
----@param recommended string
-local function neovim(minimum, recommended)
+local function neovim(minimum)
   ---@diagnostic disable-next-line: call-non-callable
   local version = tostring(vim.version())
   if vim.fn.has("nvim-" .. minimum) == 0 then
     error_f("neovim < %s (%s)", minimum, version)
-  elseif vim.fn.has("nvim-" .. recommended) == 0 then
-    warn_f("neovim < %s some features will not work (%s)", recommended, version)
   else
-    ok_f("neovim >= %s (%s)", recommended, version)
+    ok_f("neovim >= %s (%s)", minimum, version)
   end
 end
 
@@ -130,7 +127,7 @@ end
 
 function M.check()
   local os = runtime.get_os()
-  neovim("0.11", "0.12")
+  neovim "0.12"
   start "Version"
   local plugin_info = commit()
   ok_f("obsidian.nvim v%s (%s)", VERSION, plugin_info and plugin_info.commit or "unknown commit")
