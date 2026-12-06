@@ -94,6 +94,7 @@ There's one entry point user command for this plugin: `Obsidian`
 #### Top level commands
 
 - `:Obsidian check` - check for common issues in your vault and plugin setup
+- `:Obsidian check links` - audit the current note's outgoing links for missing embeds, broken fragments and ambiguous targets; results go to the location list
 - `:Obsidian dailies [OFFSET ...]` - open a picker list of daily notes
   - `:Obsidian dailies -2 1` to list daily notes from 2 days ago until tomorrow
 - `:Obsidian help` - find files in the plugin help docs

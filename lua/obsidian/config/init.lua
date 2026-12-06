@@ -57,6 +57,7 @@ config.normalize = function(opts, defaults)
   opts.picker = tbl_override(defaults.picker, opts.picker)
   opts.quick_switch = tbl_override(defaults.quick_switch, opts.quick_switch)
   opts.daily_notes = tbl_override(defaults.daily_notes, opts.daily_notes)
+  opts.diagnostics = tbl_override(defaults.diagnostics, opts.diagnostics)
   opts.templates = tbl_override(defaults.templates, opts.templates)
   opts.ui = tbl_override(defaults.ui, opts.ui)
   opts.ui.enable = opts.ui.enabled -- Keep the legacy field in sync for integrations.

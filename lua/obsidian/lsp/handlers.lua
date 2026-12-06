@@ -16,5 +16,6 @@ return {
   ["textDocument/completion"] = require "obsidian.lsp.handlers.completion",
   ["textDocument/foldingRange"] = require "obsidian.lsp.handlers.folding_range",
   ["textDocument/inlayHint"] = require "obsidian.lsp.handlers.inlay_hint",
+  ["textDocument/diagnostic"] = require "obsidian.lsp.handlers.diagnostic",
   ["textDocument/documentLink"] = require "obsidian.lsp.handlers.document_link",
 }

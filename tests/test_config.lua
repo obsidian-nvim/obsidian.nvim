@@ -35,6 +35,23 @@ T["normalize"]["uses ui.enabled and retains ui.enable as a compatibility alias"]
   eq(true, both.ui.enable)
 end
 
+T["normalize"]["diagnostic rules merge by code and validate workspace overrides"] = function()
+  local custom = function() end
+  local opts = normalize { diagnostics = { rules = { duplicate_footnote = false, custom = custom } } }
+  eq(true, opts.diagnostics.enabled)
+  eq(custom, opts.diagnostics.rules.custom)
+  eq(false, opts.diagnostics.rules.duplicate_footnote)
+  eq("function", type(opts.diagnostics.rules.duplicate_block_id))
+  local ok, err = pcall(
+    normalize,
+    { workspaces = { { path = ".", overrides = {
+      diagnostics = { rules = { invalid = true } },
+    } } } }
+  )
+  eq(false, ok)
+  eq(true, tostring(err):find("workspaces[1].overrides.diagnostics.rules.invalid", 1, true) ~= nil)
+end
+
 T["normalize"]["should migrate completion.preferred_link_style to link.style"] = function()
   local opts = normalize {
     completion = {

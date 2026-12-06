@@ -24,6 +24,53 @@ Bare Links in the wild like `https://nevoim.io`, `mailto:example@gmail.com` and 
 
 Attachments and URIs are opened with neovim's default `vim.ui.open`, to customize the behavior, see [[Attachment#open]]
 
+## Diagnostics
+
+`obsidian-ls` answers `textDocument/diagnostic` for open Markdown notes. Warnings appear in Neovim's normal diagnostic list (`vim.diagnostic.open_float()` for the explanation). Default checks are local to the requested note:
+
+| Code | Example | Repair |
+| --- | --- | --- |
+| `duplicate_block_id` | Two paragraphs end in ` ^draft` | Give one block its own ID so a block link can select it. |
+| `duplicate_footnote` | Two lines start with `[^src]:` | Merge the definitions or relabel one and update its references. |
+| `invalid_block_id` | `^bad_id` or `[[Note#^bad_id]]` | Use ASCII letters, digits and hyphens for a linkable block ID. |
+| `local_fragment` | `[[#Old heading]]` or `![[#^gone]]` | Update the fragment or add the target to this note. Uses navigation's heading and block resolution. |
+| `malformed_tag` | `tags: [1984, 'two words']`, `- #travel` in a tag list, or `#work//today` in prose | Supply actual tag names, not numbers or YAML comments; give each nested level a name. Unicode and emoji are fine. |
+| `duplicate_property` | A second top-level `tags:` | Merge the values under one key. The message names the first line. |
+| `deprecated_property` | `tag:`, `alias:` or `cssclass:` | Use `tags`, `aliases` or `cssclasses` for Obsidian's built-in behavior. |
+| `property_list` | `aliases: Previous name` | Use a list for `tags`, `aliases` and `cssclasses`. |
+| `unquoted_property_link` | `source: [[Book]]` | Use `source: "[[Book]]"` so YAML stores link text rather than a nested list. |
+| `unclosed_frontmatter` | Opening `---` and properties, but no closing delimiter | Add `---` before the note body. A leading horizontal rule alone is not enough to warn. |
+| `unclosed_comment` | An unmatched block comment starting a line with `%%` | Close it so the rest of the note remains visible in Reading view. |
+
+Body checks skip code, comments and frontmatter recognized by the note parser. Property checks use the supported YAML reader, not a general YAML validator. Live reports read unsaved edits; they don't scan the vault, check URLs or flag uncreated notes, repeated headings, spelling or style.
+
+For a **cross-file** review, run `:Obsidian check links` in a note. It resolves outgoing links with the vault's note and attachment resolvers, then puts missing embeds, missing fragments in existing notes, and ambiguous paths in the window's location list (`:lopen`). Ordinary links without a target are still allowed. This is a snapshot: rerun after a rename or target edit. `:Obsidian check` without arguments retains its vault check.
+
+Two more live rules are opt-in: `numeric_inline_tag` (`#1984` could be an issue number) and `undefined_footnote` (writers often add the definition later). See [[Diagnostic-design]] for the official Obsidian sources and the distinction between warnings, hints and highlighting.
+
+Use `diagnostics = { enabled = false }` to turn off all rules, or configure them by name. A workspace override can disable or replace an individual rule. Extensions can export a rule function for the user to include in this map; no runtime registration is needed.
+
+```lua
+require("obsidian").setup {
+  diagnostics = {
+    rules = {
+      duplicate_footnote = false, -- keep other defaults
+      undefined_footnote = require("obsidian.diagnostics.rules").undefined_footnote,
+      numeric_inline_tag = require("obsidian.diagnostics.rules").numeric_inline_tag,
+      -- Example local convention: a literal placeholder title must be replaced.
+      placeholder_title = function(ctx, report)
+        if ctx.document.lines[1] == "# INSERT TITLE HERE" then
+          report(require("obsidian.range").new(0, 2, 0, 19),
+            "Replace the template title before publishing this note.")
+        end
+      end,
+    },
+  },
+}
+```
+
+`ctx.bufnr` identifies the requested buffer (not necessarily the current buffer); `ctx.document` is its shared, read-only parsed snapshot. Call `report(range, message[, severity])` synchronously for each finding. Ranges are zero-based, half-open **byte** spans within the snapshot. Severity defaults to `vim.lsp.protocol.DiagnosticSeverity.Warning`. The map key becomes the LSP code; the source is `obsidian-ls`. Rules run by name and can emit zero findings. If one throws, its partial results are discarded; other rules still run. Don't retain `report`, mutate the document, start jobs or perform vault-wide searches in a rule.
+
 ## Rename
 
 Use `vim.lsp.buf.rename()` or default neovim mapping `grn` to rename the element under the cursor and update all references across your vault. On plain text it answers "Nothing to rename".

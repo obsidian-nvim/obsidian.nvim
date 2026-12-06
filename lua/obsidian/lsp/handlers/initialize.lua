@@ -20,6 +20,12 @@ local initializeResult = {
     referencesProvider = true,
     definitionProvider = true,
     documentSymbolProvider = true,
+    positionEncoding = "utf-8",
+    diagnosticProvider = {
+      identifier = "obsidian-ls",
+      interFileDependencies = false,
+      workspaceDiagnostics = false,
+    },
     documentLinkProvider = {
       resolveProvider = false,
     },
@@ -37,6 +43,7 @@ local initializeResult = {
     -- Needed so Neovim sends textDocument/didChange notifications, which
     -- triggers LspNotify and causes foldingRange to be re-requested on edits.
     textDocumentSync = {
+      openClose = true, -- Neovim 0.11 pulls the initial diagnostics on didOpen.
       change = 1, -- Full
       save = true,
     },

@@ -1,3 +1,5 @@
+local rules = require "obsidian.diagnostics.rules"
+
 ---@type obsidian.config.Internal
 return {
   -- TODO: remove these in 4.0.0
@@ -381,6 +383,26 @@ return {
   ---Runs anytime the workspace is set/changed.
   ---@field post_set_workspace? fun(workspace: obsidian.Workspace)
   callbacks = {},
+
+  ---@class obsidian.config.DiagnosticOpts
+  ---@field enabled? boolean
+  ---@field rules? table<string, obsidian.diagnostics.Rule|false> Named document checks; false disables a rule.
+  diagnostics = {
+    enabled = true,
+    rules = {
+      deprecated_property = rules.deprecated_property,
+      duplicate_block_id = rules.duplicate_block_id,
+      duplicate_footnote = rules.duplicate_footnote,
+      duplicate_property = rules.duplicate_property,
+      invalid_block_id = rules.invalid_block_id,
+      local_fragment = rules.local_fragment,
+      malformed_tag = rules.malformed_tag,
+      property_list = rules.property_list,
+      unclosed_comment = rules.unclosed_comment,
+      unclosed_frontmatter = rules.unclosed_frontmatter,
+      unquoted_property_link = rules.unquoted_property_link,
+    },
+  },
 
   ---@class obsidian.config.ResolverConfig
   ---

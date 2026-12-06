@@ -23,7 +23,7 @@ local M = {}
 --- Block IDs defined in the document, outside code and comments.
 ---@param document obsidian.parse.Document
 ---@return { id: string, row: integer, start_col: integer, end_col: integer }[]
-local function block_definitions(document)
+M.definitions = function(document)
   local out = {}
   for row, line in ipairs(document.lines) do
     for _, block in ipairs(parse_block_id.extract(line, { row = row - 1, lexical = true })) do
@@ -44,7 +44,7 @@ end
 ---@param block_id string
 ---@return boolean
 local function contains_block_id(lines, block_id)
-  for _, definition in ipairs(block_definitions(Document.parse(lines))) do
+  for _, definition in ipairs(M.definitions(Document.parse(lines))) do
     if "^" .. definition.id == block_id then
       return true
     end
@@ -195,7 +195,7 @@ M.rename = function(bufnr, old_id, new_id, opts, callback)
   end
 
   local definition
-  for _, def in ipairs(block_definitions(BufferDocument.get(bufnr))) do
+  for _, def in ipairs(M.definitions(BufferDocument.get(bufnr))) do
     if def.id == old_id then
       definition = def
     elseif def.id == new_id then

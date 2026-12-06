@@ -40,6 +40,7 @@ end
 
 ---@class obsidian.yaml.ParseOpts
 ---@field base_row integer? Document row of the first input line (default 0).
+---@field inspect_property? fun(key: string, range: obsidian.Range, value: any) Inspect plain top-level fields in source order. In this mode repeated top-level keys are visited rather than rejected.
 
 ---@class obsidian.yaml.Parser
 ---@field opts obsidian.yaml.ParserOpts
@@ -134,6 +135,13 @@ Parser.parse = function(self, str, opts)
       end
       i, value, value_type = self:_parse_next(lines, i)
       self._path[1] = nil
+      if opts.inspect_property and value_type == YamlType.Mapping and type(value) == "table" then
+        -- An inline/JSON mapping is a value, not a plain field at this column.
+        local key, item = next(value)
+        if type(key) == "string" and line.content:sub(1, #key) == key and line.content:sub(#key + 1):match "^%s*:" then
+          opts.inspect_property(key, Range.new(line.row, line.content_col, line.row, line.content_col + #key), item)
+        end
+      end
       if type(value) == "table" then
         local k, v = next(value)
         if k and v then
@@ -162,7 +170,7 @@ Parser.parse = function(self, str, opts)
         ---@cast value table
         for key, item in pairs(value) do
           -- Check for duplicate keys.
-          if parent[key] ~= nil then
+          if parent[key] ~= nil and not opts.inspect_property then
             error(self:_error_msg("duplicate key '" .. key .. "' found in table", i, line.content))
           else
             parent[key] = item

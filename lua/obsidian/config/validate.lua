@@ -101,6 +101,7 @@ local config_sections = {
   "comment",
   "completion",
   "daily_notes",
+  "diagnostics",
   "file",
   "footer",
   "frontmatter",
@@ -304,6 +305,18 @@ function M.validate(opts, skip_workspace_overrides)
     { "legacy_commands", "boolean" },
   })
   validate_workspaces(errors, opts, skip_workspace_overrides)
+
+  nested_fields(errors, "diagnostics", opts.diagnostics, { { "enabled", "boolean" }, { "rules", "table" } })
+  if type(opts.diagnostics) == "table" and type(opts.diagnostics.rules) == "table" then
+    for code, rule in pairs(opts.diagnostics.rules) do
+      check(errors, "diagnostics.rules key", code, function(key)
+        return type(key) == "string" and key ~= ""
+      end, false, "nonempty rule name")
+      if rule ~= false then
+        check(errors, "diagnostics.rules." .. tostring(code), rule, "function", false, "function or false")
+      end
+    end
+  end
 
   nested_fields(errors, "statusline", opts.statusline, {
     { "format", "string" },

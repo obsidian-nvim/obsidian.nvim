@@ -137,6 +137,7 @@ M.SyncConfigCategory = {
 ---@field ui? obsidian.config.UIOpts
 ---@field attachments? obsidian.config.AttachmentsOpts
 ---@field callbacks? obsidian.config.CallbackConfig
+---@field diagnostics? obsidian.config.DiagnosticOpts
 ---@field resolvers? obsidian.config.ResolverConfig
 ---@field legacy_commands? boolean
 ---@field statusline? obsidian.config.StatuslineOpts
@@ -171,6 +172,7 @@ M.SyncConfigCategory = {
 ---@field ui obsidian.config.UIOpts
 ---@field attachments obsidian.config.AttachmentsOpts
 ---@field callbacks obsidian.config.CallbackConfig
+---@field diagnostics obsidian.config.DiagnosticOpts
 ---@field resolvers obsidian.config.ResolverConfig
 ---@field legacy_commands boolean
 ---@field statusline obsidian.config.StatuslineOpts
