@@ -4,6 +4,7 @@ return {
   ["initialized"] = require "obsidian.lsp.handlers.initialized",
   ["workspace/didChangeWatchedFiles"] = require "obsidian.lsp.handlers.did_change_watched_files",
   ["workspace/didRenameFiles"] = require "obsidian.lsp.handlers.did_rename_files",
+  ["workspace/diagnostic"] = require("obsidian.diagnostics.workspace").pull,
   ["workspace/symbol"] = require "obsidian.lsp.handlers.workspace_symbol",
   ["workspace/executeCommand"] = require "obsidian.lsp.handlers.workspace_execute_command",
   ["textDocument/rename"] = require "obsidian.lsp.handlers.rename",

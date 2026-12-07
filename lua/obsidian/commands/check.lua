@@ -3,12 +3,7 @@ local Path = require "obsidian.path"
 local log = require "obsidian.log"
 local api = require "obsidian.api"
 
-return function(data)
-  if data and data.args == "links" then
-    return require("obsidian.diagnostics.link_audit").run(vim.api.nvim_get_current_win())
-  elseif data and data.args and data.args ~= "" then
-    return log.warn "Usage: Obsidian check [links]"
-  end
+return function()
   local start_time = vim.uv.hrtime()
   local count = 0
   local errors = {}

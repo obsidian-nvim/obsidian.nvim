@@ -94,7 +94,6 @@ There's one entry point user command for this plugin: `Obsidian`
 #### Top level commands
 
 - `:Obsidian check` - check for common issues in your vault and plugin setup
-- `:Obsidian check links` - audit the current note's outgoing links for missing embeds, broken fragments and ambiguous targets; results go to the location list
 - `:Obsidian dailies [OFFSET ...]` - open a picker list of daily notes
   - `:Obsidian dailies -2 1` to list daily notes from 2 days ago until tomorrow
 - `:Obsidian help` - find files in the plugin help docs
@@ -148,6 +147,10 @@ There's one entry point user command for this plugin: `Obsidian`
   - query will be used to resolve the note by ID, path, or alias, else query is selected text
 - `:Obsidian link_new [TITLE]` - create a new note and link it to an inline visual selection of text
   - if title is not given, selected text is used
+
+### LSP diagnostics
+
+On Neovim 0.12+, opt in to [workspace diagnostics](https://obsidian-nvim.github.io/obsidian.nvim/LSP#workspace-diagnostics-opt-in) to check explicit relative Markdown file links across a vault, including unopened notes, with `vim.lsp.buf.workspace_diagnostics()`.
 
 ### LSP code actions
 

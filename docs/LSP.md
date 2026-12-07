@@ -44,8 +44,6 @@ Attachments and URIs are opened with neovim's default `vim.ui.open`, to customiz
 
 Body checks skip code, comments and frontmatter recognized by the note parser. Property checks use the supported YAML reader, not a general YAML validator. Live reports read unsaved edits; they don't scan the vault, check URLs or flag uncreated notes, repeated headings, spelling or style.
 
-For a **cross-file** review, run `:Obsidian check links` in a note. It resolves outgoing links with the vault's note and attachment resolvers, then puts missing embeds, missing fragments in existing notes, and ambiguous paths in the window's location list (`:lopen`). Ordinary links without a target are still allowed. This is a snapshot: rerun after a rename or target edit. `:Obsidian check` without arguments retains its vault check.
-
 Two more live rules are opt-in: `numeric_inline_tag` (`#1984` could be an issue number) and `undefined_footnote` (writers often add the definition later). See [[Diagnostic-design]] for the official Obsidian sources and the distinction between warnings, hints and highlighting.
 
 Use `diagnostics = { enabled = false }` to turn off all rules, or configure them by name. A workspace override can disable or replace an individual rule. Extensions can export a rule function for the user to include in this map; no runtime registration is needed.
@@ -70,6 +68,20 @@ require("obsidian").setup {
 ```
 
 `ctx.bufnr` identifies the requested buffer (not necessarily the current buffer); `ctx.document` is its shared, read-only parsed snapshot. Call `report(range, message[, severity])` synchronously for each finding. Ranges are zero-based, half-open **byte** spans within the snapshot. Severity defaults to `vim.lsp.protocol.DiagnosticSeverity.Warning`. The map key becomes the LSP code; the source is `obsidian-ls`. Rules run by name and can emit zero findings. If one throws, its partial results are discarded; other rules still run. Don't retain `report`, mutate the document, start jobs or perform vault-wide searches in a rule.
+
+### Workspace diagnostics (opt-in)
+
+Set `diagnostics = { workspace = true }` in setup or in a workspace override, then restart the client. On **Neovim 0.12+**, in a vault note:
+
+```vim
+:lua vim.lsp.buf.workspace_diagnostics({ client_id = vim.lsp.get_clients({ bufnr = 0, name = 'obsidian-ls' })[1].id })
+```
+
+The pull is asynchronous. Once it finishes, `:lua vim.diagnostic.setqflist()` lists diagnostics including notes you have never opened. There is no `:Obsidian check links` command; plain `:Obsidian check` is unchanged. Neovim 0.11 supports the open-document check but lacks the native workspace-pull UI.
+
+The MVP has **one cross-file warning**, `broken_relative_link`. In a `.md` note, `[plan](./notes/Plan.md#Next)` warns on the path if the file is missing on disk. It checks only explicit `./` and `../` Markdown destinations ending in `.md` inside the vault, including percent-encoded filenames. It does not flag future wikilinks, infer aliases, check remote URLs or validate headings in another file.
+
+The server reads unsaved text for loaded sources and scans other notes in batches without opening them. Hidden, gitignored, configured ignored paths, template folders and nested vaults are skipped. A watched `.md` file change requests a coalesced refresh on clients that support it. On 0.12.0 a closed note updates on workspace refresh; an already-open note can need its next document pull (e.g. an edit) after its target changes.
 
 ## Rename
 

@@ -250,12 +250,7 @@ end
 ---- general action ----
 ------------------------
 
-M.register("check", {
-  nargs = "?",
-  complete = function()
-    return { "links" }
-  end,
-})
+M.register("check", { nargs = 0 })
 
 M.register("today", { nargs = "?" })
 

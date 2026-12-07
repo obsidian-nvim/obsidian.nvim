@@ -306,7 +306,12 @@ function M.validate(opts, skip_workspace_overrides)
   })
   validate_workspaces(errors, opts, skip_workspace_overrides)
 
-  nested_fields(errors, "diagnostics", opts.diagnostics, { { "enabled", "boolean" }, { "rules", "table" } })
+  nested_fields(
+    errors,
+    "diagnostics",
+    opts.diagnostics,
+    { { "enabled", "boolean" }, { "workspace", "boolean" }, { "rules", "table" } }
+  )
   if type(opts.diagnostics) == "table" and type(opts.diagnostics.rules) == "table" then
     for code, rule in pairs(opts.diagnostics.rules) do
       check(errors, "diagnostics.rules key", code, function(key)

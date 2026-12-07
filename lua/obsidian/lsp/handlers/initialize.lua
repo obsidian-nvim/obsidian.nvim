@@ -78,9 +78,17 @@ local initializeResult = {
 
 ---@param _       lsp.InitializeParams
 ---@param handler fun(_: any, res: lsp.InitializeResult)
-return function(_, handler, dispatchers)
+return function(_, handler, dispatchers, root)
   send_progress(dispatchers, "begin", "Initializing obsidian LSP server...", 0)
-  handler(nil, initializeResult)
+  local result = vim.deepcopy(initializeResult)
+  if require("obsidian.diagnostics.workspace").enabled(root) then
+    result.capabilities.diagnosticProvider = {
+      identifier = "obsidian-ls",
+      interFileDependencies = true,
+      workspaceDiagnostics = true,
+    }
+  end
+  handler(nil, result)
 
   commands.install_client_commands()
   send_progress(dispatchers, "end", "Obsidian LSP server loaded.", 100)

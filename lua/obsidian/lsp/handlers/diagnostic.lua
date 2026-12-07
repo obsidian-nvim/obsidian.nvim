@@ -18,8 +18,19 @@ return function(params, reply)
       local ws = api.find_workspace(path)
       if ws and filetypes.extension(path) ~= "base" and filetypes.is_note(path, ws) then
         local opts = api._workspace_opts(ws).diagnostics
-        if opts.enabled and opts.rules then
-          items = require("obsidian.diagnostics").collect(buf, opts.rules)
+        if opts.enabled then
+          items = require("obsidian.diagnostics").collect(buf, opts.rules or {})
+          -- Neovim gives document pulls precedence for attached buffers.
+          if opts.workspace and vim.endswith(path, ".md") then
+            vim.list_extend(
+              items,
+              require("obsidian.diagnostics.workspace").broken_links(
+                require("obsidian.document").get(buf),
+                path,
+                tostring(ws.root)
+              )
+            )
+          end
         end
       end
     end

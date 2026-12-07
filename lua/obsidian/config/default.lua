@@ -385,12 +385,13 @@ return {
   callbacks = {},
 
   ---@class obsidian.config.DiagnosticOpts
+  ---@field workspace? boolean Enable workspace/diagnostic for explicit relative Markdown file links.
   ---@field enabled? boolean
   ---@field rules? table<string, obsidian.diagnostics.Rule|false> Named document checks; false disables a rule.
   diagnostics = {
     enabled = true,
+    workspace = false,
     rules = {
-      undefined_footnote = rules.undefined_footnote,
       deprecated_property = rules.deprecated_property,
       duplicate_block_id = rules.duplicate_block_id,
       duplicate_footnote = rules.duplicate_footnote,
