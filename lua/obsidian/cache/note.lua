@@ -49,6 +49,18 @@ local function extract_links(document, row)
   return out
 end
 
+---Collect the same source-aware outgoing links for cached notes and live buffers.
+---@param lines string[]
+---@param document obsidian.parse.Document
+---@return table[]
+function M.outgoing_links(lines, document)
+  local links = {}
+  for i = 1, #lines do
+    vim.list_extend(links, extract_links(document, i - 1))
+  end
+  return links
+end
+
 ---Convert obsidian.Note + stat → CacheNote row.
 ---@param abs_path string
 ---@return table? row
@@ -116,13 +128,10 @@ function M.build(abs_path)
     end
   end
 
-  local links_out = {}
+  local links_out = M.outgoing_links(lines, document)
   local tasks = {}
   for i = 1, #lines do
     local line = lines[i] or ""
-    for _, link in ipairs(extract_links(document, i - 1)) do
-      links_out[#links_out + 1] = link
-    end
     local task = parse_tasks.extract(line, { row = i - 1 })[1]
     if
       task

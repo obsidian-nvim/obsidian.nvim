@@ -399,6 +399,71 @@ Cached note content
   )
 end
 
+for _, backend in ipairs { "disabled", "memory" } do
+  T["completion"]["shares unresolved note targets with quick switch (cache " .. backend .. ")"] = function()
+    h.child_mock_vault_contents(child, {
+      ["source.md"] = "[[mi]]",
+      ["sub/links.md"] = "[[./Missing Note|label]]\n[other](./Missing%20Note.md#section)\n![[Missing.png]]\n[[source]]\n`[[Code]]`\n[[#local]]\n[external](https://example.org)",
+    })
+    h.child_setup_cache(child, { enabled = backend == "memory", backend = "memory" })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+    child.lua [[Obsidian.opts.completion.create_new = false]]
+
+    local function missing_items()
+      return vim.tbl_filter(function(item)
+        return item.detail == "Unresolved link"
+      end, run_completion(0, 4).items)
+    end
+
+    local items = missing_items()
+    eq(1, #items)
+    eq("[[./sub/Missing Note]]", items[1].textEdit.newText)
+    eq({ start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 6 } }, items[1].textEdit.range)
+    eq(nil, items[1].command)
+
+    -- Both consumers use the same warm index. The current, auto-paired link
+    -- is visible in the picker, but isn't a completion for itself.
+    local count = child.lua [[
+      local search = require "obsidian.search"
+      local original = search.find_async
+      search.find_async = function() error "unexpected rescan" end
+      local count
+      require("obsidian.picker").select = function(entries)
+        for _, entry in ipairs(entries) do
+          if entry.text == "Missing Note" then count = #entry.user_data.references end
+        end
+      end
+      require("obsidian.cache").find_files { show_existing_only = false }
+      search.find_async = original
+      return count
+    ]]
+    eq(2, count)
+
+    child.lua [[
+      local path = tostring(Obsidian.dir / "sub/Missing Note.md")
+      vim.fn.writefile({ "# Now resolved" }, path)
+      require("obsidian.lsp.watchfiles").handle { { type = "created", path = path } }
+    ]]
+    eq({}, missing_items())
+    child.lua [=[
+      local path = tostring(Obsidian.dir / "sub/Missing Note.md")
+      vim.fn.delete(path)
+      require("obsidian.lsp.watchfiles").handle { { type = "deleted", path = path } }
+      local buf = vim.fn.bufadd(tostring(Obsidian.dir / "sub/links.md"))
+      vim.fn.bufload(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "[[Unsaved Target]]" })
+    ]=]
+    items = missing_items()
+    eq(1, #items)
+    eq("[[Unsaved Target]]", items[1].textEdit.newText)
+    child.lua [[Obsidian.opts.link.style = "markdown"]]
+    items = missing_items()
+    eq("[Unsaved Target](Unsaved%20Target)", items[1].textEdit.newText)
+    accept_completion(items[1])
+    eq({ "[Unsaved Target](Unsaved%20Target)" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+  end
+end
+
 T["completion"]["cached note references use unsaved loaded metadata"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[ua",
