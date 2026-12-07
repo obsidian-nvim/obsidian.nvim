@@ -358,15 +358,21 @@ end
 ---@param opts obsidian.picker.FindOpts?
 ---@return boolean handled
 function M.find_files(opts)
-  if not state or (opts and opts.include_non_markdown) then
+  if opts and opts.include_non_markdown then
     return false
   end
   opts = opts or {}
   local dir = canonical_path(opts.dir or Workspace.dir())
-  if not M.is_enabled(dir) then
+  if state and M.is_enabled(dir) then
+    return require("obsidian.cache.api").find_files(opts, state.vault, dir)
+  elseif opts.show_existing_only ~= false then
     return false
   end
-  return require("obsidian.cache.api").find_files(opts, state.vault, dir)
+  local vault = canonical_path(Workspace.dir(dir))
+  if not fs_util.is_subpath(dir, vault) then
+    return false
+  end
+  return require("obsidian.cache.api").find_files(opts, vault, dir)
 end
 
 ---Return a version that changes whenever cached rows are mutated.

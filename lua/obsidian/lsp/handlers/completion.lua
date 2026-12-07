@@ -1,5 +1,6 @@
 local vim_uri = require("obsidian.compat").uri
 local Ref = require "obsidian.completion.sources.refs"
+local Unresolved = require "obsidian.completion.sources.unresolved"
 local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
 local Footnote = require "obsidian.completion.sources.footnotes"
@@ -100,15 +101,12 @@ return function(params, callback, _)
 
   local request = build_request(params)
 
-  -- Collect results from up to 3 sources and merge before calling the LSP callback.
-  -- IMPORTANT: all pending counts must be set before starting any source, because
-  -- sources that can't complete call back synchronously, which would fire the final
-  -- callback before remaining sources are even registered.
-  local pending = 3 -- refs + tags + footnotes always run
+  local sources = { Ref, Unresolved, Tag, Footnote }
   if Obsidian.opts.completion.create_new then
-    pending = pending + 1
+    sources[#sources + 1] = NewNote
   end
-
+  -- Count all sources before starting any: an inapplicable source replies synchronously.
+  local pending = #sources
   local merged = { isIncomplete = true, items = {} }
 
   local function on_source_done(result)
@@ -125,17 +123,7 @@ return function(params, callback, _)
     end
   end
 
-  -- Refs source.
-  Ref.process_completion(on_source_done, request)
-
-  -- Tags source.
-  Tag.process_completion(on_source_done, request)
-
-  -- Footnotes source.
-  Footnote.process_completion(on_source_done, request)
-
-  -- New note source (only if configured).
-  if Obsidian.opts.completion.create_new then
-    NewNote.process_completion(on_source_done, request)
+  for _, source in ipairs(sources) do
+    source.process_completion(on_source_done, request)
   end
 end

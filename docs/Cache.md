@@ -45,6 +45,7 @@ is first used:
 
 - vault-wide block candidates
 - source-aware tag occurrences and completion counts
+- unresolved link targets and their source locations, shared by quick switch and reference completion
 - per-buffer parsed documents and inlay-hint responses
 - note-name and alias lookup symbols used by link suggestions
 
@@ -61,7 +62,7 @@ custom backend.
 
 ## Quick Switch Options
 
-By default quick switch only shows existing notes, not attachments. With the cache enabled you can opt into missing links and attachments:
+By default quick switch only shows existing notes. To include unresolved links and attachments:
 
 ```lua
 require("obsidian").setup {
@@ -71,6 +72,8 @@ require("obsidian").setup {
   },
 }
 ```
+
+Unresolved links do not require the persistent cache. The index uses cached metadata when available and otherwise scans the vault on first use. In ordinary `[[query` completion, missing notes appear as **Unresolved link** suggestions independently of quick switch settings. Accepting one inserts the reference without creating the note.
 
 ## Enable the Cache
 
