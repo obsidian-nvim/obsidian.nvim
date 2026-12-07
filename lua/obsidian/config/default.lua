@@ -390,6 +390,7 @@ return {
   diagnostics = {
     enabled = true,
     rules = {
+      undefined_footnote = rules.undefined_footnote,
       deprecated_property = rules.deprecated_property,
       duplicate_block_id = rules.duplicate_block_id,
       duplicate_footnote = rules.duplicate_footnote,
