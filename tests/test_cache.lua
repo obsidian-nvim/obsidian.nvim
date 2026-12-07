@@ -3,15 +3,19 @@ local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 local Path = require "obsidian.path"
 local helpers = require "tests.helpers"
 
+local dir
 local T = new_set {
   hooks = {
+    pre_case = function()
+      dir = Path.temp { suffix = "-obsidian-cache" }
+      dir:mkdir { parents = true }
+      require("obsidian").setup { legacy_commands = false, workspaces = { { path = dir } }, cache = { enabled = false } }
+    end,
     post_case = function()
       pcall(function()
         require("obsidian.cache").shutdown()
       end)
-      if Obsidian and Obsidian.dir then
-        vim.fn.delete(tostring(Obsidian.dir), "rf")
-      end
+      vim.fn.delete(tostring(dir), "rf")
       Obsidian = nil
       require("obsidian.lsp.watchfiles").reset_handlers()
     end,
@@ -22,9 +26,6 @@ T["cache backends"] = new_set()
 T["json backend"] = new_set()
 
 T["json backend"]["persists schema v2 entries"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache-json" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
   local path = tostring(dir / "index.json")
   local vault = vim.fs.normalize(tostring(dir / "vault"))
   local backend_module = require "obsidian.cache.json_backend"
@@ -48,9 +49,6 @@ T["json backend"]["persists schema v2 entries"] = function()
 end
 
 T["json backend"]["rebuilds incompatible cache envelopes"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache-json" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
   local path = tostring(dir / "index.json")
   local vault = vim.fs.normalize(tostring(dir / "vault"))
   vim.fn.writefile({
@@ -75,10 +73,7 @@ T["json backend"]["rebuilds incompatible cache envelopes"] = function()
 end
 
 T["cache backends"]["uses a registered backend by name"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   helpers.write("# Note", dir / "Note.md")
-  Obsidian = { dir = dir }
 
   local opened = false
   local store = { data = {} }
@@ -117,16 +112,49 @@ T["cache backends"]["uses a registered backend by name"] = function()
   eq(1, cache.notes.count())
 end
 
+T["cache backends"]["binds the store to the selected root, not the visible note"] = function()
+  local workspace = require "obsidian.workspace"
+  local cache = require "obsidian.cache"
+  local parent = workspace.current()
+  local nested = dir / "nested"
+  nested:mkdir()
+  helpers.write("# Outer", dir / "Outer.md")
+  helpers.write("# Inner", nested / "Inner.md")
+  local child = workspace.new {
+    path = nested,
+    strict = true,
+    overrides = { cache = { enabled = true, backend = "memory" } },
+  }
+  workspace.list()[#workspace.list() + 1] = child
+  parent.overrides = child.overrides
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, tostring(dir / "Outer.md"))
+  vim.api.nvim_buf_call(buf, function()
+    vim.b.obsidian_buffer = true
+    workspace.set(parent)
+    -- Switch again before the parent's scheduled scan runs.
+    workspace.set(child)
+    eq(true, workspace.dir() == parent.root)
+    eq(false, cache.find_files {})
+    eq(true, cache.is_enabled(nested))
+    helpers.wait(cache.is_ready)
+    eq(1, cache.notes.count())
+    eq(nil, cache.notes.find(tostring(dir / "Outer.md")))
+    eq("Inner", cache.notes.get(tostring(nested / "Inner.md")).headings[1].header)
+
+    workspace.set(parent)
+    -- A strict nested workspace isn't a subdirectory query on the parent store.
+    eq(false, cache.find_files { dir = nested })
+  end)
+  vim.api.nvim_buf_delete(buf, { force = true })
+end
+
 T["cache backends"]["uses file ignore filters"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   Path.new(dir / "skip"):mkdir()
   helpers.write("# Keep", dir / "Keep.md")
   helpers.write("# Skip", dir / "skip" / "Skip.md")
-  Obsidian = {
-    dir = dir,
-    opts = { file = { ignore_filters = { "skip/" } } },
-  }
+  Obsidian.opts.file.ignore_filters = { "skip/" }
   require("obsidian.ignore").clear_cache()
 
   local cache = require "obsidian.cache"
@@ -140,11 +168,8 @@ T["cache backends"]["uses file ignore filters"] = function()
 end
 
 T["cache backends"]["stores typed compact note rows"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("---\nid: custom-note\ntags: [Foo]\n---\n# Note\n#Inline", note_path)
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -174,26 +199,20 @@ T["cache backends"]["stores typed compact note rows"] = function()
 end
 
 T["cache backends"]["omits nested frontmatter properties but keeps scalar lists"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
   local note_path = tostring(dir / "Nested.md")
   helpers.write(
     "---\ncustom: value\nlabels: [one, two]\nnested:\n  child: hidden\nempty: {}\nitems:\n  - name: hidden\n---\n# Note",
     note_path
   )
 
-  local row = require("obsidian.cache.note").build(note_path, tostring(dir))
+  local row = require("obsidian.cache.note").build(note_path)
   eq({ custom = "value", labels = { "one", "two" } }, row.properties)
 end
 
 T["cache backends"]["computes backlink counts from cached links"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "A.md")
   helpers.write("# A", note_path)
   helpers.write("---\nproperty: '[[A]]'\n---\n[[A]] [[A|alias]] [A](A.md) [root](/A.md) [[Other]]", dir / "Links.md")
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -215,11 +234,8 @@ T["cache backends"]["computes backlink counts from cached links"] = function()
 end
 
 T["cache backends"]["queries headings with original text and locations"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   helpers.write("# HTTP API Guide\n\nSubtitle\n--------", dir / "Guide.md")
   helpers.write("# Other", dir / "Other.md")
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -241,11 +257,8 @@ T["cache backends"]["queries headings with original text and locations"] = funct
 end
 
 T["cache backends"]["detects same-size edits within one second"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("#one", note_path)
-  Obsidian = { dir = dir }
 
   local store = { data = {} }
   function store:get(key)
@@ -293,11 +306,8 @@ T["cache backends"]["detects same-size edits within one second"] = function()
 end
 
 T["cache backends"]["hides persisted rows until startup validation finishes"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("#fresh", note_path)
-  Obsidian = { dir = dir }
 
   local stat = assert(vim.uv.fs_stat(note_path))
   local store = {
@@ -346,11 +356,8 @@ T["cache backends"]["hides persisted rows until startup validation finishes"] = 
 end
 
 T["cache backends"]["refreshes directly on LSP didSave"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("#one", note_path)
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -368,11 +375,8 @@ T["cache backends"]["refreshes directly on LSP didSave"] = function()
 end
 
 T["cache backends"]["removes stale data when parsing fails"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("#one", note_path)
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -395,13 +399,10 @@ T["cache backends"]["removes stale data when parsing fails"] = function()
 end
 
 T["cache backends"]["indexes markdown-like extensions"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   helpers.write("# Note", dir / "Note.md")
   helpers.write("# Page", dir / "Page.markdown")
   helpers.write("# Query", dir / "Query.qmd")
   helpers.write("# Base", dir / "Base.base")
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -416,10 +417,6 @@ T["cache backends"]["indexes markdown-like extensions"] = function()
 end
 
 T["cache backends"]["indexes typed attachment rows separately from notes"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
-
   local paths = {}
   for _, ext in ipairs(require("obsidian.filetypes").attachment_extensions) do
     local path = dir / ("File." .. ext)
@@ -451,7 +448,6 @@ T["cache backends"]["indexes typed attachment rows separately from notes"] = fun
 end
 
 T["cache backends"]["file watcher registers notes and attachments"] = function()
-  Obsidian = { opts = { cache = { enabled = false } } }
   local captured
   require "obsidian.lsp.handlers.initialized"(nil, {
     server_request = function(_, registration)
@@ -474,15 +470,12 @@ T["cache backends"]["file watcher registers notes and attachments"] = function()
 end
 
 T["cache backends"]["excludes vault internals"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   Path.new(dir / ".obsidian" / "plugins" / "example"):mkdir { parents = true }
   Path.new(dir / ".git"):mkdir()
   helpers.write("# Note", dir / "Note.md")
   helpers.write("image", dir / "Photo.png")
   helpers.write("# Internal", dir / ".obsidian" / "plugins" / "example" / "README.md")
   helpers.write("internal", dir / ".git" / "logo.png")
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -497,10 +490,6 @@ T["cache backends"]["excludes vault internals"] = function()
 end
 
 T["cache backends"]["updates typed attachments from watched-file events"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
-
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
   vim.wait(1000, function()
@@ -532,10 +521,6 @@ T["cache backends"]["updates typed attachments from watched-file events"] = func
 end
 
 T["cache backends"]["handles raw LSP watched-file events"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
-
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
   vim.wait(1000, function()
@@ -557,12 +542,9 @@ T["cache backends"]["handles raw LSP watched-file events"] = function()
 end
 
 T["cache backends"]["rename lifecycle uses store operations only"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local old_path = dir / "Old.md"
   local new_path = dir / "New.md"
   helpers.write("# Old", old_path)
-  Obsidian = { dir = dir }
 
   local store = { data = {} }
   function store:get(key)
@@ -603,16 +585,11 @@ T["cache backends"]["rename lifecycle uses store operations only"] = function()
 end
 
 T["cache backends"]["rename into ignored path removes old entry only"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   Path.new(dir / "skip"):mkdir()
   local old_path = dir / "Old.md"
   local new_path = dir / "skip" / "New.md"
   helpers.write("# Old", old_path)
-  Obsidian = {
-    dir = dir,
-    opts = { file = { ignore_filters = { "skip/" } } },
-  }
+  Obsidian.opts.file.ignore_filters = { "skip/" }
   require("obsidian.ignore").clear_cache()
 
   local cache = require "obsidian.cache"
@@ -632,11 +609,8 @@ T["cache backends"]["rename into ignored path removes old entry only"] = functio
 end
 
 T["cache backends"]["rebuild command reparses unchanged file stats"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write("#one", note_path)
-  Obsidian = { dir = dir }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }
@@ -653,10 +627,6 @@ T["cache backends"]["rebuild command reparses unchanged file stats"] = function(
 end
 
 T["cache backends"]["setup is idempotent and disabled tears down"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
-  Obsidian = { dir = dir }
-
   local puts = 0
   local store = { data = {} }
   function store:get(key)
@@ -701,17 +671,13 @@ T["cache backends"]["setup is idempotent and disabled tears down"] = function()
 end
 
 T["cache backends"]["filters links, tags, tasks, and headings through document exclusions"] = function()
-  local dir = Path.temp { suffix = "-obsidian-cache" }
-  dir:mkdir { parents = true }
   local note_path = tostring(dir / "Note.md")
   helpers.write(
     "```\n# Fake\n[[Hidden]] #hidden\n- [ ] hidden task\n```\n"
       .. "%% [[Commented]] #commented %%\n# Real\n[[Shown]] #shown\n- [ ] shown task",
     note_path
   )
-  Obsidian = { dir = dir }
-
-  local row = require("obsidian.cache.note").build(note_path, tostring(dir))
+  local row = require("obsidian.cache.note").build(note_path)
   eq({ "shown" }, row.tags)
   eq(1, #row.links_out)
   eq("Shown", row.links_out[1].target)

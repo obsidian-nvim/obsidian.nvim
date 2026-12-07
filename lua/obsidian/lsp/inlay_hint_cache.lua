@@ -12,7 +12,8 @@ end
 
 ---@return string
 local function epoch()
-  local root = Obsidian and Obsidian.dir and tostring(Obsidian.dir) or ""
+  local current = require("obsidian.workspace").current(true)
+  local root = current and tostring(current.root) or ""
   return root .. ":" .. tostring(require("obsidian.cache").generation())
 end
 

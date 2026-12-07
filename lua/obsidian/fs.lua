@@ -2,6 +2,7 @@ local M = {}
 
 local gitignore = require("obsidian.lib.glob").gitignore
 local ignore = require "obsidian.ignore"
+local Workspace = require "obsidian.workspace"
 local filetypes = require "obsidian.filetypes"
 
 ---Read a file without translating any bytes.
@@ -243,17 +244,6 @@ local function gitignore_checker(root)
   end
 end
 
----@param root string
----@return boolean
-local function is_in_vault(root)
-  if not Obsidian or not Obsidian.dir then
-    return false
-  end
-  root = vim.fs.normalize(root)
-  local vault = vim.fs.normalize(tostring(Obsidian.dir))
-  return root == vault or vim.startswith(root, vault .. "/")
-end
-
 ---@param entry obsidian.fs.WalkEntry
 ---@param sort_by obsidian.config.SortBy|false
 ---@return string|integer
@@ -270,16 +260,19 @@ local function sort_value(entry, sort_by)
   end
 end
 
----@param root string|obsidian.Path
+---@param root string|obsidian.Path?
 ---@param opts obsidian.fs.WalkOpts?
 ---@return fun(): obsidian.fs.WalkEntry?, boolean
 ---@return obsidian.config.SortBy|false
 local function scanner(root, opts)
   opts = opts or {}
   ---@cast opts obsidian.fs.WalkOpts
-  root = vim.fs.normalize(vim.fs.abspath(tostring(root)))
+  root = vim.fs.normalize(vim.fs.abspath(tostring(root or Workspace.dir())))
   local is_gitignored = opts.gitignore == false and nil or gitignore_checker(root)
-  local use_configured_ignores = opts.ignore ~= false and is_in_vault(root)
+  local ws = opts.ignore ~= false and Workspace.find(root)
+  local checker = ws and ignore._build_ignore_checker(Workspace.options(ws).file.ignore_filters or {})
+  local subdir = ws and vim.fs.relpath(tostring(ws.root), vim.uv.fs_realpath(root) or root)
+  local prefix = subdir and subdir ~= "." and subdir .. "/" or ""
   local entry_type = opts.type or "file"
   local sort_by = opts.sort_by
   if sort_by == nil then
@@ -300,10 +293,7 @@ local function scanner(root, opts)
     if type(opts.ignore) == "function" and opts.ignore(vim.fs.joinpath(root, relative_path), kind) then
       return true
     end
-    if use_configured_ignores and ignore.is_ignored(vim.fs.joinpath(root, relative_path)) then
-      return true
-    end
-    return false
+    return checker and checker:check(prefix .. relative_path) or false
   end
 
   local iterator = vim.fs.dir(root, {
@@ -358,7 +348,7 @@ local function sort_entries(entries, opts, sort_by)
   end
 end
 
----@param root string|obsidian.Path
+---@param root string|obsidian.Path?
 ---@param opts obsidian.fs.WalkOpts?
 ---@return obsidian.fs.WalkEntry[]
 local function collect(root, opts)
@@ -394,7 +384,7 @@ end
 --- Paths are absolute and deterministic by default. Traversal respects hidden
 --- files, the root `.gitignore`, and vault ignore filters unless disabled.
 ---
----@param root string|obsidian.Path
+---@param root string|obsidian.Path?
 ---@param opts obsidian.fs.WalkOpts?
 ---@return fun(): string?, string?, uv.fs_stat.result?
 M.walk = function(root, opts)
@@ -411,7 +401,7 @@ end
 
 --- Collect paths returned by `walk()`.
 ---
----@param root string|obsidian.Path
+---@param root string|obsidian.Path?
 ---@param opts obsidian.fs.WalkOpts?
 ---@return string[]
 M.find_files = function(root, opts)
@@ -427,7 +417,7 @@ end
 --- The scan is split into batches and the final callback receives the same
 --- deterministically sorted result as `find_files()`.
 ---
----@param root string|obsidian.Path
+---@param root string|obsidian.Path?
 ---@param opts obsidian.fs.FindAsyncOpts?
 ---@param callback fun(paths: string[])
 ---@return fun() cancel
@@ -468,14 +458,12 @@ end
 
 --- Return an iterator over Markdown notes in a vault directory.
 ---
----@param dir string|obsidian.Path
+---@param dir string|obsidian.Path?
 ---@return fun(): string?
 M.dir = function(dir)
-  local templates_dir
-  local ok, api = pcall(require, "obsidian.api")
-  if ok then
-    templates_dir = api.templates_dir()
-  end
+  dir = dir or Workspace.dir()
+  local ws = Workspace.find(dir)
+  local templates_dir = ws and require("obsidian.api").templates_dir(ws)
 
   return M.walk(dir, {
     depth = 10,

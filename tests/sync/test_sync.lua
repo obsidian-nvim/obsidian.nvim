@@ -610,4 +610,79 @@ T["init.is_configured"]["should return false when vaults is empty"] = function()
   eq(false, sync.is_configured(ws, {}))
 end
 
+T["workspace sync transitions"] = new_set()
+
+for _, scenario in ipairs { "disabled", "different backend", "different trigger", "same root" } do
+  T["workspace sync transitions"][scenario] = function()
+    local workspace = require "obsidian.workspace"
+    local original = Obsidian
+    local root = Path.temp { suffix = "-sync-transition" }
+    local a, b = root / "a", root / "b"
+    a:mkdir { parents = true }
+    b:mkdir { parents = true }
+    local calls = {}
+    local function fake(name)
+      return {
+        name = name,
+        is_configured = function()
+          return true
+        end,
+        start = function(dir)
+          calls[#calls + 1] = { name, "start", dir }
+        end,
+        pause = function(dir)
+          calls[#calls + 1] = { name, "pause", dir }
+        end,
+        sync_once = function(dir)
+          calls[#calls + 1] = { name, "once", dir }
+        end,
+      }
+    end
+    sync.register("fake-a", fake "A")
+    sync.register("fake-b", fake "B")
+    local ok, err = pcall(function()
+      vim.g.obsidian_sync_on_write_debounce_ms = 40
+      Obsidian = {
+        _opts = require("obsidian.config").normalize {
+          legacy_commands = false,
+          sync = { enabled = true, backend = "fake-a", trigger = "continuous" },
+        },
+      }
+      local first = workspace.new { path = a, name = "a" }
+      local second = workspace.new {
+        path = (scenario == "same root" or scenario == "different trigger") and a or b,
+        name = "b",
+        overrides = {
+          sync = {
+            enabled = scenario ~= "disabled",
+            trigger = scenario == "different trigger" and "on_write" or "continuous",
+            backend = scenario == "different backend" and "fake-b" or "fake-a",
+          },
+        },
+      }
+      workspace.set(first)
+      sync.sync_once_debounced(first)
+      workspace.set(second)
+      vim.wait(100, function()
+        return false
+      end)
+      local expected = { { "A", "start", tostring(a) } }
+      if scenario ~= "same root" then
+        expected[#expected + 1] = { "A", "pause", tostring(a) }
+        if scenario == "different backend" then
+          expected[#expected + 1] = { "B", "start", tostring(b) }
+        end
+      end
+      if scenario == "same root" then
+        expected[#expected + 1] = { "A", "once", tostring(a) }
+      end
+      eq(expected, calls)
+    end)
+    Obsidian = original
+    vim.g.obsidian_sync_on_write_debounce_ms = nil
+    vim.fn.delete(tostring(root), "rf")
+    assert(ok, err)
+  end
+end
+
 return T

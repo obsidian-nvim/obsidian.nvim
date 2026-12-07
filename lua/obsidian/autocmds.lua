@@ -24,21 +24,16 @@ end
 
 -- Complete setup and update workspace (if needed) when entering a markdown buffer.
 local function bufenter_callback(ev)
-  -- Set the current directory of the buffer.
-  local buf_dir = vim.fs.dirname(ev.file)
-  if buf_dir then
-    Obsidian.buf_dir = Path.new(buf_dir)
-  end
-
   -- Check if we're in *any* workspace.
   local workspace = api.find_workspace(ev.file)
   if not workspace or not is_note(ev.file, workspace) then
     return
   end
 
-  if workspace ~= Obsidian.workspace then
+  if workspace ~= Workspace.current() then
     Workspace.set(workspace)
   end
+  Workspace.buf_dir = Path.new(vim.fs.dirname(ev.file))
 
   -- Check if this file should be ignored based on this workspace's file.ignore_filters.
   if ignore.is_ignored(ev.file) then

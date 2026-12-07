@@ -1,4 +1,5 @@
 local log = require "obsidian.log"
+local Workspace = require "obsidian.workspace"
 local picker = require "obsidian.picker"
 
 local M = {}
@@ -58,7 +59,7 @@ end
 ---@param workspace? obsidian.Workspace
 ---@param opts obsidian.sync.ActionOpts?
 function M.start(workspace, opts)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or Workspace.current()
   opts = opts or {}
   local backend = M.get_backend()
   if not backend then
@@ -67,15 +68,24 @@ function M.start(workspace, opts)
   backend.start(tostring(workspace.root), { silent = opts.silent })
 end
 
+---@type table<string, uv.uv_timer_t>
+local debounce_timers = {}
+
 ---@param workspace? obsidian.Workspace
 ---@param opts obsidian.sync.ActionOpts?
 function M.pause(workspace, opts)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or Workspace.current()
   opts = opts or {}
   local dir = tostring(workspace.root)
   local backend = M.get_backend()
   if not backend then
     return
+  end
+  local prev = debounce_timers[dir]
+  if prev then
+    prev:stop()
+    prev:close()
+    debounce_timers[dir] = nil
   end
   local ok, err = backend.pause(dir)
 
@@ -92,7 +102,7 @@ end
 
 ---@param workspace? obsidian.Workspace
 function M.log(workspace)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or Workspace.current()
   local backend = M.get_backend()
   if not backend then
     return
@@ -103,7 +113,7 @@ end
 ---@param workspace? obsidian.Workspace
 ---@param opts obsidian.sync.ActionOpts?
 function M.sync_once(workspace, opts)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or Workspace.current()
   opts = opts or {}
   local backend = M.get_backend()
   if not backend then
@@ -118,15 +128,13 @@ function M.sync_once(workspace, opts)
   backend.sync_once(tostring(workspace.root), { silent = opts.silent })
 end
 
----@type table<string, uv.uv_timer_t>
-local debounce_timers = {}
-
 ---Debounced one-shot sync. Coalesces rapid calls within the configured window.
 ---@param workspace? obsidian.Workspace
 function M.sync_once_debounced(workspace)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or Workspace.current()
   local dir = tostring(workspace.root)
   local delay = vim.g.obsidian_sync_on_write_debounce_ms
+  local backend = M.get_backend()
 
   local prev = debounce_timers[dir]
   if prev then
@@ -140,7 +148,9 @@ function M.sync_once_debounced(workspace)
       return
     end
     debounce_timers[dir] = nil
-    M.sync_once(workspace, { silent = true })
+    if backend and backend.is_configured(workspace) then
+      backend.sync_once(dir, { silent = true })
+    end
   end, delay)
   debounce_timers[dir] = timer
 end

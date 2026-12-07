@@ -15,7 +15,7 @@ local function get_formatter(backend)
 end
 
 function M.setup()
-  local workspaces = Obsidian.workspaces
+  local workspaces = require("obsidian.workspace").list()
   if not workspaces or #workspaces == 0 then
     log.err "No workspaces configured."
     return
@@ -48,7 +48,7 @@ function M.setup()
 end
 
 function M.disconnect()
-  local workspaces = Obsidian.workspaces
+  local workspaces = require("obsidian.workspace").list()
   if not workspaces or #workspaces == 0 then
     log.err "No workspaces configured."
     return

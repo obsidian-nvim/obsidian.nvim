@@ -1451,12 +1451,10 @@ local function gather_tag_picker_list(tag_locations, tags)
 end
 
 local function list_tags_async(callback)
-  local dir = api.resolve_workspace_dir()
-
   search.find_tags_async("", function(tag_locations)
     local tags = list_tags(tag_locations)
     callback(tags, tag_locations)
-  end, { dir = dir })
+  end)
 end
 
 ---@param callback fun(tags: string[], tag_locations: obsidian.search.TagLocation[])
@@ -1485,14 +1483,12 @@ M.search_tags = function(tags)
     end
   end
 
-  local dir = api.resolve_workspace_dir()
-
   if not vim.tbl_isempty(tags) then
     search.find_tags_async(tags, function(tag_locations)
       local unique_tags = vim.list_extend({}, tags)
       vim.list.unique(unique_tags)
       return gather_tag_picker_list(tag_locations, unique_tags)
-    end, { dir = dir, match = "subtree" })
+    end, { match = "subtree" })
   else
     pick_tags(function(selected_tags, tag_locations)
       gather_tag_picker_list(tag_locations, selected_tags)
@@ -1687,11 +1683,10 @@ local function list_properties_async(callback)
     return
   end
 
-  local dir = api.resolve_workspace_dir()
   search.find_notes_async("", function(notes)
     local records = property_records_from_notes(notes)
     callback(collect_property_keys(records), records)
-  end, { dir = dir })
+  end)
 end
 
 --- Open a three-stage picker over frontmatter properties: keys, then values
