@@ -129,15 +129,24 @@ T["setup"]["publishes the workspace list before firing events"] = function()
       observed[#observed + 1] = {
         name = ev.data.workspace.name,
         current = Obsidian.workspace.name,
-        count = #Obsidian.workspaces,
+        names = { Obsidian.workspaces[1].name, Obsidian.workspaces[2].name },
       }
     end,
   })
   local ok, err = pcall(function()
-    Obsidian = { _opts = require("obsidian.config").normalize { legacy_commands = false } }
-    local workspaces = workspace.setup { { path = a, name = "a" }, { path = b, name = "b" } }
-    workspace.set(workspaces[2])
-    eq({ { name = "a", current = "a", count = 2 }, { name = "b", current = "b", count = 2 } }, observed)
+    require("obsidian").setup {
+      legacy_commands = false,
+      workspaces = { { path = a, name = "a" }, { path = b, name = "b" } },
+    }
+    workspace.set "b"
+    eq(nil, rawget(Obsidian, "workspace"))
+    eq(nil, rawget(Obsidian, "workspaces"))
+    eq(nil, rawget(Obsidian, "dir"))
+    eq(true, Obsidian.dir == workspace.current().root)
+    eq({
+      { name = "a", current = "a", names = { "a", "b" } },
+      { name = "b", current = "b", names = { "a", "b" } },
+    }, observed)
   end)
   vim.api.nvim_del_augroup_by_id(group)
   Obsidian = original or {}

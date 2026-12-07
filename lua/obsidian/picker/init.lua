@@ -223,7 +223,7 @@ M.find_notes = function(opts)
   return M.find_files {
     query = opts.query,
     prompt_title = opts.prompt_title or "Notes",
-    dir = opts.dir or api.resolve_workspace_dir(),
+    dir = opts.dir,
     callback = opts.callback,
     no_default_mappings = opts.no_default_mappings,
     query_mappings = query_mappings,

@@ -19,7 +19,7 @@ M.daily_note_path = function(datetime, dir)
   datetime = datetime and datetime or os.time()
 
   ---@type obsidian.Path
-  local path = Path.new(dir or Obsidian.dir):resolve()
+  local path = Path.new(dir or require("obsidian.workspace").current().root):resolve()
 
   local options = Obsidian.opts
 

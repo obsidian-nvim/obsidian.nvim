@@ -1,7 +1,11 @@
 local Path = require "obsidian.path"
-local util = require "obsidian.util"
-local config = require "obsidian.config"
 local log = require "obsidian.log"
+local fs_util = require "obsidian.util.fs"
+
+---@type obsidian.Workspace?
+local current
+---@type obsidian.Workspace[]
+local configured = {}
 
 ---@class obsidian.workspace.WorkspaceSpec
 ---
@@ -27,8 +31,27 @@ local log = require "obsidian.log"
 local Workspace = {}
 Workspace.__index = Workspace
 
+---@type obsidian.Path? Parent of the last entered note buffer.
+Workspace.buf_dir = nil
+
+--- The selected workspace, independent of the current buffer.
+---@overload fun(): obsidian.Workspace
+---@param optional true Return nil rather than raise if setup hasn't selected a workspace yet.
+---@return obsidian.Workspace?
+Workspace.current = function(optional)
+  if not optional then
+    assert(current, "no workspace selected")
+  end
+  return current
+end
+
+---@return obsidian.Workspace[]
+Workspace.list = function()
+  return configured
+end
+
 Workspace.__tostring = function(self)
-  if self.name == Obsidian.workspace.name then
+  if self == current then
     return string.format("*[%s] @ '%s'", self.name, self.path)
   end
   return string.format("[%s] @ '%s'", self.name, self.path)
@@ -113,20 +136,37 @@ Workspace.new = function(spec)
   return setmetatable(self, Workspace)
 end
 
+---@param ws obsidian.Workspace
+local function normalize_options(ws)
+  local overrides = ws.overrides or {}
+  ---@cast overrides obsidian.config
+  return require("obsidian.config").normalize(overrides, Obsidian._opts)
+end
+
+--- Get effective options without changing the selected workspace.
+---@param ws obsidian.Workspace?
+---@return obsidian.config.Internal
+Workspace.options = function(ws)
+  if not ws or ws == current then
+    return Obsidian.opts
+  end
+  return normalize_options(ws)
+end
+
 --- Set the current workspace
---- 1. Set Obsidian.workspace, Obsidian.dir, and opts
+--- 1. Transition from the outgoing workspace and publish the new options
 --- 2. Make sure all the directories exists
 --- 3. fire callbacks and exec autocmd event
 ---
 ---@param workspace obsidian.Workspace | string
 Workspace.set = function(workspace)
   if type(workspace) == "string" then
-    if workspace == Obsidian.workspace.name then
-      log.info("Already in workspace '%s' @ '%s'", workspace, Obsidian.workspace.path)
+    if current and workspace == current.name then
+      log.info("Already in workspace '%s' @ '%s'", workspace, current.path)
       return
     end
 
-    for _, ws in ipairs(Obsidian.workspaces) do
+    for _, ws in ipairs(configured) do
       if ws.name == workspace then
         return Workspace.set(ws)
       end
@@ -136,13 +176,28 @@ Workspace.set = function(workspace)
   end
 
   local dir = workspace.root
-  local overrides = workspace.overrides or {}
-  ---@cast overrides obsidian.config
-  local options = config.normalize(overrides, Obsidian._opts)
+  local options = normalize_options(workspace)
 
-  local previous_workspace = Obsidian.workspace
-  Obsidian.workspace = workspace
-  Obsidian.dir = dir
+  local previous_workspace = current
+  local previous_sync = Obsidian.opts and Obsidian.opts.sync
+  local same_root = previous_workspace and previous_workspace.root == dir
+  local sync_changed = not same_root
+    or not previous_sync
+    or previous_sync.enabled ~= options.sync.enabled
+    or previous_sync.backend ~= options.sync.backend
+    or previous_sync.trigger ~= options.sync.trigger
+  if sync_changed and previous_workspace and previous_sync and previous_sync.enabled then
+    -- The outgoing configuration still owns its backend and any pending sync.
+    local sync = require "obsidian.sync"
+    if sync.is_configured(previous_workspace) then
+      pcall(sync.pause, previous_workspace, { silent = true })
+    end
+  end
+
+  current = workspace
+  if not same_root then
+    Workspace.buf_dir = nil
+  end
   Obsidian.opts = options
 
   -- Ensure directories exist.
@@ -167,32 +222,22 @@ Workspace.set = function(workspace)
   -- Keep process-local derived values and the persisted metadata cache aligned
   -- with the selected workspace. Buffer values reset on every switch; indexes
   -- for configured vault roots may remain warm until that root is reconfigured.
-  local same_root = previous_workspace and tostring(previous_workspace.root) == tostring(dir)
   require("obsidian.cache.volatile").reset_workspace { vaults = same_root == true }
-  require("obsidian.cache").setup(options.cache)
+  require("obsidian.cache").setup(options.cache, dir)
 
   -- Setup UI add-ons.
   if options.ui.enabled ~= false then
     require("obsidian.ui").setup(workspace, options.ui)
   end
 
-  if options.sync.enabled then
+  if sync_changed and options.sync.enabled and (options.sync.trigger or "continuous") == "continuous" then
     local sync = require "obsidian.sync"
-
-    if
-      previous_workspace
-      and sync.is_configured(previous_workspace)
-      and tostring(previous_workspace.root) ~= tostring(dir)
-    then
-      pcall(sync.pause, previous_workspace, { silent = true })
-    end
-
-    if (options.sync.trigger or "continuous") == "continuous" and sync.is_configured(workspace) then
+    if sync.is_configured(workspace) then
       sync.start(workspace, { silent = true })
     end
   end
 
-  util.fire_callback("post_set_workspace", options.callbacks.post_set_workspace, workspace)
+  require("obsidian.util").fire_callback("post_set_workspace", options.callbacks.post_set_workspace, workspace)
 
   vim.api.nvim_exec_autocmds("User", {
     pattern = "ObsidianWorkspaceSet",
@@ -203,24 +248,36 @@ end
 ---Resolve a directory to a workspace that it belongs to.
 ---
 ---@param dir string|obsidian.Path
----@param workspaces obsidian.Workspace[]
----
----@return obsidian.Workspace|?
+---@param workspaces obsidian.Workspace[]?
+---@return obsidian.Workspace?
 Workspace.find = function(dir, workspaces)
-  local ok
-  ok, dir = pcall(function()
-    return Path.new(dir):resolve { strict = true }
-  end)
-
-  if not ok then
-    return
-  end
-
-  for _, ws in ipairs(workspaces) do
-    if ws.path == dir or ws.path:is_parent_of(dir) then
-      return ws
+  local path = tostring(Path.new(dir):resolve())
+  local match
+  local best_root, best_path = -1, -1
+  for _, ws in ipairs(workspaces or configured) do
+    local root = tostring(ws.root)
+    if fs_util.is_subpath(path, root) then
+      -- Workspaces can share a vault root but configure different subdirectories.
+      local prefix = tostring(ws.path)
+      local specificity = fs_util.is_subpath(path, prefix) and #prefix or 0
+      if #root > best_root or (#root == best_root and specificity > best_path) then
+        match, best_root, best_path = ws, #root, specificity
+      end
     end
   end
+  return match
+end
+
+--- Resolve at the start of an operation: explicit source, otherwise the current
+--- note buffer, falling back to the selected workspace for non-note buffers.
+---@param path string|obsidian.Path?
+---@return obsidian.Path
+Workspace.dir = function(path)
+  if not path and vim.b.obsidian_buffer == true then
+    path = vim.api.nvim_buf_get_name(0)
+  end
+  local ws = (path and Workspace.find(path)) or current
+  return assert(ws, "no workspace selected").root
 end
 
 --- 1. Resolve and return all the workspaces from user input specs
@@ -241,15 +298,10 @@ Workspace.setup = function(specs)
     error "At least one workspace is required!\nPlease specify a valid workspace"
   end
 
-  local current_workspace = Workspace.find(assert(vim.uv.cwd()), workspaces)
+  configured = workspaces
+  local current_workspace = Workspace.find(assert(vim.uv.cwd()))
 
-  Obsidian.workspaces = workspaces
-
-  if current_workspace then
-    Workspace.set(current_workspace)
-  else
-    Workspace.set(workspaces[1])
-  end
+  Workspace.set(current_workspace or workspaces[1])
 
   return workspaces
 end
@@ -259,7 +311,7 @@ Workspace.pick = function()
   local picker = require "obsidian.picker"
   ---@type obsidian.picker.Entry[]
   local items = {}
-  for _, ws in ipairs(Obsidian.workspaces) do
+  for _, ws in ipairs(configured) do
     if ws.name ~= ".obsidian.wiki" then
       items[#items + 1] = {
         user_data = ws,

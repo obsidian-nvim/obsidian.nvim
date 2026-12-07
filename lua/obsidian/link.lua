@@ -50,21 +50,22 @@ local function missing_attachment_path(location, source_file)
   end
 
   local source_dir = source_file and source_file ~= "" and Path.new(vim.fs.dirname(source_file)) or nil
+  local root = require("obsidian.workspace").dir(source_file)
   local candidates = {}
   if vim.startswith(target, "/") then
-    candidates[1] = Obsidian.dir / target:sub(2)
+    candidates[1] = root / target:sub(2)
   elseif target:find("/", 1, true) then
     if source_dir then
       candidates[#candidates + 1] = source_dir / target
     end
-    candidates[#candidates + 1] = Obsidian.dir / target
+    candidates[#candidates + 1] = root / target
   else
     return vim.fs.normalize(attachment.resolve_attachment_path(target, source_file))
   end
 
   for _, candidate in ipairs(candidates) do
     local abs = vim.fs.normalize(tostring(candidate:resolve()))
-    if fs_util.is_subpath(abs, tostring(Obsidian.dir)) then
+    if fs_util.is_subpath(abs, tostring(root)) then
       return abs
     end
   end

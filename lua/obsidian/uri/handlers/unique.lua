@@ -2,7 +2,7 @@
 ---@return obsidian.uri.Operation
 return function(_parsed)
   local note = require("obsidian.unique").new_unique_note(nil, {
-    source_path = Obsidian.workspace.root,
+    source_path = require("obsidian.workspace").current().root,
     write = false,
     create_dir = true,
     prompt_invalid_filename = false,

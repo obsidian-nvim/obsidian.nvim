@@ -93,19 +93,13 @@ picker.select = function(values, opts, callback)
 end
 
 local attachments_all = cache.attachments.all
-local notes_rel_path = cache.notes.rel_path
-local attachment_reads, relative_paths = 0, 0
+local attachment_reads = 0
 cache.attachments.all = function()
   attachment_reads = attachment_reads + 1
   return attachments_all()
 end
-cache.notes.rel_path = function(path)
-  relative_paths = relative_paths + 1
-  return notes_rel_path(path)
-end
 cache.find_files {}
 cache.attachments.all = attachments_all
-cache.notes.rel_path = notes_rel_path
 cache.find_files { show_existing_only = false }
 cache.find_files { show_existing_only = false, show_attachments = true }
 
@@ -156,7 +150,6 @@ picker.select = original_select
 return {
   default_seen = snapshots[1],
   attachment_reads = attachment_reads,
-  relative_paths = relative_paths,
   missing_seen = snapshots[2],
   attachment_seen = snapshots[3],
   formatted_missing = formatted_missing,
@@ -174,7 +167,6 @@ return {
   ]]
 
   eq(0, result.attachment_reads)
-  eq(1, result.relative_paths)
   eq(true, result.default_seen["Note"])
   eq(true, result.default_seen["Note | Known Alias"])
   eq(nil, result.default_seen["Image.png"])

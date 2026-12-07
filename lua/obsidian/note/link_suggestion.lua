@@ -117,14 +117,14 @@ symbol_index = require("obsidian.cache.volatile").vault_index {
 function M.symbols(path, opts)
   opts = opts or {}
   local cache = require "obsidian.cache"
-  if not cache.is_enabled() or not cache.is_ready() then
+  if not cache.is_enabled(path) or not cache.is_ready() then
     return {}
   end
 
   local dir = opts.dir and tostring(opts.dir) or nil
   local current_path = vim.fs.normalize(path) or nil
   local all_symbols
-  symbol_index:get(tostring(Obsidian.dir), {
+  symbol_index:get(tostring(api.resolve_workspace_dir(path)), {
     generation = cache.generation(),
     workspace = api.find_workspace(path),
   }, function(value)

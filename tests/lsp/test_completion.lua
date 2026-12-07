@@ -929,8 +929,10 @@ T["completion"]["uses the indexed workspace ignore filters during incremental re
       path = secondary_dir,
       strict = true,
     })
-    Obsidian.workspaces = { primary, secondary }
-    require("obsidian.workspace").set(primary)
+    local configured = Workspace.list()
+    configured[1] = primary
+    configured[#configured + 1] = secondary
+    Workspace.set(primary)
     _G.primary_block_workspace = primary
     _G.secondary_block_workspace = secondary
     _G.secondary_block_workspace_dir = secondary_dir

@@ -327,7 +327,6 @@ end
 ---@param target string|?
 local function process_block_search(cc, scope, query, target)
   local should_complete = vim.fn.strchars(query) >= Obsidian.opts.completion.min_chars
-  local dir = api.resolve_workspace_dir()
   local note_opts = { max_lines = ALL_LINES, collect_blocks = true, collect_block_candidates = true }
   local _, _, source_path = block_completion_request_context(cc)
 
@@ -335,7 +334,7 @@ local function process_block_search(cc, scope, query, target)
     cancel_block_request(cc)
     cc.completion_resolve_callback(EMPTY_RESPONSE)
     if scope == "vault" then
-      search.find_blocks_async("", function() end, { dir = dir, note_opts = note_opts })
+      search.find_blocks_async("", function() end, { source_path = source_path, note_opts = note_opts })
     end
     return
   end
@@ -373,10 +372,10 @@ local function process_block_search(cc, scope, query, target)
   elseif scope == "note" then
     search.resolve_note_async(assert(target, "named-note block search requires a target"), search_notes, {
       notes = note_opts,
+      buf_dir = source_path and vim.fs.dirname(source_path),
     })
   else
     search.find_blocks_async(query, finish, {
-      dir = dir,
       note_opts = note_opts,
       source_path = source_path,
       source_row = cc.request.line,
@@ -549,7 +548,7 @@ local function process_heading_search(cc, query)
     process_heading_search_results(cc, query, include_loaded_notes(results, dir, note_opts, true))
   end
 
-  if cache.is_enabled() and cache.is_ready() then
+  if cache.is_enabled(dir) and cache.is_ready() then
     finish(cached_heading_notes(query))
   else
     -- Heading queries also match normalized anchors, which cannot be mapped
@@ -831,12 +830,15 @@ end
 ---@param cc obsidian.completion.sources.refs.Context
 ---@return boolean handled
 local function process_cached_search(cc)
-  if not cache.is_enabled() or not cache.is_ready() or cc.anchor_link ~= nil or cc.block_link ~= nil then
+  if not cache.is_ready() or cc.anchor_link ~= nil or cc.block_link ~= nil then
     return false
   end
 
   local source_path = vim.api.nvim_buf_get_name(cc.request.bufnr)
   local dir = api.resolve_workspace_dir(source_path ~= "" and source_path or nil)
+  if not cache.is_enabled(dir) then
+    return false
+  end
   local workspace = api.find_workspace(dir)
   local templates_dir = api.templates_dir(workspace)
   local rows = cache.notes.all()

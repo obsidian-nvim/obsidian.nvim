@@ -354,7 +354,7 @@ end
 ---@param dst string
 ---@return string|?
 ---@return string|?
-local function resolve_declared_dst(dst)
+local function resolve_declared_dst(dst, bufnr)
   local Path = require "obsidian.path"
   dst = vim.trim(dst)
   if dst == "" then
@@ -369,15 +369,15 @@ local function resolve_declared_dst(dst)
     dst = vim.uri_to_fname(dst)
   end
 
+  local root = require("obsidian.workspace").dir(vim.api.nvim_buf_get_name(bufnr or 0))
   local dst_path = Path.new(dst)
   if not dst_path:is_absolute() then
-    dst = tostring(Obsidian.dir / dst)
+    dst = tostring(root / dst)
   end
   ---@diagnostic disable-next-line: param-type-mismatch -- expand() without the list flag returns a string.
   dst = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dst), ":p"))
 
-  local vault_dir = vim.fs.normalize(vim.fn.fnamemodify(tostring(Obsidian.dir), ":p"))
-  if not fs_util.is_subpath(dst, vault_dir) then
+  if not fs_util.is_subpath(dst, tostring(root)) then
     return nil, "Attachment destination must be inside vault: " .. dst
   end
 
@@ -391,7 +391,7 @@ end
 ---@return string|?
 local function resolve_dst(fname, bufnr, dst)
   if dst then
-    return resolve_declared_dst(dst)
+    return resolve_declared_dst(dst, bufnr)
   end
   return M.resolve_attachment_path(fname, bufnr)
 end

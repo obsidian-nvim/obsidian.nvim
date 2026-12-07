@@ -8,8 +8,7 @@ local M = {}
 
 ---@param entry obsidian.picker.Entry
 ---@return obsidian.picker.PreviewSpec
-local function preview_picker_entry(entry)
-  local cache = require "obsidian.cache"
+local function preview_picker_entry(entry, vault)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
 
@@ -17,10 +16,8 @@ local function preview_picker_entry(entry)
   if data.missing then
     local references = vim.deepcopy(data.references or {})
     table.sort(references, function(a, b)
-      local a_path = cache.notes.rel_path(a.filename)
-      local b_path = cache.notes.rel_path(b.filename)
-      if a_path ~= b_path then
-        return a_path < b_path
+      if a.filename ~= b.filename then
+        return a.filename < b.filename
       elseif a.lnum ~= b.lnum then
         return a.lnum < b.lnum
       else
@@ -32,7 +29,7 @@ local function preview_picker_entry(entry)
       if i > 1 then
         lines[#lines + 1] = ""
       end
-      lines[#lines + 1] = ("%s:%d:%d"):format(cache.notes.rel_path(reference.filename), reference.lnum, reference.col)
+      lines[#lines + 1] = ("%s:%d:%d"):format(vim.fs.relpath(vault, reference.filename), reference.lnum, reference.col)
       lines[#lines + 1] = ""
       lines[#lines + 1] = "```markdown"
       lines[#lines + 1] = reference.raw
@@ -65,10 +62,9 @@ end
 
 ---@param path string
 ---@param lookup table<string, boolean>
-local function add_lookup_path(path, lookup)
-  local cache = require "obsidian.cache"
+local function add_lookup_path(path, lookup, vault)
   local path_no_ext = path:gsub("%.md$", "")
-  local rel_path = cache.notes.rel_path(path)
+  local rel_path = assert(vim.fs.relpath(vault, path))
   local rel_path_no_ext = rel_path:gsub("%.md$", "")
   local basename = vim.fn.fnamemodify(path, ":t")
   for _, key in ipairs {
@@ -139,21 +135,15 @@ local function entry_user_data(is_attachment, missing, references, target)
   }
 end
 
----@param opts obsidian.picker.FindOpts|?
+---@param opts obsidian.picker.FindOpts
+---@param vault string
+---@param dir string
 ---@return boolean handled
-M.find_files = function(opts)
-  opts = opts or {}
+M.find_files = function(opts, vault, dir)
   local cache = require "obsidian.cache"
-  if not cache.is_enabled() or opts.include_non_markdown then
-    return false
-  end
 
   local show_existing_only = opts.show_existing_only ~= false
   local show_attachments = opts.show_attachments == true
-  local dir = opts.dir and vim.fs.normalize(tostring(opts.dir)) or vim.fs.normalize(tostring(Obsidian.dir))
-  if not fs_util.is_subpath(dir, tostring(Obsidian.dir)) then
-    return false
-  end
 
   cache.when_ready(function()
     local query = opts.query and vim.trim(opts.query) or nil
@@ -186,7 +176,7 @@ M.find_files = function(opts)
 
     for path, note in pairs(notes) do
       if fs_util.is_subpath(path, dir) then
-        local rel_path = cache.notes.rel_path(path):gsub("%.md$", "")
+        local rel_path = assert(vim.fs.relpath(vault, path)):gsub("%.md$", "")
         local user_data = entry_user_data(false, false)
         add_entry(rel_path, path, user_data)
         for _, alias in ipairs(note.aliases or {}) do
@@ -197,7 +187,7 @@ M.find_files = function(opts)
     if show_attachments then
       for path in pairs(attachments) do
         if fs_util.is_subpath(path, dir) then
-          add_entry(cache.attachments.rel_path(path), path, entry_user_data(true, false))
+          add_entry(assert(vim.fs.relpath(vault, path)), path, entry_user_data(true, false))
         end
       end
     end
@@ -205,13 +195,13 @@ M.find_files = function(opts)
     if not show_existing_only then
       local lookup = {}
       for path, note in pairs(notes) do
-        add_lookup_path(path, lookup)
+        add_lookup_path(path, lookup, vault)
         for _, alias in ipairs(note.aliases or {}) do
           lookup[alias:lower()] = true
         end
       end
       for path in pairs(attachments) do
-        add_lookup_path(path, lookup)
+        add_lookup_path(path, lookup, vault)
       end
 
       ---@type table<string, obsidian.picker.Entry>
@@ -269,7 +259,9 @@ M.find_files = function(opts)
       query = pick_query,
       query_mappings = opts.query_mappings,
       selection_mappings = opts.selection_mappings,
-      preview_item = preview_picker_entry,
+      preview_item = function(entry)
+        return preview_picker_entry(entry, vault)
+      end,
     }, function(items)
       local paths = vim.tbl_filter(
         function(path)
@@ -300,7 +292,7 @@ M.find_files = function(opts)
         elseif path and data.missing then
           local choice = api.confirm("How to handle missing reference?", "&Create New Note\n&Open References")
           if choice == "Create New Note" then
-            local location = data.target or cache.notes.rel_path(path):gsub("%.md$", "")
+            local location = data.target or assert(vim.fs.relpath(vault, path)):gsub("%.md$", "")
             api.create_new_note(location, function(locations)
               if locations and locations[1] then
                 api.open_note(vim.uri_to_fname(locations[1].uri))

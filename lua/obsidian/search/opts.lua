@@ -57,27 +57,27 @@ local search_defaults = {
 
 ---@param opts obsidian.SearchOpts?
 ---@param additional_opts obsidian.search.SearchOpts|?
+---@param config obsidian.config.Internal?
 ---
 ---@return obsidian.search.SearchOpts
 ---
-M._prepare = function(opts, additional_opts)
+M._prepare = function(opts, additional_opts, config)
   opts = opts or search_defaults
+  config = config or Obsidian.opts
 
   local search_opts = {}
 
   if opts.sort ~= false then
-    search_opts.sort_by = Obsidian.opts.search.sort_by
-    search_opts.sort_reversed = Obsidian.opts.search.sort_reversed
+    search_opts.sort_by = config.search.sort_by
+    search_opts.sort_reversed = config.search.sort_reversed
   end
 
-  if not opts.include_templates and Obsidian.opts.templates ~= nil and Obsidian.opts.templates.folder ~= nil then
-    add_exclude(search_opts, tostring(Obsidian.opts.templates.folder))
+  if not opts.include_templates and config.templates ~= nil and config.templates.folder ~= nil then
+    add_exclude(search_opts, tostring(config.templates.folder))
   end
 
-  if Obsidian.opts.file and Obsidian.opts.file.ignore_filters and #Obsidian.opts.file.ignore_filters > 0 then
-    for _, pattern in ipairs(Obsidian.opts.file.ignore_filters) do
-      add_exclude(search_opts, pattern)
-    end
+  for _, pattern in ipairs(config.file and config.file.ignore_filters or {}) do
+    add_exclude(search_opts, pattern)
   end
 
   if opts.ignore_case then

@@ -82,7 +82,7 @@ end
 ---@param workspace? obsidian.Workspace
 ---@return boolean
 function M.is_note(path, workspace)
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or require("obsidian.workspace").current()
   local resolved = Path.new(path):resolve()
   if M.kind(resolved.filename) ~= "note" or not fs_util.is_subpath(resolved.filename, tostring(workspace.root)) then
     return false

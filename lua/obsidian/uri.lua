@@ -1,4 +1,5 @@
 local Path = require "obsidian.path"
+local Workspace = require "obsidian.workspace"
 local log = require "obsidian.log"
 
 local M = {}
@@ -201,8 +202,8 @@ end
 
 ---@param workspace obsidian.Workspace
 local function set_workspace(workspace)
-  if Obsidian.workspace ~= workspace then
-    require("obsidian.workspace").set(workspace)
+  if Workspace.current() ~= workspace then
+    Workspace.set(workspace)
   end
 end
 
@@ -228,14 +229,14 @@ local function resolve_workspace(parsed)
 
   ---@type obsidian.Workspace|?
   local matched
-  for _, workspace in ipairs(Obsidian.workspaces) do
+  for _, workspace in ipairs(Workspace.list()) do
     if workspace.name == parsed.vault then
       matched = workspace
       break
     end
   end
   if not matched then
-    for _, workspace in ipairs(Obsidian.workspaces) do
+    for _, workspace in ipairs(Workspace.list()) do
       if vim.fs.basename(tostring(workspace.root)) == parsed.vault then
         matched = workspace
         break
@@ -276,9 +277,10 @@ local function resolve_target(parsed)
   if parsed.path then
     path = Path.new(parsed.path):resolve()
   elseif parsed.file then
-    path = (Obsidian.workspace.root / parsed.file):resolve()
+    local root = Workspace.current().root
+    path = (root / parsed.file):resolve()
     if parsed.action == "open" then
-      local markdown = (Obsidian.workspace.root / (parsed.file .. ".md")):resolve()
+      local markdown = (root / (parsed.file .. ".md")):resolve()
       if markdown:is_file() then
         path = markdown
       end
@@ -302,7 +304,7 @@ local function resolve_target(parsed)
     end
   end
   path = path:resolve()
-  local root = Obsidian.workspace.root:resolve()
+  local root = Workspace.current().root:resolve()
   if path ~= root and not root:is_parent_of(path) then
     error(("File escapes the selected workspace: %s"):format(path), 0)
   end
@@ -318,7 +320,7 @@ M.dispatch = function(parsed)
     if not known_actions[parsed.action] then
       error(("Unsupported action '%s'"):format(parsed.action), 0)
     end
-    if Obsidian == nil or not Obsidian.workspace then
+    if Obsidian == nil or not Workspace.current(true) then
       error("obsidian.nvim is not set up", 0)
     end
 

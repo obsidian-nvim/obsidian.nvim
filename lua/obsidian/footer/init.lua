@@ -196,7 +196,7 @@ M.start = function(buf)
     -- The backlink search scans the note's own workspace, which is not
     -- necessarily the globally active one, so gate events against this
     -- buffer's workspace.
-    local workspace = api.find_workspace(buf_path) or Obsidian.workspace
+    local workspace = api.find_workspace(buf_path) or require("obsidian.workspace").current()
     for _, event in ipairs(events) do
       if workspace and event_affects_backlinks(event, workspace) and not is_current_file(event, buf_path) then
         update_footer(buf, true)

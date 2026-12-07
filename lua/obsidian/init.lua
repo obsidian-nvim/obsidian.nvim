@@ -50,6 +50,8 @@ obsidian.register_lsp_command = require("obsidian.lsp.commands").register
 ---
 ---@return obsidian.client.Client?
 obsidian.setup = function(user_opts)
+  -- Keep the outgoing sync configuration available until Workspace.set pauses it.
+  local previous_opts = Obsidian and Obsidian.opts
   ---@class obsidian.state
   ---@field picker     obsidian.picker.Module          Picker to use.
   ---@field workspace  obsidian.Workspace       Current workspace.
@@ -66,6 +68,24 @@ obsidian.setup = function(user_opts)
     __index = function(_, key)
       if key == "picker" then
         return obsidian.Picker
+      elseif key == "workspace" then
+        return obsidian.Workspace.current(true)
+      elseif key == "workspaces" then
+        return obsidian.Workspace.list()
+      elseif key == "buf_dir" then
+        return obsidian.Workspace.buf_dir
+      elseif key == "dir" then
+        local current = obsidian.Workspace.current(true)
+        return current and current.root
+      end
+    end,
+    __newindex = function(state, key, value)
+      if key == "buf_dir" then
+        obsidian.Workspace.buf_dir = value
+      elseif key == "workspace" or key == "workspaces" or key == "dir" then
+        error("Obsidian." .. key .. " is read-only; use Workspace.set() or configure workspaces in setup()")
+      else
+        rawset(state, key, value)
       end
     end,
   })
@@ -82,13 +102,14 @@ obsidian.setup = function(user_opts)
   ---@cast opts obsidian.config.Internal
 
   Obsidian._opts = opts
+  Obsidian.opts = previous_opts
 
-  obsidian.Workspace.setup(opts.workspaces)
+  local workspaces = obsidian.Workspace.setup(opts.workspaces)
 
   local docs_dir = require("obsidian.interfaces.help").get_dir()
 
   if docs_dir then
-    Obsidian.workspaces[#Obsidian.workspaces + 1] = obsidian.Workspace.new {
+    workspaces[#workspaces + 1] = obsidian.Workspace.new {
       path = docs_dir,
       root = docs_dir,
       strict = true,

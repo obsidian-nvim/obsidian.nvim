@@ -9,6 +9,7 @@ local fs = require "obsidian.fs"
 local filetypes = require "obsidian.filetypes"
 local gitignore = require("obsidian.lib.glob").gitignore
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local tags = require "obsidian.tag"
 
 local M = {}
@@ -119,14 +120,14 @@ end
 
 --- Search markdown files in a directory for a given term. Each match is passed to the `on_match` callback.
 ---
----@param dir string|obsidian.Path
+---@param dir string|obsidian.Path?
 ---@param term string|string[]
 ---@param opts obsidian.search.SearchOpts|?
 ---@param on_match fun(match: obsidian.search.ripgrep.MatchData)
 ---@param on_exit fun(exit_code: integer)|?
 ---@return vim.SystemObj handle
 M.search_async = function(dir, term, opts, on_match, on_exit)
-  local cmd = Ripgrep.build_search_cmd(dir, term, opts)
+  local cmd = Ripgrep.build_search_cmd(dir or Workspace.dir(), term, opts)
   return async.run_job_async(cmd, function(line)
     local data = vim.json.decode(line)
     if data["type"] == "match" then
@@ -143,14 +144,14 @@ end
 --- Find files in a directory matching a given term. Each matching path is
 --- passed to the `on_match` callback.
 ---
----@param dir string|obsidian.Path
+---@param dir string|obsidian.Path?
 ---@param term string?
 ---@param opts obsidian.search.SearchOpts|?
 ---@param on_match fun(path: string)
 ---@param on_exit fun(exit_code: integer)|?
 ---@return fun() cancel
 M.find_async = function(dir, term, opts, on_match, on_exit)
-  local norm_dir = Path.new(dir):resolve { strict = true }
+  local norm_dir = Path.new(dir or Workspace.dir()):resolve { strict = true }
   opts = vim.deepcopy(opts or {})
   local workspace = Obsidian and api.find_workspace(norm_dir) or nil
 
@@ -244,16 +245,15 @@ M.find_async = function(dir, term, opts, on_match, on_exit)
 end
 
 ---@param term string
----@param dir string|obsidian.Path
+---@param dir string|obsidian.Path?
 ---@param search_opts obsidian.SearchOpts
----@param find_opts obsidian.SearchOpts
+---@param workspace_opts obsidian.config.Internal
 ---@param callback fun(path: obsidian.Path)
 ---@param exit_callback fun(paths: obsidian.Path[])
-local _search_async = function(term, dir, search_opts, find_opts, callback, exit_callback)
+local _search_async = function(term, dir, search_opts, workspace_opts, callback, exit_callback)
   local found = {}
   local result = {}
   local cmds_done = 0
-  dir = dir or api.resolve_workspace_dir()
 
   local function dedup_send(path)
     local key = tostring(path:resolve { strict = true })
@@ -284,12 +284,12 @@ local _search_async = function(term, dir, search_opts, find_opts, callback, exit
   M.search_async(
     dir,
     term,
-    Opts._prepare(search_opts, { fixed_strings = true, max_count_per_file = 1 }),
+    Opts._prepare(search_opts, { fixed_strings = true, max_count_per_file = 1 }, workspace_opts),
     on_search_match,
     on_exit
   )
 
-  M.find_async(dir, term, Opts._prepare(find_opts, { ignore_case = true }), on_find_match, on_exit)
+  M.find_async(dir, term, Opts._prepare(nil, { ignore_case = true }, workspace_opts), on_find_match, on_exit)
 end
 
 --- An async version of `find_notes()` using coroutines.
@@ -302,8 +302,10 @@ M.find_notes_async = function(term, callback, opts)
   async.run(function()
     opts = opts or {}
     opts.notes = opts.notes or {}
+    local dir = opts.dir or Workspace.dir()
+    local workspace_opts = Workspace.options(Workspace.find(dir))
     if not opts.notes.max_lines then
-      opts.notes.max_lines = Obsidian.opts.search.max_lines
+      opts.notes.max_lines = workspace_opts.search.max_lines
     end
 
     local Note = require "obsidian.note"
@@ -333,7 +335,7 @@ M.find_notes_async = function(term, callback, opts)
     end
 
     local paths_found = {} ---@type string[]
-    async.await(6, _search_async, term, opts.dir, opts.search, nil, function(path)
+    async.await(6, _search_async, term, dir, opts.search, workspace_opts, function(path)
       paths_found[#paths_found + 1] = path
     end)
 
@@ -401,7 +403,7 @@ M.find_blocks_async = function(term, callback, opts)
     return
   end
 
-  local dir = opts.dir or api.resolve_workspace_dir()
+  local dir = opts.dir or Workspace.dir(opts.source_path)
   local dir_string = tostring(dir)
   local workspace = assert(api.find_workspace(dir), "block search workspace is missing")
   local workspace_opts = api._workspace_opts(workspace)
@@ -464,11 +466,12 @@ M.resolve_note_async = function(query, callback, opts)
   callback = vim.schedule_wrap(callback)
   opts = opts or {}
   opts.notes = opts.notes or {}
+  local workspace_dir = Path.new(opts.dir or Workspace.dir(opts.buf_dir))
+  local workspace_opts = Workspace.options(Workspace.find(opts.buf_dir or workspace_dir))
   if not opts.notes.max_lines then
-    opts.notes.max_lines = Obsidian.opts.search.max_lines
+    opts.notes.max_lines = workspace_opts.search.max_lines
   end
   local Note = require "obsidian.note"
-  local workspace_dir = Path.new(opts.dir or api.resolve_workspace_dir())
 
   -- Autocompletion for command args will have this format.
   local note_path, count = string.gsub(query, "^.*  ", "")
@@ -492,19 +495,19 @@ M.resolve_note_async = function(query, callback, opts)
   })
   local paths_found = {}
 
-  local buf_dir = opts.buf_dir or (opts.dir == nil and Obsidian.buf_dir or nil)
+  local buf_dir = opts.buf_dir or (opts.dir == nil and Workspace.buf_dir or nil)
   if buf_dir ~= nil then
     local note_in_current_buf_dir = Path.new(buf_dir) / fname
     paths_lookup[note_in_current_buf_dir] = true
   end
 
-  if Obsidian.opts.notes_subdir ~= nil then
-    local note_in_notes_subdir = workspace_dir / Obsidian.opts.notes_subdir / fname
+  if workspace_opts.notes_subdir ~= nil then
+    local note_in_notes_subdir = workspace_dir / workspace_opts.notes_subdir / fname
     paths_lookup[note_in_notes_subdir] = true
   end
 
-  if Obsidian.opts.daily_notes.folder ~= nil then
-    local notes_in_daily_notes_dir = workspace_dir / Obsidian.opts.daily_notes.folder / fname
+  if workspace_opts.daily_notes.folder ~= nil then
+    local notes_in_daily_notes_dir = workspace_dir / workspace_opts.daily_notes.folder / fname
     paths_lookup[notes_in_daily_notes_dir] = true
   end
 
@@ -741,7 +744,7 @@ M.find_backlinks_async = function(note, callback, opts)
   -- vim.validate("callback", callback, "function")
   callback = vim.schedule_wrap(callback)
   opts = opts or {}
-  local dir = opts.dir or (note and api.resolve_workspace_dir(note.path)) or api.resolve_workspace_dir()
+  local dir = opts.dir or Workspace.dir(note and note.path)
   local block = opts.block and block_id.normalize(opts.block) or nil
   local anchor = opts.anchor and header.normalize_anchor(opts.anchor) or nil
   local anchor_obj
@@ -956,7 +959,7 @@ M.find_backlinks_suggestions_async = function(note, opts, callback)
   ---@type obsidian.search.BacklinkSuggestion[]
   local results = {}
   local cache = require "obsidian.cache"
-  if not note.path or not cache.is_enabled() then
+  if not note.path or not cache.is_enabled(note.path) then
     return callback(results)
   end
 
@@ -1047,7 +1050,7 @@ end
 ---Scan the vault for all tag occurrences. Ripgrep only identifies candidate
 ---files; source-aware parsing decides what is actually a tag.
 ---@param callback fun(tags: obsidian.search.TagLocation[], err: any?)
----@param opts { search: obsidian.SearchOpts|?, dir: obsidian.Path|string, max_lines: integer }
+---@param opts { search: obsidian.SearchOpts|?, dir: obsidian.Path|string, config: obsidian.config.Internal }
 local function scan_tags_async(callback, opts)
   local path_to_tag_loc = {}
   local processed_paths = {}
@@ -1064,7 +1067,7 @@ local function scan_tags_async(callback, opts)
     local Note = require "obsidian.note"
     local ok, note = pcall(Note.from_file, path, {
       load_contents = true,
-      max_lines = opts.max_lines,
+      max_lines = opts.config.search.max_lines,
     })
     if not ok then
       err_count = err_count + 1
@@ -1082,7 +1085,7 @@ local function scan_tags_async(callback, opts)
   M.search_async(
     opts.dir,
     { "#" .. M.Patterns.TagCharsRequiredRg, "^\\s*tags\\s*:" },
-    Opts._prepare(opts.search, { ignore_case = true }),
+    Opts._prepare(opts.search, { ignore_case = true }, opts.config),
     on_match,
     function(code)
       if code ~= 0 then
@@ -1153,7 +1156,7 @@ M.find_tags_async = function(term, callback, opts)
   if opts.search then
     scan_tags_async(function(locations, err)
       callback(err and {} or filter_tag_locations(locations, term, opts.match))
-    end, { search = opts.search, dir = dir, max_lines = max_lines })
+    end, { search = opts.search, dir = dir, config = workspace_opts })
     return
   end
 
@@ -1172,7 +1175,7 @@ M.find_tags_async = function(term, callback, opts)
     match = opts.match,
     version = version,
     scan = function(done)
-      scan_tags_async(done, { search = opts.search, dir = dir, max_lines = max_lines })
+      scan_tags_async(done, { search = opts.search, dir = dir, config = workspace_opts })
     end,
     parse_path = function(path)
       return parse_tag_path(path, max_lines)

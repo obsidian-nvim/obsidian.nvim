@@ -153,7 +153,7 @@ M.collect_refs = function(bufnr, callback)
       end
     end
     callback(out)
-  end, { dir = api.resolve_workspace_dir(note.path) })
+  end)
 end
 
 --- `(opts, callback)` of a rename: `opts` may be the callback itself. Returns nil when

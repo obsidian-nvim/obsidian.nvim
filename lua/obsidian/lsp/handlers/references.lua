@@ -6,6 +6,5 @@ return function(params, handler)
     tag = true,
     bufnr = bufnr,
     position = params.position,
-    dir = require("obsidian.api").resolve_workspace_dir(vim.api.nvim_buf_get_name(bufnr)),
   }, handler)
 end

@@ -57,9 +57,8 @@ end
 
 ---Convert obsidian.Note + stat → CacheNote row.
 ---@param abs_path string
----@param _vault_root string
 ---@return table? row
-function M.build(abs_path, _vault_root)
+function M.build(abs_path)
   local stat = vim.uv.fs_stat(abs_path)
   if not stat or stat.type ~= "file" then
     return nil

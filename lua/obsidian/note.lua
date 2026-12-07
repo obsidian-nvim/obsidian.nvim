@@ -525,10 +525,10 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
 
   local id, dir = opts.id, opts.dir
   local workspace = opts.source_path and api.find_workspace(opts.source_path) or nil
-  workspace = workspace or Obsidian.workspace
+  workspace = workspace or require("obsidian.workspace").current()
   local workspace_opts = api._workspace_opts(workspace)
   local creation_opts = Note._get_creation_opts(opts or {}, workspace)
-  local workspace_dir = workspace and workspace.root or api.resolve_workspace_dir(opts.source_path)
+  local workspace_dir = workspace.root
 
   if id then
     id = vim.trim(id)
@@ -1610,17 +1610,13 @@ end
 ---@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, timeout: integer?, dir: string|obsidian.Path?, refs: string[]? }?
 ---@return obsidian.search.BacklinkMatch[]
 Note.backlinks = function(self, opts)
-  local backlink_opts = opts or {}
-  backlink_opts.dir = backlink_opts.dir or api.resolve_workspace_dir(self.path or nil)
-  return search.find_backlinks(self, backlink_opts)
+  return search.find_backlinks(self, opts)
 end
 
 ---@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, dir: string|obsidian.Path?, refs: string[]? }?
 ---@param callback fun(matches: obsidian.search.BacklinkMatch[])
 Note.backlinks_async = function(self, opts, callback)
-  local backlink_opts = opts or {}
-  backlink_opts.dir = backlink_opts.dir or api.resolve_workspace_dir(self.path or nil)
-  return search.find_backlinks_async(self, callback, backlink_opts)
+  return search.find_backlinks_async(self, callback, opts)
 end
 
 ---@return obsidian.search.LinkMatch[]
@@ -1678,7 +1674,7 @@ Note.status = function(self, update_backlinks, callback)
   end
 
   local cache = require "obsidian.cache"
-  if cache.is_enabled() then
+  if cache.is_enabled(self.path) then
     if cache.is_ready() then
       return finish(cache.notes.backlink_count(self))
     elseif callback then

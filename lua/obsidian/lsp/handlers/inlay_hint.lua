@@ -63,9 +63,10 @@ return function(params, callback)
     end
 
     local cache_generation = require("obsidian.cache").generation()
-    local workspace_root = Obsidian and Obsidian.dir and tostring(Obsidian.dir) or ""
+    local Workspace = require "obsidian.workspace"
+    local selected = Workspace.current()
     local pending_key = table.concat({
-      workspace_root,
+      tostring(selected.root),
       uri or tostring(bufnr),
       vim.inspect(range),
       tostring(changedtick),
@@ -101,10 +102,7 @@ return function(params, callback)
         return
       end
 
-      if
-        cache_generation ~= require("obsidian.cache").generation()
-        or workspace_root ~= (Obsidian and Obsidian.dir and tostring(Obsidian.dir) or "")
-      then
+      if cache_generation ~= require("obsidian.cache").generation() or selected ~= Workspace.current() then
         finish(cached_response())
         return
       end
