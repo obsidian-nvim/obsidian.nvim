@@ -9,7 +9,7 @@ local configured = {}
 
 ---@class obsidian.workspace.WorkspaceSpec
 ---
----@field path? string|(fun(): string)|obsidian.Path|(fun(): obsidian.Path)
+---@field path? string|obsidian.Path|(fun(): string|obsidian.Path|nil) Workspace directory. A function is evaluated once at setup; returning nil skips this workspace.
 ---@field name string|?
 ---@field strict boolean|? If true, the workspace root will be fixed to 'path' instead of the vault root (if different).
 ---@field overrides obsidian.config?
