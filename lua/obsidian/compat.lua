@@ -36,7 +36,8 @@ M.list_unique = function(values, key)
   return values
 end
 
----Encode scalar query parameters, keeping '%20' for spaces in Obsidian URIs.
+--- Encode scalar query parameters, keeping '%20' for spaces in Obsidian URIs.
+--- Remove on 0.14 release
 ---@param params table<string, string|number>
 ---@return string
 M.encode_query = function(params)
