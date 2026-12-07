@@ -92,9 +92,10 @@ end
 ---@param bufnr integer
 ---@return vim.Range
 Range.to_vim = function(range, bufnr)
-  if vim.fn.has "nvim-0.13" == 1 then
+  -- The buffer-first constructor was backported to Neovim 0.12.2.
+  if vim.fn.has "nvim-0.12.2" == 1 then
     local new = vim.range
-    ---@diagnostic disable-next-line: cast-type-mismatch -- Neovim 0.12 types do not describe the 0.13 signature.
+    ---@diagnostic disable-next-line: cast-type-mismatch -- Neovim 0.12.0 types describe the old signature.
     ---@cast new fun(buf: integer, sr: integer, sc: integer, er: integer, ec: integer): vim.Range
     return new(bufnr, range.start_row, range.start_col, range.end_row, range.end_col)
   end
