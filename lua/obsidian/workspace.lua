@@ -31,9 +31,6 @@ local configured = {}
 local Workspace = {}
 Workspace.__index = Workspace
 
----@type obsidian.Path? Parent of the last entered note buffer.
-Workspace.buf_dir = nil
-
 --- The selected workspace, independent of the current buffer.
 ---@overload fun(): obsidian.Workspace
 ---@param optional true Return nil rather than raise if setup hasn't selected a workspace yet.
@@ -55,30 +52,6 @@ Workspace.__tostring = function(self)
     return string.format("*[%s] @ '%s'", self.name, self.path)
   end
   return string.format("[%s] @ '%s'", self.name, self.path)
-end
-
---- Find the vault root from a given directory.
----
---- This will traverse the directory tree upwards until a '.obsidian/' folder is found to
---- indicate the root of a vault, otherwise the given directory is used as-is.
----
----@param base_dir string|obsidian.Path
----
----@return obsidian.Path|?
-local function find_vault_root(base_dir)
-  local vault_indicator_folder = ".obsidian"
-  base_dir = Path.new(base_dir)
-  local dirs = Path.new(base_dir):parents()
-  table.insert(dirs, 1, base_dir)
-
-  for _, dir in ipairs(dirs) do
-    local maybe_vault = dir / vault_indicator_folder
-    if maybe_vault:is_dir() then
-      return dir
-    end
-  end
-
-  return nil
 end
 
 --- Create a new 'Workspace' object. This assumes the workspace already exists on the filesystem.
@@ -106,7 +79,6 @@ Workspace.new = function(spec)
   end
 
   ---@cast path -function
-  path = vim.fs.normalize(tostring(path))
   path = Path.new(path)
 
   if not path:exists() then
@@ -122,14 +94,12 @@ Workspace.new = function(spec)
   )
   self.overrides = workspace_spec.overrides
 
-  if workspace_spec.strict then
-    self.root = self.path
-  else
-    local vault_root = find_vault_root(self.path)
-    if vault_root then
-      self.root = vault_root
-    else
-      self.root = self.path
+  self.root = self.path
+  if not workspace_spec.strict then
+    local marker =
+      vim.fs.find(".obsidian", { path = tostring(self.path), upward = true, type = "directory", follow = true })[1]
+    if marker then
+      self.root = Path.new(vim.fs.dirname(marker))
     end
   end
 
@@ -195,9 +165,6 @@ Workspace.set = function(workspace)
   end
 
   current = workspace
-  if not same_root then
-    Workspace.buf_dir = nil
-  end
   Obsidian.opts = options
 
   -- Ensure directories exist.
@@ -274,10 +241,11 @@ end
 ---@return string root Absolute, normalized workspace root.
 Workspace.dir = function(path)
   if not path and vim.b.obsidian_buffer == true then
-    path = vim.api.nvim_buf_get_name(0)
+    local name = vim.api.nvim_buf_get_name(0)
+    path = name ~= "" and name or nil
   end
-  local ws = (path and Workspace.find(path)) or current
-  return tostring(assert(ws, "no workspace selected").root)
+  local ws = (path and Workspace.find(path)) or Workspace.current()
+  return tostring(ws.root)
 end
 
 --- 1. Resolve and return all the workspaces from user input specs
@@ -306,31 +274,9 @@ Workspace.setup = function(specs)
   return workspaces
 end
 
---- Choose and switch to a configured workspace using the shared picker.
+---@deprecated use `require("obsidian.picker").workspaces()` instead.
 Workspace.pick = function()
-  local picker = require "obsidian.picker"
-  ---@type obsidian.picker.Entry[]
-  local items = {}
-  for _, ws in ipairs(configured) do
-    if ws.name ~= ".obsidian.wiki" then
-      items[#items + 1] = {
-        user_data = ws,
-        text = tostring(ws),
-        filename = tostring(ws.path),
-      }
-    end
-  end
-  picker.select(items, {
-    prompt = "Obsidian Workspace",
-    preview_item = function(entry)
-      return picker.preview_path(entry.filename)
-    end,
-  }, function(choices)
-    local entry = choices and choices[1]
-    if entry then
-      Workspace.set(entry.user_data)
-    end
-  end)
+  require("obsidian.picker").workspaces()
 end
 
 return Workspace

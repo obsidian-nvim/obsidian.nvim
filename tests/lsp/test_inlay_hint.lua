@@ -513,29 +513,22 @@ T["does not suggest inside tags"] = function()
 end
 
 T["formats relative suggestions from the source note directory"] = function()
-  local source_dir = child.Obsidian.dir / "source"
-  local other_dir = child.Obsidian.dir / "other"
-  source_dir:mkdir()
-  other_dir:mkdir()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["target.md"] = "# target",
     ["source/hints.md"] = "a target",
   })
   setup_cache()
 
-  child.lua(([[
-    Obsidian.opts.link.format = "relative"
-    Obsidian.buf_dir = require("obsidian.path").new(%q)
-  ]]):format(tostring(other_dir)))
+  child.lua [[Obsidian.opts.link.format = "relative"]]
   child.cmd("edit " .. files["source/hints.md"])
-  child.lua(([[Obsidian.buf_dir = require("obsidian.path").new(%q)]]):format(tostring(other_dir)))
+  local source = child.api.nvim_get_current_buf()
+  child.cmd("edit " .. files["target.md"])
 
   eq(
     "[[../target|target]]",
-    child.lua_get [[
-      require("obsidian.api").current_note(0, { max_lines = vim.api.nvim_buf_line_count(0) })
-        :link_suggestions()[1].candidates[1].new_text
-    ]]
+    child.lua_get(
+      ([[require("obsidian.api").current_note(%d):link_suggestions()[1].candidates[1].new_text]]):format(source)
+    )
   )
 end
 

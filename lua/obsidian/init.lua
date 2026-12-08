@@ -57,7 +57,7 @@ obsidian.setup = function(user_opts)
   ---@field workspace  obsidian.Workspace       Current workspace.
   ---@field workspaces obsidian.Workspace[]     All workspaces.
   ---@field dir        obsidian.Path            Root of the vault for the current workspace.
-  ---@field buf_dir    obsidian.Path |?         Parent directory of the current buffer.
+  ---@field buf_dir    obsidian.Path?           Deprecated, read-only parent of the current named note buffer.
   ---@field opts          obsidian.config.Internal Current options.
   ---@field _opts         obsidian.config.Internal Normalized user options.
   ---@field _user_opts    obsidian.config Raw options passed to setup.
@@ -73,7 +73,11 @@ obsidian.setup = function(user_opts)
       elseif key == "workspaces" then
         return obsidian.Workspace.list()
       elseif key == "buf_dir" then
-        return obsidian.Workspace.buf_dir
+        vim.deprecate("Obsidian.buf_dir", "vim.fs.dirname(vim.api.nvim_buf_get_name(0))", "4.0.0", "obsidian.nvim")
+        local name = vim.api.nvim_buf_get_name(0)
+        if vim.b.obsidian_buffer == true and name ~= "" then
+          return obsidian.Path.new(vim.fs.dirname(name))
+        end
       elseif key == "dir" then
         local current = obsidian.Workspace.current(true)
         return current and current.root
@@ -81,7 +85,7 @@ obsidian.setup = function(user_opts)
     end,
     __newindex = function(state, key, value)
       if key == "buf_dir" then
-        obsidian.Workspace.buf_dir = value
+        error "Obsidian.buf_dir is read-only; pass dir to format_link() or buf_dir to resolve_note()"
       elseif key == "workspace" or key == "workspaces" or key == "dir" then
         error("Obsidian." .. key .. " is read-only; use Workspace.set() or configure workspaces in setup()")
       else

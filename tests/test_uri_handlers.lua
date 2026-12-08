@@ -302,7 +302,7 @@ end
 
 T["URI and command use the same workspace chooser"] = function()
   local calls = 0
-  with_mock(require "obsidian.workspace", "pick", function()
+  with_mock(require "obsidian.picker", "workspaces", function()
     calls = calls + 1
   end, function()
     local result = uri.handle "obsidian://choose-vault"
@@ -470,7 +470,7 @@ C["search and workspace URIs use internal pickers through navigation"] = functio
       assert(opts.query == "a&b", "query must stay encoded until parsing")
       grep = grep + 1
     end
-    require("obsidian.workspace").pick = function()
+    require("obsidian.picker").workspaces = function()
       choose = choose + 1
     end
     vim.ui.open = function()

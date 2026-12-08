@@ -28,6 +28,22 @@ T["links the word under cursor to an existing note"] = function()
   eq("Open [[target]] now", child.api.nvim_get_current_line())
 end
 
+T["insert_link uses the originating note after the picker changes buffers"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, { ["source/Here.md"] = "", ["Target.md"] = "# Target" })
+  child.cmd("edit " .. vim.fn.fnameescape(files["source/Here.md"]))
+  local source = child.api.nvim_get_current_buf()
+  child.lua(([=[
+    Obsidian.opts.link.format = "relative"
+    require("obsidian.picker").find_files = function(opts)
+      vim.cmd "enew"
+      opts.callback { %q }
+    end
+    require("obsidian.actions").insert_link()
+  ]=]):format(files["Target.md"]))
+  eq({ "[[../Target|Target]]" }, child.api.nvim_buf_get_lines(source, 0, -1, false))
+  eq("", child.api.nvim_get_current_line())
+end
+
 T["creates and links a note from the word under cursor"] = function()
   open_source "Make Fresh now"
   child.api.nvim_win_set_cursor(0, { 1, 7 })

@@ -1110,8 +1110,8 @@ T["resolve_id_path"]["should use cwd for non-note buffers when cwd is in vault"]
   notes_dir:mkdir { exist_ok = true }
   stale_dir:mkdir { exist_ok = true }
 
+  vim.cmd.edit(tostring(stale_dir / "Previous.md"))
   vim.cmd "enew!"
-  Obsidian.buf_dir = stale_dir
   vim.cmd("cd " .. vim.fn.fnameescape(tostring(notes_dir)))
 
   local id, path = M._resolve_id_path { id = "Foo" }
@@ -1207,10 +1207,10 @@ end
 
 T["format_link"]["relative format should fallback to vault root when current note dir is unavailable"] = function()
   Obsidian.opts.link.format = "relative"
-  Obsidian.buf_dir = nil
-
-  (Obsidian.dir / "notes"):mkdir { exist_ok = true }
-  local note = from_str(foo, Obsidian.dir / "notes/foo.md")
+  local notes = Obsidian.dir / "notes"
+  notes:mkdir { exist_ok = true }
+  vim.cmd "enew!"
+  local note = from_str(foo, notes / "foo.md")
 
   eq("[[notes/foo|foo]]", note:format_link { label = "foo" })
 end
@@ -1228,12 +1228,12 @@ T["format_link"]["wiki should respect link.format"] = function()
   local subfolder = Obsidian.dir / "notes" / "sub"
   subfolder:mkdir { exist_ok = true }
 
-  Obsidian.buf_dir = subfolder
+  vim.cmd.edit(tostring(subfolder / "Current.md"))
   eq("[[../foo|foo]]", note:format_link())
 
-  Obsidian.buf_dir = Obsidian.dir / "notes"
   local bar_note = from_str("", Obsidian.dir / "notes/sub/bar.md")
-  eq("[[sub/bar|bar]]", bar_note:format_link())
+  eq("[[sub/bar|bar]]", bar_note:format_link { dir = Obsidian.dir / "notes" })
+  vim.cmd "enew!"
 end
 
 T["format_link"]["markdown should respect link.format"] = function()
@@ -1250,12 +1250,13 @@ T["format_link"]["markdown should respect link.format"] = function()
   local subfolder = Obsidian.dir / "notes" / "sub"
   subfolder:mkdir { exist_ok = true }
 
-  Obsidian.buf_dir = subfolder
+  vim.cmd.edit(tostring(subfolder / "Current.md"))
   eq("[foo](../foo.md)", note:format_link())
 
-  Obsidian.buf_dir = Obsidian.dir / "notes"
+  vim.cmd.edit(tostring(Obsidian.dir / "notes/Other.md"))
   local bar_note = from_str("", Obsidian.dir / "notes/sub/bar.md")
   eq("[bar](sub/bar.md)", bar_note:format_link())
+  vim.cmd "enew!"
 end
 
 T["frontmatter_lines"] = new_set()

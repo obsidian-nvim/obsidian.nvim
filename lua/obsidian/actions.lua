@@ -558,7 +558,7 @@ end
 ---@param context obsidian.api.Selection|lsp.Range|?
 ---@param bufnr integer|?
 M.link = function(context, bufnr)
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  bufnr = bufnr ~= 0 and bufnr or vim.api.nvim_get_current_buf()
   local suggestion = not context and not in_visual_mode() and current_link_suggestion(bufnr) or nil
   local viz = suggestion and selection_from_link_suggestion(suggestion, bufnr) or link_selection(context, bufnr)
   if not viz then
@@ -570,6 +570,8 @@ M.link = function(context, bufnr)
   end
 
   local query = viz.selection
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  local source_dir = vim.b[bufnr].obsidian_buffer == true and name ~= "" and vim.fs.dirname(name) or Workspace.dir(name)
 
   picker.find_notes {
     prompt_title = "Select note to link",
@@ -582,7 +584,7 @@ M.link = function(context, bufnr)
       local note = require("obsidian.note").from_file(path)
       local range = selection_range(viz, bufnr)
       if range then
-        Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = query } }
+        Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = query, dir = source_dir } }
         require("obsidian.ui").update(bufnr)
       end
     end,
@@ -624,20 +626,18 @@ M.link_new = function(label, context, bufnr)
     label = viz.selection
   end
 
-  local note = require("obsidian.note").create { id = label }
-  local range = selection_range(viz, bufnr or vim.api.nvim_get_current_buf())
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  local range = selection_range(viz, bufnr)
   if not range then
     return
   end
-  Link.replace {
-    bufnr = bufnr or vim.api.nvim_get_current_buf(),
-    range = range,
-    text = note:format_link { label = label },
-  }
-  require("obsidian.ui").update(bufnr or vim.api.nvim_get_current_buf())
-
-  -- Save file so backlinks search (ripgrep) can find the new link
-  vim.cmd "silent! write"
+  vim.api.nvim_buf_call(bufnr, function()
+    local note = require("obsidian.note").create { id = label }
+    Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = label } }
+    require("obsidian.ui").update(bufnr)
+    -- Save the source so backlinks search can find the new link.
+    vim.cmd "silent! write"
+  end)
 end
 
 --- Extract the selected text into a new note
@@ -1425,18 +1425,20 @@ M.backlink_suggestions = function()
 end
 
 M.insert_link = function(query)
+  local bufnr = vim.api.nvim_get_current_buf()
   picker.find_files {
     query = query,
     no_default_mappings = true,
     callback = function(paths)
       local path = paths[1]
-      if not path then
+      if not path or not vim.api.nvim_buf_is_valid(bufnr) then
         return
       end
-      local note = Note.from_file(path)
-      local link = note:format_link()
-      vim.api.nvim_put({ link }, "", true, true)
-      require("obsidian.ui").update(0)
+      vim.api.nvim_buf_call(bufnr, function()
+        local note = Note.from_file(path)
+        vim.api.nvim_put({ note:format_link() }, "", true, true)
+        require("obsidian.ui").update(bufnr)
+      end)
     end,
   }
 end

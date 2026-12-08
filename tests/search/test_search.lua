@@ -1,11 +1,8 @@
 local h = dofile "tests/helpers.lua"
-local child
-
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
+local T, child = h.child_vault()
 
-local T = new_set()
-
-T["find_links"], child = h.child_vault()
+T["find_links"] = new_set()
 
 T["find_links"]["should find all links in a file"] = function()
   local root = child.lua_get [[tostring(Obsidian.dir)]]
@@ -50,6 +47,32 @@ _G.res = search.find_links(note)
       start = 10,
     },
   }, child.lua_get [[res]])
+end
+
+T["resolve_note"] = new_set()
+
+T["resolve_note"]["looks beside the source only for implicit scope or explicit buf_dir"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["Topic.md"] = "# Root",
+    ["sub/Topic.md"] = "# Sibling",
+    ["sub/Source.md"] = "[[Topic]]",
+  })
+  child.lua [[
+    function resolved(opts)
+      local paths = {}
+      for _, note in ipairs(require("obsidian.search").resolve_note("Topic", opts)) do
+        paths[#paths + 1] = note.path:vault_relative_path()
+      end
+      table.sort(paths)
+      return paths
+    end
+  ]]
+  child.cmd("edit " .. files["sub/Source.md"])
+  eq({ "Topic.md", "sub/Topic.md" }, child.lua_get "resolved()")
+  eq({ "Topic.md" }, child.lua_get "resolved({ dir = Obsidian.dir })")
+  child.cmd "enew!"
+  eq({ "Topic.md" }, child.lua_get "resolved()")
+  eq({ "Topic.md", "sub/Topic.md" }, child.lua_get [[resolved({ buf_dir = Obsidian.dir / "sub" })]])
 end
 
 return T

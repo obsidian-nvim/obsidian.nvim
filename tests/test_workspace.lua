@@ -19,6 +19,21 @@ T["new"]["should be able to initialize a workspace"] = function()
   eq(true, tmpdir:resolve() == ws.path)
 end
 
+T["new"]["uses the nearest .obsidian directory unless strict"] = function()
+  local outer = Path.temp()
+  local inner = outer / "nested"
+  local notes = inner / "notes"
+  notes:mkdir { parents = true }
+  vim.fn.mkdir(tostring(outer / ".obsidian"))
+  vim.fn.mkdir(tostring(inner / ".obsidian"))
+  vim.fn.writefile({}, tostring(notes / ".obsidian")) -- A file is not a vault marker.
+  local resolved = assert(workspace.new { path = notes })
+  local strict = assert(workspace.new { path = notes, strict = true })
+  eq(tostring(inner:resolve()), tostring(resolved.root))
+  eq(tostring(notes:resolve()), tostring(strict.root))
+  vim.fn.delete(tostring(outer), "rf")
+end
+
 T["new"]["should warn when workspace path does not exist"] = function()
   local tmpdir = Path.temp()
   local notifications = {}
