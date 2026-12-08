@@ -1,7 +1,7 @@
 ---@diagnostic disable: unresolved-require
 local Picker = require "obsidian.picker"
 local ut = require "obsidian.picker.util"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 
 --- Build snacks pick opts (keymaps + actions) for query-style mappings. The
 --- callback receives the currently typed query string, mirroring the behavior
@@ -106,7 +106,7 @@ M.setup = function()
       if configure then
         source_opts = configure(source_opts) or source_opts
       end
-      source_opts.cwd = tostring(api.resolve_workspace_dir())
+      source_opts.cwd = Workspace.dir()
       return source_opts
     end
     sources[name] = source

@@ -5,6 +5,7 @@ local parse_refs = require "obsidian.parse.refs"
 local parse_tags = require "obsidian.parse.tags"
 local Note = require "obsidian.note"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local log = require "obsidian.log"
 
@@ -124,9 +125,9 @@ function M.symbols(path, opts)
   local dir = opts.dir and tostring(opts.dir) or nil
   local current_path = vim.fs.normalize(path) or nil
   local all_symbols
-  symbol_index:get(tostring(api.resolve_workspace_dir(path)), {
+  symbol_index:get(Workspace.dir(path), {
     generation = cache.generation(),
-    workspace = api.find_workspace(path),
+    workspace = Workspace.find(path),
   }, function(value)
     all_symbols = value
   end)
@@ -367,7 +368,7 @@ function M.find(note, opts)
   if not current_path then
     return {}
   end
-  local dir = current_path and api.resolve_workspace_dir(current_path) or nil
+  local dir = current_path and Workspace.dir(current_path) or nil
   local symbols = M.symbols(current_path, { include_current = opts.include_current, dir = dir })
   if #symbols == 0 or #note.contents == 0 then
     return {}

@@ -2,6 +2,7 @@ local moment = require "obsidian.lib.moment"
 local Note = require "obsidian.note"
 local Path = require "obsidian.path"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 
 local M = {}
 
@@ -85,14 +86,15 @@ end
 ---@param source_path string|obsidian.Path|?
 ---@return obsidian.Path
 local function resolve_unique_note_dir(dir, source_path)
-  local workspace_dir = api.resolve_workspace_dir(source_path)
   if dir then
     local path = Path.new(dir)
-    return path:is_absolute() and path:resolve() or workspace_dir / path
+    return path:is_absolute() and path:resolve()
+      or Path.new(vim.fs.joinpath(Workspace.dir(source_path), tostring(path)))
   end
 
   local unique_note_folder = Obsidian.opts.unique_note.folder
-  return unique_note_folder and workspace_dir / unique_note_folder or workspace_dir
+  local root = Workspace.dir(source_path)
+  return Path.new(unique_note_folder and vim.fs.joinpath(root, unique_note_folder) or root)
 end
 
 ---@param timestamp integer?

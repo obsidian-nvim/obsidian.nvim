@@ -1,4 +1,3 @@
-local api = require "obsidian.api"
 local is_note = require("obsidian.filetypes").is_note
 local actions = require "obsidian.actions"
 local util = require "obsidian.util"
@@ -25,7 +24,7 @@ end
 -- Complete setup and update workspace (if needed) when entering a markdown buffer.
 local function bufenter_callback(ev)
   -- Check if we're in *any* workspace.
-  local workspace = api.find_workspace(ev.file)
+  local workspace = Workspace.find(ev.file)
   if not workspace or not is_note(ev.file, workspace) then
     return
   end
@@ -168,7 +167,7 @@ vim.api.nvim_create_autocmd("User", {
       return
     end
     local fname = vim.api.nvim_buf_get_name(ev.buf or 0)
-    local ws = api.find_workspace(fname)
+    local ws = Workspace.find(fname)
     if not ws or not is_note(fname, ws) then
       return
     end
