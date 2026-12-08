@@ -1,7 +1,6 @@
 local is_note = require("obsidian.filetypes").is_note
 local actions = require "obsidian.actions"
 local util = require "obsidian.util"
-local Path = require "obsidian.path"
 local Note = require "obsidian.note"
 local ignore = require "obsidian.ignore"
 local Workspace = require "obsidian.workspace"
@@ -32,7 +31,6 @@ local function bufenter_callback(ev)
   if workspace ~= Workspace.current() then
     Workspace.set(workspace)
   end
-  Workspace.buf_dir = Path.new(vim.fs.dirname(ev.file))
 
   -- Check if this file should be ignored based on this workspace's file.ignore_filters.
   if ignore.is_ignored(ev.file) then

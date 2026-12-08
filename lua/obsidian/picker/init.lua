@@ -200,6 +200,27 @@ end
 
 M.find_files = find_files
 
+--- Choose and switch to a configured workspace.
+M.workspaces = function()
+  ---@type obsidian.picker.Entry[]
+  local items = {}
+  for _, ws in ipairs(Workspace.list()) do
+    if ws.name ~= ".obsidian.wiki" then
+      items[#items + 1] = { user_data = ws, text = tostring(ws), filename = tostring(ws.path) }
+    end
+  end
+  M.select(items, {
+    prompt = "Obsidian Workspace",
+    preview_item = function(entry)
+      return M.preview_path(entry.filename)
+    end,
+  }, function(choices)
+    if choices and choices[1] then
+      Workspace.set(choices[1].user_data)
+    end
+  end)
+end
+
 --- Find notes by filename.
 ---
 ---@param opts { prompt_title: string|?, query: string|?, callback: fun(paths: string[])|?, no_default_mappings: boolean|?, dir: string|obsidian.Path|?, show_existing_only: boolean|?, show_attachments: boolean|? }|? Options.
@@ -310,9 +331,16 @@ M._note_selection_mappings = function()
 
   local note_mappings = Obsidian.opts.picker.note_mappings or {}
   if key_is_set(note_mappings.insert_link) then
+    local bufnr = vim.api.nvim_get_current_buf()
     mappings[note_mappings.insert_link] = {
       desc = "insert link",
-      callback = Mappings.insert_link,
+      callback = function(entry)
+        if vim.api.nvim_buf_is_valid(bufnr) then
+          vim.api.nvim_buf_call(bufnr, function()
+            Mappings.insert_link(entry)
+          end)
+        end
+      end,
     }
   end
 

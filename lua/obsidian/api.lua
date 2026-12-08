@@ -88,13 +88,14 @@ local function format_path(path, style, base_dir)
   if style == "absolute" then
     return rel_path
   elseif style == "relative" then
-    base_dir = base_dir or Workspace.buf_dir or Workspace.dir()
-    if base_dir == nil then
-      return rel_path
+    if not base_dir and vim.b.obsidian_buffer == true then
+      local name = vim.api.nvim_buf_get_name(0)
+      base_dir = name ~= "" and vim.fs.dirname(name) or nil
     end
-
-    local relpath =
-      assert(fs_util.relpath(tostring(base_dir), path), "failed to resolve link path against current note")
+    local relpath = assert(
+      fs_util.relpath(tostring(base_dir or Workspace.dir()), path),
+      "failed to resolve link path against current note"
+    )
     return relpath
   else
     return vim.fs.basename(path)

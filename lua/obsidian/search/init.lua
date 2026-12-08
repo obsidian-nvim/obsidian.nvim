@@ -494,7 +494,11 @@ M.resolve_note_async = function(query, callback, opts)
   })
   local paths_found = {}
 
-  local buf_dir = opts.buf_dir or (opts.dir == nil and Workspace.buf_dir or nil)
+  local buf_dir = opts.buf_dir
+  if not buf_dir and not opts.dir and vim.b.obsidian_buffer == true then
+    local name = vim.api.nvim_buf_get_name(0)
+    buf_dir = name ~= "" and vim.fs.dirname(name) or nil
+  end
   if buf_dir ~= nil then
     local note_in_current_buf_dir = Path.new(buf_dir) / fname
     paths_lookup[note_in_current_buf_dir] = true
