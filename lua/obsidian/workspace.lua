@@ -271,13 +271,13 @@ end
 --- Resolve at the start of an operation: explicit source, otherwise the current
 --- note buffer, falling back to the selected workspace for non-note buffers.
 ---@param path string|obsidian.Path?
----@return obsidian.Path
+---@return string root Absolute, normalized workspace root.
 Workspace.dir = function(path)
   if not path and vim.b.obsidian_buffer == true then
     path = vim.api.nvim_buf_get_name(0)
   end
   local ws = (path and Workspace.find(path)) or current
-  return assert(ws, "no workspace selected").root
+  return tostring(assert(ws, "no workspace selected").root)
 end
 
 --- 1. Resolve and return all the workspaces from user input specs

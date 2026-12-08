@@ -1,6 +1,6 @@
 local M = {}
 local VERSION = require "obsidian.version"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local config = require "obsidian.config"
 local sync_client = require "obsidian.sync.client"
 local runtime = require "obsidian.runtime"
@@ -156,7 +156,7 @@ function M.check()
       ok "configuration passed validation"
     end
     if setup_complete then
-      ok_f("dir: %s", api.resolve_workspace_dir())
+      ok_f("dir: %s", Workspace.dir())
     end
   end
 

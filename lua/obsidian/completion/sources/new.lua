@@ -5,7 +5,7 @@ local link_parser = require "obsidian.link.parser"
 local header = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
 local Note = require "obsidian.note"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 
 local M = {}
 
@@ -90,7 +90,7 @@ function M.process_completion(callback, request)
   local new_notes_opts = {}
 
   local source_path = vim.api.nvim_buf_get_name(request.bufnr)
-  local workspace_dir = api.resolve_workspace_dir(source_path)
+  local workspace_dir = Workspace.dir(source_path)
   local note = preview_note { id = term, template = Obsidian.opts.note.template, source_path = source_path }
   if note and note.id and string.len(note.id) > 0 then
     new_notes_opts[#new_notes_opts + 1] = { label = term, note = note, scope = "plain" }

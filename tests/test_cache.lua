@@ -135,7 +135,7 @@ T["cache backends"]["binds the store to the selected root, not the visible note"
     workspace.set(parent)
     -- Switch again before the parent's scheduled scan runs.
     workspace.set(child)
-    eq(true, workspace.dir() == parent.root)
+    eq(tostring(parent.root), workspace.dir())
     eq(false, cache.find_files {})
     eq(true, cache.is_enabled(nested))
     helpers.wait(cache.is_ready)

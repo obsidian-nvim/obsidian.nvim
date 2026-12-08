@@ -3,14 +3,14 @@ local rename = require "obsidian.lsp.handlers._rename"
 
 local search = obsidian.search
 local log = obsidian.log
-local api = obsidian.api
+local Workspace = obsidian.Workspace
 
 ---@param params lsp.RenameParams
 return function(params, handler, _)
   local new_name = params.newName
   local bufnr, position = rename.resolve_params(params)
   local source_path = vim.api.nvim_buf_get_name(bufnr)
-  local workspace_dir = api.resolve_workspace_dir(source_path)
+  local workspace_dir = Workspace.dir(source_path)
 
   local ok, error = pcall(vim.cmd.wall)
 

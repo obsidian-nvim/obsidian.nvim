@@ -2,6 +2,7 @@ local log = require "obsidian.log"
 local Note = require "obsidian.note"
 local picker = require "obsidian.picker"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local fs = require "obsidian.fs"
 
 local M = {}
@@ -51,10 +52,7 @@ local function resolve_bookmark(bookmark)
   if not bookmark.path or bookmark.path == "" then
     return nil
   end
-  local workspace_dir = api.resolve_workspace_dir()
-  if workspace_dir then
-    bookmark._path = tostring(workspace_dir / bookmark.path)
-  end
+  bookmark._path = vim.fs.normalize(vim.fs.joinpath(Workspace.dir(), bookmark.path))
   return bookmark._path
 end
 
@@ -215,15 +213,13 @@ end
 ---@return string?
 M.resolve_bookmark_file = function(opts)
   opts = opts or {}
-  local bookmark_file = api.resolve_workspace_dir() / ".obsidian" / "bookmarks.json"
+  local parent = vim.fs.joinpath(Workspace.dir(), ".obsidian")
+  local bookmark_file = vim.fs.joinpath(parent, "bookmarks.json")
 
-  if not bookmark_file:exists() then
+  if not vim.uv.fs_stat(bookmark_file) then
     if opts.create then
-      local parent = bookmark_file:parent()
-      if parent and not parent:exists() then
-        vim.fn.mkdir(tostring(parent), "p")
-      end
-      local f = io.open(tostring(bookmark_file), "w")
+      vim.fn.mkdir(parent, "p")
+      local f = io.open(bookmark_file, "w")
       if not f then
         log.err "failed to create bookmarks file"
         return
@@ -235,7 +231,7 @@ M.resolve_bookmark_file = function(opts)
       return
     end
   end
-  return tostring(bookmark_file)
+  return bookmark_file
 end
 
 ---@param create boolean

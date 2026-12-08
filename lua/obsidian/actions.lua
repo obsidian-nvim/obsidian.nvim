@@ -4,6 +4,7 @@ local Document = require "obsidian.parse.document"
 local Pos = require "obsidian.pos"
 local parse_block_id = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local log = require "obsidian.log"
 local uri = require "obsidian.uri"
 local compat = require "obsidian.compat"
@@ -720,7 +721,7 @@ end
 ---@param opts? { source_path: string|obsidian.Path|? }
 M.new_from_template = function(id, template, callback, opts)
   opts = opts or {}
-  local workspace = opts.source_path and api.find_workspace(opts.source_path) or nil
+  local workspace = opts.source_path and Workspace.find(opts.source_path) or nil
   local templates_dir = api.templates_dir(workspace)
   if not templates_dir then
     return log.err "Templates folder is not defined or does not exist"
@@ -1110,7 +1111,7 @@ end
 --- Pick a folder under the vault root.
 ---@param callback fun(directory: string, text: string)
 local function pick_folder(callback)
-  local root = tostring(api.resolve_workspace_dir())
+  local root = Workspace.dir()
   local choices = { { filename = root, text = "/" } }
 
   ---@diagnostic disable-next-line: param-type-mismatch

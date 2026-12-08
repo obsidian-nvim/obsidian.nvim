@@ -2,7 +2,7 @@
 local Picker = require "obsidian.picker"
 local Path = require "obsidian.path"
 local ut = require "obsidian.picker.util"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 
 ---@param entry string
 ---@return string, integer?, integer?
@@ -24,13 +24,13 @@ M.setup = function()
 
   mini_pick.registry.obsidian_files = function(call_opts)
     return mini_pick.builtin.files(call_opts, {
-      source = { cwd = tostring(api.resolve_workspace_dir()), name = "Obsidian Files" },
+      source = { cwd = Workspace.dir(), name = "Obsidian Files" },
     })
   end
 
   mini_pick.registry.obsidian_grep = function(call_opts)
     return mini_pick.builtin.grep_live(call_opts, {
-      source = { cwd = tostring(api.resolve_workspace_dir()), name = "Obsidian Grep" },
+      source = { cwd = Workspace.dir(), name = "Obsidian Grep" },
     })
   end
 end

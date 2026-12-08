@@ -1,6 +1,6 @@
 local completion = require "obsidian.completion.tags"
 local search = require "obsidian.search"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local tag_module = require "obsidian.tag"
 
 local M = {}
@@ -87,7 +87,7 @@ function M.process_completion(callback, request)
       isIncomplete = true,
       items = items,
     }
-  end, { dir = api.resolve_workspace_dir(vim.api.nvim_buf_get_name(request.bufnr)), match = "prefix" })
+  end, { dir = Workspace.dir(vim.api.nvim_buf_get_name(request.bufnr)), match = "prefix" })
 end
 
 return M

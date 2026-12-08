@@ -7,6 +7,7 @@ local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local search = require "obsidian.search"
 local cache = require "obsidian.cache"
@@ -221,7 +222,7 @@ local function make_block_completion_item(cc, range, placeholder, spec)
 end
 
 ---@param results obsidian.Note[]
----@param dir obsidian.Path
+---@param dir string
 ---@param note_opts obsidian.note.LoadOpts
 ---@param include_unmatched boolean|?
 ---@return obsidian.Note[]
@@ -236,7 +237,7 @@ local function include_loaded_notes(results, dir, note_opts, include_unmatched)
     if vim.api.nvim_buf_is_loaded(bufnr) then
       local path = vim.uv.fs_realpath(vim.fn.resolve(vim.api.nvim_buf_get_name(bufnr)))
       path = path and vim.fs.normalize(path)
-      if path and fs_util.is_subpath(path, tostring(dir)) and is_note(path) then
+      if path and fs_util.is_subpath(path, dir) and is_note(path) then
         local idx = path_to_idx[path]
         if not idx or vim.bo[bufnr].modified then
           local note = Note.from_buffer(bufnr, note_opts)
@@ -542,7 +543,7 @@ end
 ---@param query string
 local function process_heading_search(cc, query)
   local source_name = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local dir = api.resolve_workspace_dir(source_name ~= "" and source_name or nil)
+  local dir = Workspace.dir(source_name ~= "" and source_name or nil)
   local note_opts = { max_lines = ALL_LINES, collect_sections = true }
   local function finish(results)
     process_heading_search_results(cc, query, include_loaded_notes(results, dir, note_opts, true))
@@ -835,18 +836,18 @@ local function process_cached_search(cc)
   end
 
   local source_path = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local dir = api.resolve_workspace_dir(source_path ~= "" and source_path or nil)
+  local dir = Workspace.dir(source_path ~= "" and source_path or nil)
   if not cache.is_enabled(dir) then
     return false
   end
-  local workspace = api.find_workspace(dir)
+  local workspace = Workspace.find(dir)
   local templates_dir = api.templates_dir(workspace)
   local rows = cache.notes.all()
   local paths = {}
 
   for path in pairs(rows) do
     if
-      fs_util.is_subpath(path, tostring(dir))
+      fs_util.is_subpath(path, dir)
       and (not templates_dir or not fs_util.is_subpath(path, tostring(templates_dir)))
     then
       paths[#paths + 1] = path
@@ -916,7 +917,7 @@ function M.process_completion(completion_resolve_callback, request)
     search.find_notes_async(cc.search, function(results)
       process_search_results(cc, results)
     end, {
-      dir = api.resolve_workspace_dir(source_path),
+      dir = Workspace.dir(source_path),
       search = search_opts,
       notes = { collect_anchor_links = cc.anchor_link ~= nil, collect_blocks = cc.block_link ~= nil },
     })

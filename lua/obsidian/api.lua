@@ -42,6 +42,7 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 
 M.dir = fs.dir
 
+---@deprecated use `require("obsidian.workspace").options` instead.
 M._workspace_opts = Workspace.options
 
 --- Get the templates folder.
@@ -49,7 +50,7 @@ M._workspace_opts = Workspace.options
 ---@param workspace obsidian.Workspace?
 ---@return obsidian.Path|?
 M.templates_dir = function(workspace)
-  local opts = M._workspace_opts(workspace)
+  local opts = Workspace.options(workspace)
 
   if (not opts.templates.enabled) or opts.templates == nil or opts.templates.folder == nil then
     return nil
@@ -87,7 +88,7 @@ local function format_path(path, style, base_dir)
   if style == "absolute" then
     return rel_path
   elseif style == "relative" then
-    base_dir = base_dir or Workspace.buf_dir or M.resolve_workspace_dir()
+    base_dir = base_dir or Workspace.buf_dir or Workspace.dir()
     if base_dir == nil then
       return rel_path
     end
@@ -115,8 +116,16 @@ M.format_link = function(opts)
   end
 end
 
+---@deprecated use `require("obsidian.workspace").find` instead.
 M.find_workspace = Workspace.find
-M.resolve_workspace_dir = Workspace.dir
+
+---@deprecated use `require("obsidian.workspace").dir` for an absolute path string.
+---@param path string|obsidian.Path?
+---@return obsidian.Path
+M.resolve_workspace_dir = function(path)
+  vim.deprecate("api.resolve_workspace_dir", "Workspace.dir", "4.0.0", "obsidian.nvim")
+  return Path.new(Workspace.dir(path))
+end
 
 --- Get the current note from a buffer.
 ---
@@ -128,7 +137,7 @@ M.current_note = function(bufnr, opts)
   bufnr = bufnr or 0
   local Note = require "obsidian.note"
   local path = vim.api.nvim_buf_get_name(bufnr)
-  local workspace = M.find_workspace(path)
+  local workspace = Workspace.find(path)
   if not workspace or not is_note(path, workspace) then
     return nil
   end
@@ -513,12 +522,12 @@ M.create_new_note = function(location, callback, opts)
   local buffer_path = vim.api.nvim_buf_get_name(bufnr)
   local source_path = opts.source_path or (buffer_path ~= "" and buffer_path or nil)
   local action_opts = { source_path = source_path }
-  local workspace_dir = M.resolve_workspace_dir(source_path)
   local creation_location = location
   if source_path and (vim.startswith(location, "./") or vim.startswith(location, "../")) then
     local target = vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), location))
-    if fs_util.is_subpath(target, tostring(workspace_dir)) then
-      creation_location = assert(fs_util.relpath(tostring(workspace_dir), target))
+    local root = Workspace.dir(source_path)
+    if fs_util.is_subpath(target, root) then
+      creation_location = assert(fs_util.relpath(root, target))
       if not creation_location:find("/", 1, true) then
         creation_location = "/" .. creation_location
       end
@@ -531,9 +540,7 @@ M.create_new_note = function(location, callback, opts)
   elseif confirm == "Yes with Template" then
     require("obsidian.actions").new_from_template(creation_location, nil, on_created, action_opts)
   elseif confirm == "Yes as Unique Note" then
-    local unique_dir = Obsidian.opts.unique_note.folder and workspace_dir / Obsidian.opts.unique_note.folder
-      or workspace_dir
-    local note = require("obsidian.unique").new_unique_note(nil, { title = location, dir = unique_dir })
+    local note = require("obsidian.unique").new_unique_note(nil, { title = location, source_path = source_path })
     if note then
       on_created(note)
     end

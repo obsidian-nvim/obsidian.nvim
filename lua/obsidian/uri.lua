@@ -215,7 +215,7 @@ local function resolve_workspace(parsed)
     if not Path.new(parsed.path):is_absolute() then
       return "The path parameter must be absolute"
     end
-    local workspace = require("obsidian.api").find_workspace(parsed.path)
+    local workspace = Workspace.find(parsed.path)
     if not workspace then
       return ("Path is not inside a configured workspace: %s"):format(parsed.path)
     end

@@ -103,7 +103,7 @@ workspace_tests["commands and the picker use the explicitly selected workspace"]
     vim.cmd("edit " .. vim.fn.fnameescape(a .. "/note.md"))
     -- Model an already-attached note, independently of filetype autocmds.
     vim.b.obsidian_buffer = true
-    assert(require("obsidian.api").find_workspace(vim.api.nvim_buf_get_name(0)).name == "a")
+    assert(require("obsidian.workspace").find(vim.api.nvim_buf_get_name(0)).name == "a")
     vim.cmd("Obsidian workspace b")
     assert(Obsidian.workspace.name == "b")
 

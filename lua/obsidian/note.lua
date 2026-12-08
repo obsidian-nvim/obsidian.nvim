@@ -20,6 +20,7 @@ local block_ids = require "obsidian.parse.block_id"
 local fs = require "obsidian.fs"
 local text_insertion = require "obsidian.util.text_insertion"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
@@ -441,7 +442,7 @@ end
 ---@return obsidian.note.NoteCreationOpts The strategy to use for creating the note
 ---@private
 Note._get_creation_opts = function(opts, workspace)
-  local workspace_opts = api._workspace_opts(workspace)
+  local workspace_opts = Workspace.options(workspace)
   --- @type obsidian.note.NoteCreationOpts
   local ret = {
     notes_subdir = workspace_opts.notes_subdir,
@@ -524,9 +525,8 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
   end
 
   local id, dir = opts.id, opts.dir
-  local workspace = opts.source_path and api.find_workspace(opts.source_path) or nil
-  workspace = workspace or require("obsidian.workspace").current()
-  local workspace_opts = api._workspace_opts(workspace)
+  local workspace = (opts.source_path and Workspace.find(opts.source_path)) or Workspace.current()
+  local workspace_opts = Workspace.options(workspace)
   local creation_opts = Note._get_creation_opts(opts or {}, workspace)
   local workspace_dir = workspace.root
 

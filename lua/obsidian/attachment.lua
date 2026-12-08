@@ -1,6 +1,7 @@
 local M = {}
 local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
+local Workspace = require "obsidian.workspace"
 local link_parser = require "obsidian.link.parser"
 local uri = require "obsidian.uri"
 local log = require "obsidian.log"
@@ -35,7 +36,6 @@ M.is_attachment_filetype = M.is_attachment_path
 ---@param bufnr_or_filename integer|string|nil
 ---@return string
 M.destination_path = function(src, bufnr_or_filename)
-  local Path = require "obsidian.path"
   local attachment_folder = Obsidian.opts.attachments.folder
 
   if vim.startswith(src, "file:/") then
@@ -48,11 +48,9 @@ M.destination_path = function(src, bufnr_or_filename)
   ---@cast fname -nil
   if vim.startswith(attachment_folder, ".") then
     ---TODO: verify is obsidian buffer
-    local dirname = Path.new(vim.fs.dirname(fname))
-    return tostring(dirname / attachment_folder / src)
+    return vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(fname), attachment_folder, src))
   else
-    local workspace_dir = require("obsidian.api").resolve_workspace_dir(fname ~= "" and fname or nil)
-    return tostring(workspace_dir / attachment_folder / src)
+    return vim.fs.normalize(vim.fs.joinpath(Workspace.dir(fname ~= "" and fname or nil), attachment_folder, src))
   end
 end
 
@@ -108,7 +106,7 @@ local function resolve_context(opts)
   if not filename then
     filename = vim.api.nvim_buf_get_name(opts.bufnr or 0)
   end
-  local workspace_dir = tostring(require("obsidian.api").resolve_workspace_dir(filename ~= "" and filename or nil))
+  local workspace_dir = Workspace.dir(filename ~= "" and filename or nil)
   local source_dir = filename ~= "" and vim.fs.dirname(filename) or workspace_dir
   return filename, workspace_dir, source_dir
 end
@@ -369,15 +367,15 @@ local function resolve_declared_dst(dst, bufnr)
     dst = vim.uri_to_fname(dst)
   end
 
-  local root = require("obsidian.workspace").dir(vim.api.nvim_buf_get_name(bufnr or 0))
+  local root = Workspace.dir(vim.api.nvim_buf_get_name(bufnr or 0))
   local dst_path = Path.new(dst)
   if not dst_path:is_absolute() then
-    dst = tostring(root / dst)
+    dst = vim.fs.joinpath(root, dst)
   end
   ---@diagnostic disable-next-line: param-type-mismatch -- expand() without the list flag returns a string.
   dst = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dst), ":p"))
 
-  if not fs_util.is_subpath(dst, tostring(root)) then
+  if not fs_util.is_subpath(dst, root) then
     return nil, "Attachment destination must be inside vault: " .. dst
   end
 

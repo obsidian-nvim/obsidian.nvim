@@ -339,7 +339,7 @@ end
 ---@param path string|obsidian.Path?
 ---@return boolean
 function M.is_enabled(path)
-  return state ~= nil and (not path or is_in_vault(tostring(path))) and tostring(Workspace.dir(path)) == state.vault
+  return state ~= nil and (not path or is_in_vault(tostring(path))) and Workspace.dir(path) == state.vault
 end
 
 ---@param opts obsidian.picker.FindOpts?

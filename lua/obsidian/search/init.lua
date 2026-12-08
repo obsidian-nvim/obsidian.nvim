@@ -8,7 +8,6 @@ local async = require "obsidian.async"
 local fs = require "obsidian.fs"
 local filetypes = require "obsidian.filetypes"
 local gitignore = require("obsidian.lib.glob").gitignore
-local api = require "obsidian.api"
 local Workspace = require "obsidian.workspace"
 local tags = require "obsidian.tag"
 
@@ -153,10 +152,10 @@ end
 M.find_async = function(dir, term, opts, on_match, on_exit)
   local norm_dir = Path.new(dir or Workspace.dir()):resolve { strict = true }
   opts = vim.deepcopy(opts or {})
-  local workspace = Obsidian and api.find_workspace(norm_dir) or nil
+  local workspace = Obsidian and Workspace.find(norm_dir) or nil
 
   if workspace then
-    local workspace_opts = api._workspace_opts(workspace)
+    local workspace_opts = Workspace.options(workspace)
     local ignore_filters = workspace_opts.file and workspace_opts.file.ignore_filters or {}
     opts.exclude = opts.exclude or {}
     for _, pattern in ipairs(ignore_filters) do
@@ -296,7 +295,7 @@ end
 ---
 ---@param term string The term to search for
 ---@param callback fun(notes: obsidian.Note[])
----@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: obsidian.Path|? }|?
+---@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|? }|?
 M.find_notes_async = function(term, callback, opts)
   callback = vim.schedule_wrap(callback)
   async.run(function()
@@ -373,7 +372,7 @@ end
 --- (`includeexpr`, command-completion `customlist` functions).
 ---
 ---@param term string The term to search for
----@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: obsidian.Path|?, timeout: integer|? }
+---@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|?, timeout: integer|? }
 ---@return obsidian.Note[] notes always returns a list (empty on timeout)
 M.find_notes = function(term, opts)
   opts = opts or {}
@@ -405,8 +404,8 @@ M.find_blocks_async = function(term, callback, opts)
 
   local dir = opts.dir or Workspace.dir(opts.source_path)
   local dir_string = tostring(dir)
-  local workspace = assert(api.find_workspace(dir), "block search workspace is missing")
-  local workspace_opts = api._workspace_opts(workspace)
+  local workspace = assert(Workspace.find(dir), "block search workspace is missing")
+  local workspace_opts = Workspace.options(workspace)
   local note_opts = vim.tbl_extend("force", {}, opts.note_opts or {})
   note_opts.max_lines = note_opts.max_lines or 2147483647
   note_opts.collect_blocks = true
@@ -984,7 +983,7 @@ end
 --- Find all tags starting with the given search term(s).
 ---
 ---@param term string|string[] The search term.
----@param opts { search: obsidian.SearchOpts|?, timeout: integer|?, dir: obsidian.Path|?, match: "exact"|"subtree"|"prefix"|? }|?
+---@param opts { search: obsidian.SearchOpts|?, timeout: integer|?, dir: string|obsidian.Path|?, match: "exact"|"subtree"|"prefix"|? }|?
 ---@return obsidian.search.TagLocation[] tags always returns a list (empty on timeout)
 M.find_tags = function(term, opts)
   opts = opts or {}
@@ -1148,10 +1147,10 @@ end
 M.find_tags_async = function(term, callback, opts)
   callback = vim.schedule_wrap(callback)
   opts = opts or {}
-  local dir = opts.dir or api.resolve_workspace_dir()
+  local dir = opts.dir or Workspace.dir()
   local dir_string = tostring(dir)
-  local workspace = api.find_workspace(dir)
-  local workspace_opts = workspace and api._workspace_opts(workspace) or Obsidian.opts
+  local workspace = Workspace.find(dir)
+  local workspace_opts = Workspace.options(workspace)
   local max_lines = workspace_opts.search.max_lines
   if opts.search then
     scan_tags_async(function(locations, err)

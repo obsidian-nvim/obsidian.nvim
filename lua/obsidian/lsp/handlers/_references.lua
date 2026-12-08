@@ -2,6 +2,7 @@ local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Range = require "obsidian.range"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local Note = require "obsidian.note"
 local search = require "obsidian.search"
 local parse_block_id = require "obsidian.parse.block_id"
@@ -173,7 +174,7 @@ return function(link, opts, callback)
       return { line = cursor[1] - 1, character = cursor[2] }
     end)()
   local source_path = vim.api.nvim_buf_get_name(opts.bufnr)
-  opts.dir = opts.dir or api.resolve_workspace_dir(source_path)
+  opts.dir = opts.dir or Workspace.dir(source_path)
   opts.buf_dir = opts.buf_dir or (source_path ~= "" and vim.fs.dirname(source_path) or nil)
 
   local link_type

@@ -42,7 +42,7 @@ local function rename_note(file, dispatchers)
     old_path = vim.uri_to_fname(file.oldUri),
     new_path = new_path,
     include_file_rename = false,
-    dir = api.resolve_workspace_dir(new_path),
+    dir = obsidian.Workspace.dir(new_path),
   }, function(edit, meta)
     apply_reference_edit(edit, meta, "note", new_name, dispatchers)
   end)
@@ -71,7 +71,7 @@ local function rename_folder(file, dispatchers)
   rename.build_edit_for_paths(path_pairs, {
     include_file_rename = false,
     include_stem_refs = false,
-    dir = api.resolve_workspace_dir(new_folder),
+    dir = obsidian.Workspace.dir(new_folder),
   }, function(edit, meta)
     apply_reference_edit(edit, meta, "folder", new_folder.name or tostring(new_folder), dispatchers)
   end)

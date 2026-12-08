@@ -1,4 +1,5 @@
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local runtime = require "obsidian.runtime"
 local Path = require "obsidian.path"
 local search = require "obsidian.search"
@@ -6,9 +7,9 @@ local refs = require "obsidian.parse.refs"
 local log = require "obsidian.log"
 
 ---@param path? string|obsidian.Path
+---@param workspace_dir string
 local function open_in_app(path, workspace_dir)
-  workspace_dir = workspace_dir or api.resolve_workspace_dir()
-  local vault_name = vim.fs.basename(tostring(workspace_dir))
+  local vault_name = vim.fs.basename(workspace_dir)
   local open_func = Obsidian.opts.open.func
   ---@cast open_func -nil
   if not path then
@@ -52,7 +53,7 @@ return function(data)
   end
 
   local source_path = vim.api.nvim_buf_get_name(0)
-  local workspace_dir = api.resolve_workspace_dir(source_path ~= "" and source_path or nil)
+  local workspace_dir = Workspace.dir(source_path ~= "" and source_path or nil)
 
   if search_term and vim.trim(search_term) ~= "" then
     search.resolve_note_async(search_term, function(notes)
