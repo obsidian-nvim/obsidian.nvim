@@ -44,17 +44,12 @@ return {
   ---@field template string|?
   note = {
     template = (function()
-      local root
-      for _, path in ipairs(vim.api.nvim_list_runtime_paths()) do
-        if vim.endswith(path, "obsidian.nvim") then
-          root = path
-          break
-        end
-      end
+      local root = require("obsidian.runtime").get_plugin_dir()
       if not root then
         return nil
       end
-      return vim.fs.joinpath(root, "data/default_template.md")
+      local template = vim.fs.joinpath(root, "data/default_template.md")
+      return vim.uv.fs_stat(template) and template or nil
     end)(),
   },
 
@@ -94,7 +89,7 @@ return {
   ---@field time_format string
   --- A map for custom variables, the key should be the variable and the value a function.
   --- Functions are called with obsidian.TemplateContext objects and optional suffix strings.
-  --- See: https://github.com/obsidian-nvim/obsidian.nvim/wiki/Template#substitutions
+  --- See: https://obsidian-nvim.github.io/obsidian.nvim/Template#substitutions
   ---@field substitutions table<string, string|fun(ctx: obsidian.TemplateContext, suffix: string|?):string|?>
   ---@field customizations table<string, obsidian.config.CustomTemplateOpts>|?
   templates = {
@@ -221,8 +216,8 @@ return {
 
   ---@class obsidian.config.UIOpts
   ---
-  ---@field enable boolean|?
   ---@field enabled boolean|?
+  ---@field enable boolean|? Legacy alias for enabled
   ---@field ignore_conceal_warn boolean|?
   ---@field update_debounce integer|?
   ---@field max_file_length integer|?
@@ -235,7 +230,7 @@ return {
   ---@field block_ids obsidian.config.UIStyleSpec|?
   ---@field hl_groups table<string, table>|?
   ui = {
-    enable = true,
+    enabled = true,
     ignore_conceal_warn = false,
     update_debounce = 200,
     max_file_length = 5000,
@@ -295,7 +290,7 @@ return {
 
   ---@class obsidian.config.AttachmentsOpts
   ---
-  ---Default folder to save images to, relative to the vault root (/) or current dir (.), see https://github.com/obsidian-nvim/obsidian.nvim/wiki/Images#change-image-save-location
+  ---Default folder to save images to, relative to the vault root (/) or current dir (.), see https://obsidian-nvim.github.io/obsidian.nvim/Attachment#options
   ---@field folder? string
   ---
   ---Default name for pasted images
@@ -381,7 +376,7 @@ return {
   ---@field pre_write_note? fun(note: obsidian.Note)
   ---
   ---Runs after adding an attachment.
-  ---@field add_attachment? fun(path: string, ctx: obsidian.AddAttachmentContext)
+  ---@field add_attachment? fun(path: string, ctx: obsidian.attachment.AddContext)
   ---
   ---Runs anytime the workspace is set/changed.
   ---@field post_set_workspace? fun(workspace: obsidian.Workspace)
@@ -390,10 +385,10 @@ return {
   ---@class obsidian.config.ResolverConfig
   ---
   ---Resolve an attachment source before `actions.add_attachment` copies/downloads it.
-  ---@field attachment? obsidian.Resolver
+  ---@field attachment? obsidian.resolver.Resolver
   ---
   ---Resolve a date before date-based actions, such as `daily.pick`, continue.
-  ---@field date? obsidian.Resolver
+  ---@field date? obsidian.resolver.Resolver
   ---
   ---Build serializable LSP inlay hints for a note.
   ---@field hints? obsidian.resolver.Hints

@@ -2,6 +2,7 @@ local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Range = require "obsidian.range"
 local uri = require "obsidian.uri"
+local filetypes = require "obsidian.filetypes"
 local log = require "obsidian.log"
 local search = require "obsidian.search"
 local parse_refs = require "obsidian.parse.refs"
@@ -39,13 +40,13 @@ end
 -- For example, "󰄱" is turned into "1\1\15".
 -- TODO: if we knew how to un-mangle the conceal char we wouldn't need the cache.
 
----@type table<integer, table<integer, table<integer, ExtMark>>>
+---@type table<integer, table<integer, table<integer, obsidian.ui.ExtMark>>>
 M._buf_mark_cache = vim.defaulttable()
 
 ---@param bufnr integer
 ---@param ns_id integer
 ---@param mark_id integer
----@return ExtMark|?
+---@return obsidian.ui.ExtMark|?
 local function cache_get(bufnr, ns_id, mark_id)
   local buf_ns_cache = M._buf_mark_cache[bufnr][ns_id]
   return buf_ns_cache[mark_id]
@@ -53,8 +54,8 @@ end
 
 ---@param bufnr integer
 ---@param ns_id integer
----@param mark ExtMark
----@return ExtMark|?
+---@param mark obsidian.ui.ExtMark
+---@return obsidian.ui.ExtMark|?
 local function cache_set(bufnr, ns_id, mark)
   assert(mark.id ~= nil, "")
   M._buf_mark_cache[bufnr][ns_id][mark.id] = mark
@@ -73,11 +74,11 @@ local function cache_clear(bufnr, ns_id)
   M._buf_mark_cache[bufnr][ns_id] = {}
 end
 
----@class ExtMark
+---@class obsidian.ui.ExtMark
 ---@field id integer|? ID of the mark, only set for marks that are actually materialized in the buffer.
 ---@field row integer 0-based row index to place the mark.
 ---@field col integer 0-based col index to place the mark.
----@field opts ExtMarkOpts Optional parameters passed directly to `nvim_buf_set_extmark()`.
+---@field opts obsidian.ui.ExtMarkOpts Optional parameters passed directly to `nvim_buf_set_extmark()`.
 local ExtMark = {}
 ExtMark.__index = ExtMark
 
@@ -87,7 +88,7 @@ end
 
 M.ExtMark = ExtMark
 
----@class ExtMarkOpts
+---@class obsidian.ui.ExtMarkOpts
 ---@field end_row integer
 ---@field end_col integer
 ---@field conceal string|?
@@ -105,7 +106,7 @@ end
 M.ExtMarkOpts = ExtMarkOpts
 
 ---@param data table
----@return ExtMarkOpts
+---@return obsidian.ui.ExtMarkOpts
 ExtMarkOpts.from_tbl = function(data)
   local self = {}
   self.end_row = data.end_row
@@ -116,7 +117,7 @@ ExtMarkOpts.from_tbl = function(data)
   return setmetatable(self, ExtMarkOpts)
 end
 
----@param self ExtMarkOpts
+---@param self obsidian.ui.ExtMarkOpts
 ---@return table
 ExtMarkOpts.to_tbl = function(self)
   return {
@@ -131,8 +132,8 @@ end
 ---@param id integer|?
 ---@param row integer
 ---@param col integer
----@param opts ExtMarkOpts
----@return ExtMark
+---@param opts obsidian.ui.ExtMarkOpts
+---@return obsidian.ui.ExtMark
 ExtMark.new = function(id, row, col, opts)
   local self = {}
   self.id = id
@@ -143,10 +144,10 @@ ExtMark.new = function(id, row, col, opts)
 end
 
 ---Materialize the ExtMark if needed. After calling this the 'id' will be set if it wasn't already.
----@param self ExtMark
+---@param self obsidian.ui.ExtMark
 ---@param bufnr integer
 ---@param ns_id integer
----@return ExtMark
+---@return obsidian.ui.ExtMark
 ExtMark.materialize = function(self, bufnr, ns_id)
   if self.id == nil then
     self.id = vim.api.nvim_buf_set_extmark(bufnr, ns_id, self.row, self.col, self.opts:to_tbl())
@@ -155,7 +156,7 @@ ExtMark.materialize = function(self, bufnr, ns_id)
   return self
 end
 
----@param self ExtMark
+---@param self obsidian.ui.ExtMark
 ---@param bufnr integer
 ---@param ns_id integer
 ---@return boolean
@@ -173,7 +174,7 @@ end
 ---@param ns_id integer
 ---@param region_start integer|integer[]|?
 ---@param region_end integer|integer[]|?
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 ExtMark.collect = function(bufnr, ns_id, region_start, region_end)
   region_start = region_start and region_start or 0
   region_end = region_end and region_end or -1
@@ -211,10 +212,10 @@ ExtMark.clear_line = function(bufnr, ns_id, line)
   return ExtMark.clear_range(bufnr, ns_id, line, line + 1)
 end
 
----@param marks ExtMark[]
+---@param marks obsidian.ui.ExtMark[]
 ---@param lnum integer
 ---@param ui_opts obsidian.config.UIOpts
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 local function get_line_check_extmarks(marks, line, lnum, ui_opts)
   local task = parse_tasks.extract(line)[1]
   if task then
@@ -254,10 +255,10 @@ local function get_line_check_extmarks(marks, line, lnum, ui_opts)
   return marks
 end
 
----@param marks ExtMark[]
+---@param marks obsidian.ui.ExtMark[]
 ---@param lnum integer
 ---@param ui_opts obsidian.config.UIOpts
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
   local reference_text = assert(ui_opts.reference_text, "ui reference_text options are required")
   local external_link_icon = assert(ui_opts.external_link_icon, "ui external_link_icon options are required")
@@ -266,11 +267,13 @@ local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
   local matches = {}
   for _, ref in ipairs(parse_refs.extract(line, { lexical = true })) do
     if ref.kind ~= "footnote" then
+      local size = ref.label and (ref.label:match "^%d+%%?$" or ref.label:match "^%d+x%d+$")
       matches[#matches + 1] = {
         ref.range.start_col + (ref.embed and 2 or 1),
         ref.range.end_col,
         ref.kind,
         ref.label ~= nil,
+        ref.kind == "wiki" and ref.embed and filetypes.is_attachment(ref.target) and size ~= nil,
       }
     end
   end
@@ -283,8 +286,8 @@ local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
   end
 
   for _, match in ipairs(matches) do
-    local m_start, m_end, m_type, has_alias = unpack(match)
-    if m_type == "wiki" and has_alias then
+    local m_start, m_end, m_type, has_alias, has_attachment_size = unpack(match)
+    if m_type == "wiki" and has_alias and not has_attachment_size then
       -- Reference of the form [[xxx|yyy]]
       local pipe_loc = string.find(line, "|", m_start, true)
       assert(pipe_loc, "")
@@ -323,8 +326,8 @@ local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
         }
       )
     elseif m_type == "wiki" then
-      -- Reference of the form [[xxx]]
-      -- Conceal the opening '[['
+      -- Conceal brackets and, for attachment embeds, the size suffix rather than the filename.
+      local pipe_loc = has_attachment_size and string.find(line, "|", m_start, true)
       marks[#marks + 1] = ExtMark.new(
         nil,
         lnum,
@@ -335,23 +338,54 @@ local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
           conceal = "",
         }
       )
-      -- Highlight the ref 'xxx'
       marks[#marks + 1] = ExtMark.new(
         nil,
         lnum,
         to_int(m_start + 1),
         ExtMarkOpts.from_tbl {
           end_row = lnum,
-          end_col = to_int(m_end - 2),
+          end_col = to_int(pipe_loc and pipe_loc - 1 or m_end - 2),
           hl_group = reference_text.hl_group,
           spell = false,
         }
       )
-      -- Conceal the closing ']]'
       marks[#marks + 1] = ExtMark.new(
         nil,
         lnum,
-        to_int(m_end - 2),
+        to_int(pipe_loc and pipe_loc - 1 or m_end - 2),
+        ExtMarkOpts.from_tbl {
+          end_row = lnum,
+          end_col = to_int(m_end),
+          conceal = "",
+        }
+      )
+    elseif m_type == "autolink" then
+      -- CommonMark URI autolink of the form <https://example.com>
+      marks[#marks + 1] = ExtMark.new(
+        nil,
+        lnum,
+        to_int(m_start - 1),
+        ExtMarkOpts.from_tbl {
+          end_row = lnum,
+          end_col = to_int(m_start),
+          conceal = "",
+        }
+      )
+      marks[#marks + 1] = ExtMark.new(
+        nil,
+        lnum,
+        to_int(m_start),
+        ExtMarkOpts.from_tbl {
+          end_row = lnum,
+          end_col = to_int(m_end - 1),
+          hl_group = reference_text.hl_group,
+          spell = false,
+        }
+      )
+      marks[#marks + 1] = ExtMark.new(
+        nil,
+        lnum,
+        to_int(m_end - 1),
         ExtMarkOpts.from_tbl {
           end_row = lnum,
           end_col = to_int(m_end),
@@ -454,10 +488,10 @@ local function get_line_ref_extmarks(marks, line, lnum, ui_opts)
   return marks
 end
 
----@param marks ExtMark[]
+---@param marks obsidian.ui.ExtMark[]
 ---@param lnum integer
 ---@param ui_opts obsidian.config.UIOpts
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 local function get_line_highlight_extmarks(marks, line, lnum, ui_opts)
   local highlight_text = assert(ui_opts.highlight_text, "ui highlight_text options are required")
   local matches = search.find_highlight(line)
@@ -503,7 +537,7 @@ end
 
 ---@param lnum integer
 ---@param ui_opts obsidian.config.UIOpts
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 local get_line_marks = function(line, lnum, ui_opts)
   local marks = {}
   get_line_check_extmarks(marks, line, lnum, ui_opts)
@@ -513,7 +547,7 @@ local get_line_marks = function(line, lnum, ui_opts)
 end
 
 ---@param document obsidian.parse.Document
----@return ExtMark[]
+---@return obsidian.ui.ExtMark[]
 local function filter_excluded_marks(marks, document)
   local result = {}
   for _, mark in ipairs(marks) do
@@ -533,7 +567,7 @@ local function update_extmarks(bufnr, ns_id, ui_opts)
   local n_marks_cleared = 0
 
   -- Collect all current marks, grouped by line.
-  ---@type table<integer, ExtMark[]>
+  ---@type table<integer, obsidian.ui.ExtMark[]>
   local cur_marks_by_line = vim.defaulttable()
   for mark in iter(ExtMark.collect(bufnr, ns_id)) do
     local cur_line_marks = cur_marks_by_line[mark.row]
@@ -586,7 +620,7 @@ end
 ---@param bufnr integer|?
 ---@return boolean
 local function should_update(ui_opts, bufnr)
-  if ui_opts.enable == false then
+  if ui_opts.enabled == false then
     return false
   end
 
@@ -639,7 +673,7 @@ end
 ---@param workspace obsidian.Workspace
 ---@param ui_opts obsidian.config.UIOpts
 M.setup = function(workspace, ui_opts)
-  if ui_opts.enable == false then
+  if ui_opts.enabled == false then
     return
   end
 
@@ -661,7 +695,7 @@ M.setup = function(workspace, ui_opts)
             .. "but you have 'conceallevel' set to '%s'.\n"
             .. "See https://github.com/epwalsh/obsidian.nvim/issues/286 for more details.\n"
             .. "If you don't want Obsidian's additional UI features, you can disable them and suppress "
-            .. "this warning by setting 'ui.enable = false' in your Obsidian nvim config.",
+            .. "this warning by setting 'ui.enabled = false' in your Obsidian nvim config.",
           conceallevel
         )
       end

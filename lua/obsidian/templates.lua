@@ -1,6 +1,7 @@
 local Path = require "obsidian.path"
 local Note = require "obsidian.note"
 local util = require "obsidian.util"
+local fs = require "obsidian.fs"
 local api = require "obsidian.api"
 
 local M = {}
@@ -43,42 +44,64 @@ end
 --- Substitute variables inside the given text.
 ---
 ---@param text string
----@param ctx obsidian.TemplateContext
+---@param ctx obsidian.templates.Context
 ---
 ---@return string
 M.substitute_template_variables = function(text, ctx)
   local methods = vim.deepcopy(Obsidian.opts.templates.substitutions or {})
 
-  -- Replace known variables.
-  for key, subst in pairs(methods) do
-    local key_pattern = vim.pesc(key)
-    if type(subst) == "string" then
-      text = string.gsub(text, "{{" .. key_pattern .. "}}", subst)
+  local result = {}
+  local pos = 1
+  while pos <= #text do
+    local open = text:find("{{", pos, true)
+    local escaped_open = text:find("\\{{", pos, true)
+    local escaped_close = text:find("\\}}", pos, true)
+    local escaped = escaped_open and (not escaped_close or escaped_open < escaped_close) and escaped_open
+      or escaped_close
+    if escaped and (not open or escaped <= open) then
+      result[#result + 1] = text:sub(pos, escaped - 1)
+      result[#result + 1] = text:sub(escaped + 1, escaped + 2)
+      pos = escaped + 3
+    elseif open then
+      local close = text:find("}}", open + 2, true)
+      if not close or close == open + 2 then
+        result[#result + 1] = text:sub(pos, open + 1)
+        pos = open + 2
+      else
+        result[#result + 1] = text:sub(pos, open - 1)
+        local raw = text:sub(open, close + 1)
+        local key = vim.trim(text:sub(open + 2, close - 1))
+        local subst = methods[key]
+        local suffix
+        if subst == nil then
+          local name, arg = key:match "^([^:]+):(.*)$"
+          if name and type(methods[name]) == "function" then
+            subst = methods[name]
+            suffix = vim.trim(arg or "")
+          end
+        end
+        local value
+        if type(subst) == "function" then
+          value = subst(ctx, suffix)
+        elseif type(subst) == "string" then
+          value = subst
+        else
+          value = api.input(string.format("Enter value for '%s' (<cr> to skip): ", key))
+        end
+        result[#result + 1] = value and #value > 0 and value or raw
+        pos = close + 2
+      end
     else
-      text = string.gsub(text, "{{" .. key_pattern .. ":([^}]*)}}", function(suffix)
-        return subst(ctx, vim.trim(suffix))
-      end)
-      text = string.gsub(text, "{{" .. key_pattern .. "}}", function()
-        return subst(ctx)
-      end)
+      result[#result + 1] = text:sub(pos)
+      break
     end
   end
-
-  -- Find unknown variables and prompt for them.
-  for m_start, m_end in util.gfind(text, "{{[^}]+}}") do
-    local key = vim.trim(string.sub(text, m_start + 2, m_end - 2))
-    local value = api.input(string.format("Enter value for '%s' (<cr> to skip): ", key))
-    if value and string.len(value) > 0 then
-      text = string.sub(text, 1, m_start - 1) .. value .. string.sub(text, m_end + 1)
-    end
-  end
-
-  return text
+  return table.concat(result)
 end
 
 --- Clone template to a new note.
 ---
----@param ctx obsidian.CloneTemplateContext
+---@param ctx obsidian.templates.CloneContext
 ---
 ---@return obsidian.Note
 M.clone_template = function(ctx)
@@ -87,23 +110,22 @@ M.clone_template = function(ctx)
 
   local template_path = M.resolve_template(ctx.template_name, ctx.templates_dir)
 
-  local template_file, read_err = io.open(tostring(template_path), "r")
-  if not template_file then
+  local template, read_err = fs.read_file(template_path)
+  if not template then
     error(string.format("Unable to read template at '%s': %s", template_path, tostring(read_err)))
   end
 
-  local note_file, write_err = io.open(tostring(note_path), "w")
+  local note_file, write_err = io.open(tostring(note_path), "wb")
   if not note_file then
     error(string.format("Unable to write note at '%s': %s", note_path, tostring(write_err)))
   end
 
-  for line in template_file:lines "L" do
-    ---@cast line string
-    line = M.substitute_template_variables(line, ctx)
-    note_file:write(line)
+  -- Substitute per line without changing the original line endings.
+  for line in template:gmatch "[^\n]*\n?" do
+    if line ~= "" then
+      note_file:write(M.substitute_template_variables(line, ctx))
+    end
   end
-
-  assert(template_file:close())
   assert(note_file:close())
 
   local new_note = Note.from_file(note_path)
@@ -125,7 +147,7 @@ end
 
 ---Insert a template at the given location.
 ---
----@param ctx obsidian.InsertTemplateContext
+---@param ctx obsidian.templates.InsertContext
 ---
 ---@return obsidian.Note
 M.insert_template = function(ctx)
@@ -138,30 +160,23 @@ M.insert_template = function(ctx)
 
   ---@type string[]
   local template_lines = {}
-  local template_file = io.open(tostring(template_path), "r")
-  if template_file then
-    local lines = template_file:lines()
-    for line in lines do
-      ---@cast line string
-      local new_lines = M.substitute_template_variables(line, ctx)
-      if string.find(new_lines, "[\r\n]") then
-        local line_start = 1
-        for line_end in util.gfind(new_lines, "[\r\n]") do
-          local new_line = string.sub(new_lines, line_start, line_end - 1)
-          table.insert(template_lines, new_line)
-          line_start = line_end + 1
-        end
-        local last_line = string.sub(new_lines, line_start)
-        if string.len(last_line) > 0 then
-          table.insert(template_lines, last_line)
-        end
-      else
-        table.insert(template_lines, new_lines)
+  local lines = assert(fs.read_lines(template_path))
+  for _, line in ipairs(lines) do
+    local new_lines = M.substitute_template_variables(line, ctx)
+    if string.find(new_lines, "[\r\n]") then
+      local line_start = 1
+      for line_end in util.gfind(new_lines, "[\r\n]") do
+        local new_line = string.sub(new_lines, line_start, line_end - 1)
+        table.insert(template_lines, new_line)
+        line_start = line_end + 1
       end
+      local last_line = string.sub(new_lines, line_start)
+      if string.len(last_line) > 0 then
+        table.insert(template_lines, last_line)
+      end
+    else
+      table.insert(template_lines, new_lines)
     end
-    template_file:close()
-  else
-    error(string.format("Template file '%s' not found", template_path))
   end
 
   local insert_note = Note.from_lines(template_lines)

@@ -1,3 +1,10 @@
+---
+title: "Images"
+tags:
+  - editor
+  - attachments
+---
+
 ## Inline Image viewing
 
 The only image viewing backend that is well tested and supported is [snacks.image](https://github.com/folke/snacks.nvim/blob/main/docs/image.md), and for extra info there's work being done that will give neovim an native [API rendering images](https://github.com/neovim/neovim/pull/31399), so eventually we will just move to that.
@@ -11,7 +18,7 @@ require("snacks").setup {
   image = {
     resolve = function(path, src)
       local api = require "obsidian.api"
-      if api.path_is_note(path) then
+      if require("obsidian.filetypes").is_note(path) then
         return api.resolve_attachment_path(src)
       end
     end,
@@ -42,3 +49,7 @@ require("obsidian").setup {
 ```
 
 The general principle to keep in mind is you want to use the encoded base name for compatibility for snacks.nvim and obsidian app.
+
+## See also
+
+[[Attachment]] · [[Embeds]] · [[Open]]

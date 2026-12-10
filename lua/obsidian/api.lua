@@ -5,6 +5,8 @@ local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
+local fs = require "obsidian.fs"
+local is_note = require("obsidian.filetypes").is_note
 local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
 local string, table = string, table
@@ -16,7 +18,29 @@ local parse_refs = require "obsidian.parse.refs"
 local parse_tags = require "obsidian.parse.tags"
 local parse_tasks = require "obsidian.parse.line.tasks"
 
-M.dir = require("obsidian.fs").dir
+---@class obsidian.link.FormatLinkOpts : obsidian.link.LinkCreationOpts
+---@field path string
+---@field dir? string|obsidian.Path Base directory for relative links.
+
+---@alias obsidian.NoteCreationReference obsidian.api.NoteCreationReference
+---@class obsidian.api.NoteCreationReference
+---@field filename string
+---@field lnum integer
+---@field col integer
+---@field raw string
+
+---@alias obsidian.Selection obsidian.api.Selection
+---@class obsidian.api.Selection
+---@field lines string[]
+---@field selection string
+---@field csrow integer
+---@field cerow integer
+---@field cecol integer
+---@field cscol integer
+
+---@alias obsidian.selection obsidian.api.Selection
+
+M.dir = fs.dir
 
 --- Get the normalized options for a workspace without changing the active workspace.
 ---@param workspace obsidian.Workspace|?
@@ -30,20 +54,6 @@ M._workspace_opts = function(workspace)
   local overrides = workspace.overrides or {}
   ---@cast overrides obsidian.config
   return config.normalize(overrides, Obsidian._opts)
-end
-
---- TODO: will not work if plugin is managed by nix
----
----@return obsidian.Path|?
-M.docs_dir = function()
-  local info = M.get_plugin_info "obsidian.nvim"
-  if not info then
-    return
-  end
-
-  ---@type obsidian.Path
-  local dir = Path.new(info.path) / "docs"
-  return dir
 end
 
 --- Get the templates folder.
@@ -73,39 +83,8 @@ M.templates_dir = function(workspace)
   return nil
 end
 
---- Check if a path represents a note in the workspace.
----
----@param path string|obsidian.Path
----@param workspace obsidian.Workspace|?
----
----@return boolean
-M.path_is_note = function(path, workspace)
-  path = Path.new(path):resolve()
-  workspace = workspace or Obsidian.workspace
-
-  local in_vault = fs_util.is_subpath(path.filename, tostring(workspace.root))
-  if not in_vault then
-    return false
-  end
-
-  -- Check file extension instead of vim.filetype.match to avoid fast event
-  -- context issues. vim.filetype.match calls getenv() which is not allowed in
-  -- completion context.
-  local extension = tostring(path):match "%.([^%.]+)$"
-  if not vim.list_contains({ "md", "markdown", "qmd", "base" }, extension) then
-    return false
-  end
-
-  -- Ignore markdown files in the templates directory.
-  local templates_dir = M.templates_dir(workspace)
-  if templates_dir ~= nil then
-    if templates_dir:is_parent_of(path) then
-      return false
-    end
-  end
-
-  return true
-end
+---@deprecated use `require("obsidian.filetypes").is_note` instead.
+M.path_is_note = is_note
 
 ---@param path string
 ---@param style obsidian.link.LinkFormat?
@@ -132,10 +111,6 @@ local function format_path(path, style, base_dir)
     return vim.fs.basename(path)
   end
 end
-
----@class obsidian.link.FormatLinkOpts : obsidian.link.LinkCreationOpts
----@field path string
----@field dir? string|obsidian.Path Base directory for relative links.
 
 ---@param opts obsidian.link.FormatLinkOpts
 ---@return string
@@ -200,14 +175,10 @@ M.current_note = function(bufnr, opts)
   local Note = require "obsidian.note"
   local path = vim.api.nvim_buf_get_name(bufnr)
   local workspace = M.find_workspace(path)
-  if not workspace or not M.path_is_note(path, workspace) then
+  if not workspace or not is_note(path, workspace) then
     return nil
   end
 
-  opts = opts or {}
-  if not opts.max_lines then
-    opts.max_lines = Obsidian.opts.search.max_lines
-  end
   return Note.from_buffer(bufnr, opts)
 end
 
@@ -289,7 +260,7 @@ M.cursor_tag = function(bufnr, position)
   if type(cword) ~= "string" then
     return nil
   end
-  local note = Note.from_buffer(bufnr, { max_lines = 100 })
+  local note = Note.from_buffer(bufnr)
   local context = document:context_at(Pos.new(row, cur_col))
   if context.frontmatter and note and vim.list_contains(note.tags, cword) then
     return cword
@@ -422,7 +393,7 @@ local function normalize_range(range)
   end
 end
 
----@param entry obsidian.PickerEntry|vim.quickfix.entry
+---@param entry obsidian.picker.Entry|vim.quickfix.entry
 ---@return obsidian.Range|?
 local function entry_range(entry)
   local range = rawget(entry, "range")
@@ -447,17 +418,11 @@ local function entry_range(entry)
   end
 end
 
----@class obsidian.NoteCreationReference
----@field filename string
----@field lnum integer
----@field col integer
----@field raw string
-
 --- Prompt to create a new note when a link target does not exist.
 ---
 ---@param location string Note id or path.
 ---@param callback (fun(locations: lsp.Location[]|nil)|nil)?
----@param opts { range: [integer, integer]|?, label: string|?, bufnr: integer|?, cursor_row: integer|?, anchor: string|?, block: string|?, references: obsidian.NoteCreationReference[]|?, source_path: string|? }|?
+---@param opts { range: [integer, integer]|?, label: string|?, bufnr: integer|?, cursor_row: integer|?, anchor: string|?, block: string|?, references: obsidian.api.NoteCreationReference[]|?, source_path: string|? }|?
 M.create_new_note = function(location, callback, opts)
   opts = opts or {}
   local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
@@ -491,7 +456,7 @@ M.create_new_note = function(location, callback, opts)
   end
 
   ---@param note obsidian.Note
-  ---@param reference obsidian.NoteCreationReference
+  ---@param reference obsidian.api.NoteCreationReference
   ---@return string?
   local function format_reference(note, reference)
     local parsed = parse_refs.extract(reference.raw or "")[1]
@@ -549,7 +514,7 @@ M.create_new_note = function(location, callback, opts)
           local was_loaded = existing_bufnr ~= -1 and vim.api.nvim_buf_is_loaded(existing_bufnr)
           state = {
             bufnr = was_loaded and existing_bufnr or nil,
-            lines = not was_loaded and vim.fn.readfile(filename) or nil,
+            lines = not was_loaded and assert(fs.read_lines(filename)) or nil,
             changed = false,
           }
           buffers[filename] = state
@@ -583,7 +548,7 @@ M.create_new_note = function(location, callback, opts)
     -- frontmatter or other generated content.
     for filename, state in pairs(buffers) do
       if state.changed and not state.bufnr then
-        vim.fn.writefile(state.lines, filename)
+        fs.write_file(filename, table.concat(state.lines, "\n") .. "\n")
       end
     end
   end
@@ -629,7 +594,7 @@ M.create_new_note = function(location, callback, opts)
 end
 
 --- Open a quickfix entry in buffer, with open strategy
----@param entry obsidian.PickerEntry|vim.quickfix.entry|string
+---@param entry obsidian.picker.Entry|vim.quickfix.entry|string
 ---@param cmd string?
 ---@return integer
 M.open_note = function(entry, cmd)
@@ -683,19 +648,11 @@ end
 --- text api ---
 ----------------
 
----@class obsidian.selection
----@field lines string[]
----@field selection string
----@field csrow integer
----@field cerow integer
----@field cecol integer
----@field cscol integer
-
 --- Get the current visual selection of text and exit visual mode.
 ---
 ---@param opts { strict: boolean|? }|?
 ---
----@return obsidian.selection|?
+---@return obsidian.api.Selection|?
 M.get_visual_selection = function(opts)
   opts = opts or {}
   -- Adapted from fzf-lua:
@@ -712,10 +669,6 @@ M.get_visual_selection = function(opts)
     -- if we are in visual mode use the live position
     _, csrow, cscol, _ = unpack(vim.fn.getpos ".")
     _, cerow, cecol, _ = unpack(vim.fn.getpos "v")
-    if mode == "V" then
-      -- visual line doesn't provide columns
-      cscol, cecol = 0, 999
-    end
     -- exit visual mode
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", true)
   else
@@ -741,39 +694,39 @@ M.get_visual_selection = function(opts)
   -- When the whole line is selected via visual line mode ("V"), cscol / cecol will be equal to "v:maxcol"
   -- for some odd reason. So change that to what they should be here. See ':h getpos' for more info.
   local maxcol = vim.api.nvim_get_vvar "maxcol"
-  if cscol == maxcol then
-    cscol = vim.fn.strlen(lines[1] or "")
-  end
-  if cecol == maxcol then
+  if mode == "V" then
+    -- visual line doesn't provide columns
+    cscol = 1
     cecol = vim.fn.strlen(lines[#lines] or "")
+    if cecol < 1 then
+      cecol = 1
+    end
+  else
+    if cscol == maxcol then
+      cscol = vim.fn.strlen(lines[1] or "")
+      if cscol < 1 then
+        cscol = 1
+      end
+    end
+    if cecol == maxcol then
+      cecol = vim.fn.strlen(lines[#lines] or "")
+      if cecol < 1 then
+        cecol = 1
+      end
+    end
   end
 
-  -- Use nvim_buf_get_text which properly handles UTF-8 byte positions
-  -- getpos() returns byte-indexed positions (1-indexed)
-  -- Visual selection is inclusive, so cecol points to the last selected byte
-  -- But if that byte is the start of a multi-byte UTF-8 character, we need all its bytes
+  -- Use nvim_buf_get_text which properly handles UTF-8 byte positions.
+  -- getpos() returns byte-indexed positions (1-indexed). Visual selection is
+  -- inclusive, so cecol points to the first byte of the last selected
+  -- character; advance past the full character for the exclusive end.
   local bufnr = vim.api.nvim_get_current_buf()
 
   local line = vim.api.nvim_buf_get_lines(bufnr, cerow - 1, cerow, false)[1]
 
-  -- Calculate the end position for text extraction (needs to account for UTF-8)
   local end_col_for_extraction = cecol
-  if line and cecol <= #line then
-    local byte = line:byte(cecol)
-    if byte then
-      -- Determine UTF-8 character byte length
-      local char_bytes = 1
-      if byte >= 240 then -- 11110xxx: 4-byte char
-        char_bytes = 4
-      elseif byte >= 224 then -- 1110xxxx: 3-byte char
-        char_bytes = 3
-      elseif byte >= 192 then -- 110xxxxx: 2-byte char
-        char_bytes = 2
-        -- else: 0xxxxxxx (1-byte) or 10xxxxxx (continuation byte, shouldn't happen)
-      end
-      -- Move end position to point AFTER the last byte of this character (exclusive end)
-      end_col_for_extraction = cecol + char_bytes
-    end
+  if line and cecol >= 1 and cecol <= #line then
+    end_col_for_extraction = cecol + vim.str_utf_end(line, cecol) + 1
   end
 
   local selection_lines = vim.api.nvim_buf_get_text(
@@ -811,7 +764,9 @@ M.get_open_strategy = function(opt)
   -- either 'leaf', 'row' for vertically split windows, or 'col' for horizontally split windows
   local cur_layout = vim.fn.winlayout()[1]
 
-  if vim.startswith(OpenStrategy.hsplit, opt) then
+  if vim.startswith(OpenStrategy.tab, opt) then
+    return "tabedit "
+  elseif vim.startswith(OpenStrategy.hsplit, opt) then
     if cur_layout ~= "col" then
       return "split "
     else
@@ -833,42 +788,6 @@ M.get_open_strategy = function(opt)
     log.err("undefined open strategy '%s'", opt)
     return "e "
   end
-end
-
-----------------------------
---- Integration helpers ----
-----------------------------
-
---- Get the path to where a plugin is installed.
----
----@param name string
----@return string|?
-local get_src_root = function(name)
-  for _, path in ipairs(vim.api.nvim_list_runtime_paths()) do
-    if vim.endswith(path, name) then
-      return path
-    end
-  end
-end
-
---- Get info about a plugin.
----
----@param name string
----
----@return { commit: string|?, path: string }|?
-M.get_plugin_info = function(name)
-  local src_root = get_src_root(name)
-  if not src_root then
-    return
-  end
-  local out = { path = src_root }
-  local obj = vim.system({ "git", "rev-parse", "HEAD" }, { cwd = src_root }):wait(1000)
-  if obj.code == 0 then
-    out.commit = vim.trim(obj.stdout or "")
-  else
-    out.commit = "unknown"
-  end
-  return out
 end
 
 ------------------
@@ -917,46 +836,6 @@ M.confirm = function(prompt, choices)
     return nil
   end
   return user_choice
-end
-
----@enum OSType
-M.OSType = {
-  Linux = "Linux",
-  Wsl = "Wsl",
-  Windows = "Windows",
-  Darwin = "Darwin",
-  FreeBSD = "FreeBSD",
-}
-
----@type OSType?
-M._current_os = nil
-
----Get the running operating system.
----Reference https://vi.stackexchange.com/a/2577/33116
----@return OSType
-M.get_os = function()
-  if M._current_os ~= nil then
-    ---@diagnostic disable-next-line: return-type-mismatch
-    return M._current_os
-  end
-
-  ---@type OSType
-  local this_os
-  if vim.fn.has "win32" == 1 then
-    this_os = M.OSType.Windows
-  else
-    local sysname = vim.uv.os_uname().sysname
-    local release = vim.uv.os_uname().release:lower()
-    if sysname:lower() == "linux" and string.find(release, "microsoft") then
-      this_os = M.OSType.Wsl
-    else
-      ---@cast sysname OSType
-      this_os = sysname
-    end
-  end
-
-  M._current_os = this_os
-  return this_os
 end
 
 --- Get the icon associated with a path.

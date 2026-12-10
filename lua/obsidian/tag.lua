@@ -5,7 +5,8 @@ local yaml = require "obsidian.yaml"
 
 local M = {}
 
----@class obsidian.TagOccurrence
+---@alias obsidian.TagOccurrence obsidian.tag.Occurrence
+---@class obsidian.tag.Occurrence
 ---@field tag string Tag text without a leading `#`.
 ---@field raw string Matched source text; inline tags include `#`, while YAML quotes are excluded.
 ---@field source "inline"|"frontmatter"
@@ -49,7 +50,7 @@ end
 ---Keep source bytes (including escapes) separate from the decoded tag value.
 ---@param lines string[]
 ---@param element obsidian.yaml.Element
----@return obsidian.TagOccurrence?
+---@return obsidian.tag.Occurrence?
 local function frontmatter_tag(lines, element)
   local path, range = element.path, element.range
   if path[1] ~= "tags" or not (#path == 1 or (#path == 2 and type(path[2]) == "number")) then
@@ -88,7 +89,7 @@ end
 
 ---@param lines string[]
 ---@param last_line integer 1-based closing frontmatter boundary.
----@param out obsidian.TagOccurrence[]
+---@param out obsidian.tag.Occurrence[]
 ---@param elements obsidian.yaml.Element[]? Already parsed from the same snapshot, in document coordinates.
 local function extract_frontmatter_tags(lines, last_line, out, elements)
   if elements == nil then
@@ -110,27 +111,19 @@ end
 ---Extract source-aware tag occurrences from Markdown lines.
 ---@param lines string[]
 ---@param opts? { frontmatter_end_line: integer?, frontmatter_elements: obsidian.yaml.Element[]?, document: obsidian.parse.Document? }
----@return obsidian.TagOccurrence[]
+---@return obsidian.tag.Occurrence[]
 M.extract = function(lines, opts)
   opts = opts or {}
   local out = {}
   local document = opts.document or Document.parse(lines)
-  local frontmatter = document.frontmatter
-  local frontmatter_end = opts.frontmatter_end_line
-    or (frontmatter and frontmatter.termination == "delimiter" and frontmatter.range.end_row or nil)
+  local replaceable_frontmatter = document:replaceable_frontmatter_range()
+  local frontmatter_end = opts.frontmatter_end_line or (replaceable_frontmatter and replaceable_frontmatter.end_row)
 
   if frontmatter_end then
     extract_frontmatter_tags(lines, frontmatter_end, out, opts.frontmatter_elements)
   end
 
-  local first_body_line
-  if frontmatter_end then
-    first_body_line = frontmatter_end + 1
-  elseif frontmatter then
-    first_body_line = #lines + 1
-  else
-    first_body_line = 1
-  end
+  local first_body_line = (opts.frontmatter_end_line or document:body_start_row()) + 1
 
   for i = first_body_line, #lines do
     local line = lines[i] or ""
@@ -154,6 +147,47 @@ M.extract = function(lines, opts)
     return a.range.start_col < b.range.start_col
   end)
   return out
+end
+
+---@class obsidian.tag.RenameOpts : obsidian.rename.Opts
+---@field dir? string|obsidian.Path Vault directory searched. Defaults to the current workspace.
+
+--- Rewrite a tag, and every tag below it (`a` also renames `a/b`), in the inline
+--- text and the frontmatter of the whole vault. Renaming onto an existing tag
+--- merges the two.
+---@param old string Tag, with or without `#`.
+---@param new_name string
+---@param opts obsidian.tag.RenameOpts|obsidian.rename.Callback|?
+---@param callback obsidian.rename.Callback|?
+M.rename = function(old, new_name, opts, callback)
+  local util = require "obsidian.util.rename"
+  opts, callback = util.args(opts, callback)
+  if not opts then
+    return
+  end
+  old = M.normalize(old)
+  local new_tag = (vim.trim(new_name):gsub("^#", ""))
+  local parsed = parse_tags.extract("#" .. new_tag, { lexical = true })[1]
+  if not parsed or parsed.tag ~= new_tag or new_tag:find("//", 1, true) or new_tag:match "/$" then
+    return util.fail(('Invalid tag "%s": use letters, digits, "_", "-" and "/"'):format(new_tag), callback)
+  end
+  if new_tag == old then
+    require("obsidian.log").info "Identical name"
+    return util.finish(opts, callback, nil)
+  end
+
+  local dir = opts.dir or require("obsidian.api").resolve_workspace_dir()
+  require("obsidian.search").find_tags_async(old, function(locations)
+    ---@type obsidian.rename.FileEdits
+    local file_edits = {}
+    for _, location in ipairs(locations) do
+      local r = location.range
+      -- Inline ranges include the `#`, frontmatter ranges do not.
+      local start_col = location.text:sub(r.start_col + 1, r.start_col + 1) == "#" and r.start_col + 1 or r.start_col
+      util.add_edit(file_edits, util.path_key(location.path), r.start_row, start_col, start_col + #old, new_tag)
+    end
+    util.finish(opts, callback, util.to_workspace_edit(file_edits))
+  end, { dir = dir, match = "subtree" })
 end
 
 return M

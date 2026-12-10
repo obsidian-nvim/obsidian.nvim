@@ -2,7 +2,6 @@ local Path = require "obsidian.path"
 local util = require "obsidian.util"
 local config = require "obsidian.config"
 local log = require "obsidian.log"
-local api = require "obsidian.api"
 
 ---@class obsidian.workspace.WorkspaceSpec
 ---
@@ -165,12 +164,15 @@ Workspace.set = function(workspace)
     (dir / options.daily_notes.folder):mkdir { parents = true }
   end
 
-  -- Keep the single-vault cache aligned with the selected workspace.
+  -- Keep process-local derived values and the persisted metadata cache aligned
+  -- with the selected workspace. Buffer values reset on every switch; indexes
+  -- for configured vault roots may remain warm until that root is reconfigured.
+  local same_root = previous_workspace and tostring(previous_workspace.root) == tostring(dir)
+  require("obsidian.cache.volatile").reset_workspace { vaults = same_root == true }
   require("obsidian.cache").setup(options.cache)
 
   -- Setup UI add-ons.
-  local has_no_renderer = not (api.get_plugin_info "render-markdown.nvim" or api.get_plugin_info "markview.nvim")
-  if has_no_renderer and (options.ui.enable or options.ui.enabled) then
+  if options.ui.enabled ~= false then
     require("obsidian.ui").setup(workspace, options.ui)
   end
 
@@ -193,7 +195,7 @@ Workspace.set = function(workspace)
   util.fire_callback("post_set_workspace", options.callbacks.post_set_workspace, workspace)
 
   vim.api.nvim_exec_autocmds("User", {
-    pattern = "ObsidianWorkpspaceSet",
+    pattern = "ObsidianWorkspaceSet",
     data = { workspace = workspace },
   })
 end
@@ -241,15 +243,42 @@ Workspace.setup = function(specs)
 
   local current_workspace = Workspace.find(assert(vim.uv.cwd()), workspaces)
 
+  Obsidian.workspaces = workspaces
+
   if current_workspace then
     Workspace.set(current_workspace)
   else
     Workspace.set(workspaces[1])
   end
 
-  Obsidian.workspaces = workspaces
-
   return workspaces
+end
+
+--- Choose and switch to a configured workspace using the shared picker.
+Workspace.pick = function()
+  local picker = require "obsidian.picker"
+  ---@type obsidian.picker.Entry[]
+  local items = {}
+  for _, ws in ipairs(Obsidian.workspaces) do
+    if ws.name ~= ".obsidian.wiki" then
+      items[#items + 1] = {
+        user_data = ws,
+        text = tostring(ws),
+        filename = tostring(ws.path),
+      }
+    end
+  end
+  picker.select(items, {
+    prompt = "Obsidian Workspace",
+    preview_item = function(entry)
+      return picker.preview_path(entry.filename)
+    end,
+  }, function(choices)
+    local entry = choices and choices[1]
+    if entry then
+      Workspace.set(entry.user_data)
+    end
+  end)
 end
 
 return Workspace

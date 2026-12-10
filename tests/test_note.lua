@@ -3,10 +3,40 @@ local h = dofile "tests/helpers.lua"
 local T = h.temp_vault
 local api = require "obsidian.api"
 local Path = require "obsidian.path"
-local util = require "obsidian.util"
+local fs = require "obsidian.fs"
 local builtin = require "obsidian.builtin"
 
-local new_set, eq, not_eq = MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.no_equality
+local new_set, eq, not_eq, has_error =
+  MiniTest.new_set, MiniTest.expect.equality, MiniTest.expect.no_equality, MiniTest.expect.error
+
+local function with_close_failure(run)
+  local real_open = io.open
+  rawset(io, "open", function(path, mode)
+    local file, err = real_open(path, mode)
+    if not file then
+      return nil, err
+    end
+
+    return {
+      write = function(_, contents)
+        return file:write(contents)
+      end,
+      close = function()
+        local ok, close_err = file:close()
+        if ok then
+          return nil, "injected close failure"
+        end
+        return ok, close_err
+      end,
+    }
+  end)
+
+  local ok, err = xpcall(run, debug.traceback)
+  rawset(io, "open", real_open)
+  if not ok then
+    error(err, 0)
+  end
+end
 
 T["new"] = new_set()
 T["new"]["should be able to be initialize directly"] = function()
@@ -14,6 +44,28 @@ T["new"]["should be able to be initialize directly"] = function()
   eq(note.id, "FOO")
   eq(note.aliases[1], "foo")
   eq(true, M.is_note_obj(note))
+end
+
+T["new"]["proxies reserved fields through metadata"] = function()
+  local note = M.new("FOO", { "foo" }, { "bar" }, Obsidian.dir / "note.md")
+
+  eq(nil, rawget(note, "id"))
+  eq(nil, rawget(note, "aliases"))
+  eq(nil, rawget(note, "tags"))
+  eq("FOO", note.metadata.id)
+  eq(note.metadata.aliases, note.aliases)
+  eq(note.metadata.tags, note.tags)
+
+  note.id = "edited-id"
+  note.metadata.aliases[1] = "edited-alias"
+  note:add_tag "new-tag"
+
+  eq("edited-id", note.metadata.id)
+  eq("edited-alias", note.aliases[1])
+  eq({ "bar", "new-tag" }, note.metadata.tags)
+
+  note.metadata.id = nil
+  eq("note", note.id)
 end
 
 T["from_cache"] = new_set()
@@ -49,6 +101,36 @@ T["from_cache"]["reconstructs heading-only sections from cached headings"] = fun
   eq("First H1", note.sections[1].header)
   eq(1, note.sections[1].level)
   eq(nil, rawget(note, "contents"))
+end
+
+T["from_cache"]["serializes edited reserved fields without changing the cache row"] = function()
+  local row = {
+    id = "cached-id",
+    aliases = { "Alias" },
+    tags = { "tag" },
+    properties = { id = "cached-id", aliases = { "Alias" }, tags = { "tag" }, custom = { "value" } },
+  }
+  local original_row = vim.deepcopy(row)
+  local note = M.from_cache(Obsidian.dir / "missing" / "note.md", row)
+
+  eq({
+    id = "cached-id",
+    aliases = { "Alias" },
+    tags = { "tag" },
+    custom = { "value" },
+  }, note.metadata)
+  note.id = "edited-id"
+  note:add_alias "New alias"
+  note:add_tag "new-tag"
+  note.metadata.custom[1] = "edited-value"
+
+  eq({
+    id = "edited-id",
+    aliases = { "Alias", "New alias" },
+    tags = { "tag", "new-tag" },
+    custom = { "edited-value" },
+  }, note:frontmatter())
+  eq(original_row, row)
 end
 
 T["create"] = new_set()
@@ -220,7 +302,7 @@ end
 
 T["save"]["should preserve eol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "# Test\n\nContent here\n")
+  fs.write_file(temp_path, "# Test\n\nContent here\n")
 
   local note = M.from_file(temp_path)
   note:save()
@@ -236,7 +318,7 @@ end
 
 T["save"]["should preserve noeol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "# Test\n\nContent here")
+  fs.write_file(temp_path, "# Test\n\nContent here")
 
   local note = M.from_file(temp_path)
   note:save()
@@ -252,7 +334,7 @@ end
 
 T["save"]["should preserve unsaved changes in an open buffer"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "original\n")
+  fs.write_file(temp_path, "original\n")
   local note = M.from_file(temp_path)
 
   vim.cmd.edit(vim.fn.fnameescape(temp_path))
@@ -265,6 +347,28 @@ T["save"]["should preserve unsaved changes in an open buffer"] = function()
   eq({ "original", "unsaved change" }, vim.fn.readfile(temp_path))
   eq({ "original", "unsaved change" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
   eq(false, vim.bo[bufnr].modified)
+
+  vim.cmd "bwipeout!"
+  vim.fn.delete(temp_path)
+end
+
+T["save"]["keeps the source buffer dirty when the file cannot be closed"] = function()
+  local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
+  fs.write_file(temp_path, "original\n")
+  local note = M.from_file(temp_path)
+
+  vim.cmd.edit(vim.fn.fnameescape(temp_path))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "original", "unsaved change" })
+
+  with_close_failure(function()
+    has_error(function()
+      note:save()
+    end, "injected close failure")
+  end)
+
+  eq({ "original", "unsaved change" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+  eq(true, vim.bo[bufnr].modified)
 
   vim.cmd "bwipeout!"
   vim.fn.delete(temp_path)
@@ -348,6 +452,22 @@ end
 
 T["write"] = new_set()
 
+T["write"]["preserves Unicode and dotted frontmatter keys when saving a buffer"] = function()
+  local path = Obsidian.dir / "note.md"
+  local properties = { "criação: 2024-01-01", "título: Foo", "chain.type: stuff" }
+  h.write("---\n" .. table.concat(properties, "\n") .. "\n---\nBody", path)
+
+  vim.cmd.edit(vim.fn.fnameescape(tostring(path)))
+  vim.cmd "write"
+  vim.cmd "bwipeout"
+
+  local saved = h.read(path)
+  eq(true, vim.list_contains(saved, "id: note")) -- Confirm that :write rewrote the frontmatter.
+  for _, property in ipairs(properties) do
+    eq(true, vim.list_contains(saved, property), { fail_reason = "Missing frontmatter line: " .. property })
+  end
+end
+
 T["write"]["should not add default frontmatter template when frontmatter is disabled"] = function()
   Obsidian.opts.frontmatter.enabled = false
 
@@ -399,11 +519,41 @@ end
 
 T["from_lines"] = new_set()
 
+T["from_lines"]["buffer notes reuse their parsed document and always load all lines"] = function()
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(bufnr, tostring(Obsidian.dir / "full_buffer.md"))
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "---", "id: x", "---", "body" })
+  local note = M.from_buffer(bufnr, { max_lines = 1 })
+  eq(nil, rawget(note, "frontmatter_end_line"))
+  eq(require("obsidian.document").get(bufnr), note:parsed_document())
+  eq({ "---", "id: x", "---", "body" }, note.contents)
+
+  Obsidian.opts.search.max_lines = 1
+  eq({ "---", "id: x", "---", "body" }, api.current_note(bufnr).contents)
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end
+
+T["from_lines"]["deprecated frontmatter end line is lazy and follows the document"] = function()
+  local closed = M.from_lines { "---", "tags: [one]", "---", "body" }
+  eq(nil, rawget(closed, "frontmatter_end_line"))
+  eq(nil, rawget(closed, "__document"))
+  eq(3, closed.frontmatter_end_line)
+  eq(3, closed.frontmatter_end_line)
+  eq(nil, rawget(closed, "frontmatter_end_line"))
+  eq(true, rawget(closed, "__document") ~= nil)
+
+  local unfinished = M.from_lines { "---", "tags: one" }
+  eq(nil, unfinished.frontmatter_end_line)
+  eq({}, unfinished:body_lines())
+  eq(nil, M.from_lines({ "body" }).frontmatter_end_line)
+end
+
 T["from_lines"]["should work from a lines"] = function()
   local note = from_str(foo, "foo.md")
   eq(note.id, "foo")
   eq(note.aliases[1], "foo")
   eq(note.aliases[2], "Foo")
+  eq({ id = "foo", aliases = { "foo", "Foo" }, tags = {} }, note.metadata)
   eq(note:fname(), "foo.md")
   eq(true, note.has_frontmatter)
   eq(#note.tags, 0)
@@ -594,6 +744,7 @@ end
 T["from_lines"]["should work from a file w/o frontmatter"] = function()
   local note = from_str("# Hey there", "note_without_frontmatter.md")
   eq(note.id, "note_without_frontmatter")
+  eq(nil, note.metadata.id)
   eq(#note.aliases, 0)
   eq(#note.tags, 0)
   not_eq(note:fname(), nil)
@@ -692,7 +843,7 @@ end
 
 T["from_file"]["strips CR line endings from frontmatter source lines"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
-  util.write_file(temp_path, "---\r\nbody: |\r\n  text  \r\n---\r\n")
+  fs.write_file(temp_path, "---\r\nbody: |\r\n  text  \r\n---\r\n")
 
   local note = M.from_file(temp_path)
   local element = note.frontmatter_elements[1]
@@ -701,6 +852,17 @@ T["from_file"]["strips CR line endings from frontmatter source lines"] = functio
   eq(8, element.range.end_col)
 
   vim.fn.delete(temp_path)
+end
+
+T["from_file"]["keeps the same line limit as from_lines"] = function()
+  local path = vim.fn.tempname() .. ".md"
+  fs.write_file(path, "first\nsecond\nthird\n")
+
+  local opts = { max_lines = 1 }
+  local note = M.from_file(path, opts)
+  local expected = M.from_lines({ "first", "second", "third" }, path, opts)
+  vim.fn.delete(path)
+  eq(expected.raw_contents, note.raw_contents)
 end
 
 T["_is_frontmatter_boundary()"] = function()

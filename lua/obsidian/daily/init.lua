@@ -2,19 +2,24 @@ local Path = require "obsidian.path"
 local Note = require "obsidian.note"
 local resolvers = require "obsidian.resolvers"
 local date = require "obsidian.date"
-local api = require "obsidian.api"
 local M = {}
 
---- Get the path to a daily note.
+---@class obsidian.daily.DailyOpts
+---@field offset? integer Offset in days from today (e.g. -1 for yesterday,
+---@field date? integer|? Specific date as a timestamp (overrides offset)
+---@field load? obsidian.note.LoadOpts|? Options to pass to Note.from_file when loading an existing note
+---@field dir? string|obsidian.Path Override the active workspace root, retaining its daily settings
+
+--- Get the path to a daily note using the active workspace's settings.
 ---
 ---@param datetime integer|?
----@param dir string|obsidian.Path|? Vault root in which to resolve the daily note.
+---@param dir string|obsidian.Path|? Override the active workspace root.
 ---@return obsidian.Path, string (Path, ID) The path and ID of the note.
 M.daily_note_path = function(datetime, dir)
   datetime = datetime and datetime or os.time()
 
   ---@type obsidian.Path
-  local path = Path.new(dir or api.resolve_workspace_dir()):resolve()
+  local path = Path.new(dir or Obsidian.dir):resolve()
 
   local options = Obsidian.opts
 
@@ -120,12 +125,6 @@ M.tomorrow = function()
 
   return _daily(tomorrow, {})
 end
-
----@class obsidian.daily.DailyOpts
----@field offset? integer Offset in days from today (e.g. -1 for yesterday,
----@field date? integer|? Specific date as a timestamp (overrides offset)
----@field load? obsidian.note.LoadOpts|? Options to pass to Note.from_file when loading an existing note
----@field dir? string|obsidian.Path Vault root in which to resolve the daily note
 
 --- Open (or create) the daily note for today + `offset_days`.
 ---

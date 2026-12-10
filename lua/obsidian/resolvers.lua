@@ -1,9 +1,7 @@
 local log = require "obsidian.log"
-local Path = require "obsidian.path"
 local picker = require "obsidian.picker"
 local date = require "obsidian.date"
 local uri = require "obsidian.uri"
-local api = require "obsidian.api"
 
 local M = {}
 
@@ -54,9 +52,10 @@ local CODE_FENCE_PATTERN = "^```[%w_-]*$"
 --- Markdown documentation for a note preview.
 ---@alias obsidian.resolver.NotePreviewResult string
 
----@alias obsidian.Resolver fun(ctx: table, done: fun(result: any, err: string|?))
+---@alias obsidian.Resolver obsidian.resolver.Resolver
+---@alias obsidian.resolver.Resolver fun(ctx: table, done: fun(result: any, err: string|?))
 
----@type table<string, obsidian.Resolver>
+---@type table<string, obsidian.resolver.Resolver>
 M.builtin = {}
 
 ---@param src string
@@ -99,7 +98,7 @@ local function resolve_attachment_source(src, done)
   end
 end
 
----@type obsidian.Resolver
+---@type obsidian.resolver.Resolver
 M.builtin.attachment = function(ctx, done)
   if ctx.source ~= nil and vim.trim(ctx.source) ~= "" then
     resolve_attachment_source(ctx.source, done)
@@ -115,25 +114,7 @@ M.builtin.attachment = function(ctx, done)
   end)
 end
 
----@param datetime integer
----@return obsidian.Path
-local function daily_note_path(datetime)
-  local path = Path.new(api.resolve_workspace_dir())
-  local options = Obsidian.opts
-
-  if options.daily_notes.folder ~= nil then
-    path = path / options.daily_notes.folder
-  elseif options.notes_subdir ~= nil then
-    path = path / options.notes_subdir
-  end
-
-  local date_format = assert(options.daily_notes.date_format, "daily notes date_format is required")
-  local daily_path = path / (tostring(date.format(datetime, date_format, options.daily_notes.start_of_week)) .. ".md")
-  ---@cast daily_path obsidian.Path
-  return daily_path
-end
-
----@type obsidian.Resolver
+---@type obsidian.resolver.Resolver
 M.builtin.date = function(ctx, done)
   if ctx.offset_start == nil or ctx.offset_end == nil then
     done {
@@ -143,12 +124,13 @@ M.builtin.date = function(ctx, done)
     return
   end
 
-  ---@type obsidian.PickerEntry[]
+  ---@type obsidian.picker.Entry[]
   local dailies = {}
+  local daily = require "obsidian.daily"
   local options = Obsidian.opts
   for offset = ctx.offset_end, ctx.offset_start, -1 do
     local datetime = os.time() + (offset * 3600 * 24)
-    local daily_path = daily_note_path(datetime)
+    local daily_path = daily.daily_note_path(datetime)
     local label = tostring(
       date.format(datetime, options.daily_notes.alias_format or "%A %B %-d, %Y", options.daily_notes.start_of_week)
     )
@@ -202,7 +184,7 @@ M.builtin.date = function(ctx, done)
   end)
 end
 
----@type obsidian.Resolver
+---@type obsidian.resolver.Resolver
 M.builtin.hints = function(ctx, done)
   done(require "obsidian.lsp.inlay_hints.link"(ctx.note, ctx.range))
 end
@@ -231,9 +213,13 @@ local function iter_body_lines(note)
     return function() end
   end
 
-  local i = (note.has_frontmatter and note.frontmatter_end_line or 0) + 1
+  -- `frontmatter_end_line` is computed through Note.__index on current notes.
+  -- Use only raw state here so this fallback neither parses nor reads contents
+  -- merely to decide whether raw frontmatter needs to be skipped.
+  local frontmatter_end_line = rawget(note, "frontmatter_end_line")
+  local i = (note.has_frontmatter and frontmatter_end_line or 0) + 1
 
-  if note.frontmatter_end_line == nil and contents[1] and contents[1]:match "^%-%-%-+$" then
+  if frontmatter_end_line == nil and contents[1] and contents[1]:match "^%-%-%-+$" then
     -- Contents may be lazily loaded without frontmatter metadata (e.g. notes
     -- built from the cache), in which case the frontmatter is still part of
     -- `contents`. Skip it so its comments are never mistaken for content.

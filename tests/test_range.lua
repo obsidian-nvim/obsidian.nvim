@@ -73,9 +73,9 @@ T["attaches a buffer without changing the snapshot range"] = function()
     return
   end
   local buf = vim.api.nvim_create_buf(false, true)
-  local range = Range.new(0, 0, 1, 0)
+  local range = Range.new(3, 2, 5, 4)
   local bound = Range.to_vim(range, buf)
-  eq({ bound.buf, bound.start_row, bound.start_col, bound.end_row, bound.end_col }, { buf, 0, 0, 1, 0 })
+  eq({ bound.buf, bound.start_row, bound.start_col, bound.end_row, bound.end_col }, { buf, 3, 2, 5, 4 })
   eq(range.buf, nil)
   vim.api.nvim_buf_delete(buf, { force = true })
 end

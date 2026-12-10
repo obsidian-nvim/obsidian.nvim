@@ -2,6 +2,145 @@ local M = {}
 
 local gitignore = require("obsidian.lib.glob").gitignore
 local ignore = require "obsidian.ignore"
+local filetypes = require "obsidian.filetypes"
+
+---Read a file without translating any bytes.
+---@param path string|obsidian.Path
+---@return string? contents
+---@return string? err
+function M.read_file(path)
+  local file, err = io.open(tostring(path), "rb")
+  if not file then
+    return nil, err
+  end
+  local contents, read_err = file:read "*a"
+  file:close()
+  return contents, read_err
+end
+
+---Read up to `max_lines` lines, normalizing line endings but preserving NUL bytes and any BOM.
+---@param path string|obsidian.Path
+---@param max_lines? integer
+---@return string[]? lines
+---@return string? err
+---@return boolean? endofline Whether the last line read ended in LF.
+function M.read_lines(path, max_lines)
+  local file, err = io.open(tostring(path), "rb")
+  if not file then
+    return nil, err
+  end
+
+  local lines, fragments = {}, {}
+  local read_err
+  -- LuaJIT's line reads truncate at NUL bytes. Read byte chunks so the line
+  -- limit still avoids loading the rest of the file.
+  while not max_lines or #lines < max_lines do
+    local chunk
+    chunk, read_err = file:read(8192)
+    if not chunk then
+      break
+    end
+    local pos = 1
+    while pos <= #chunk do
+      local newline = chunk:find("\n", pos, true)
+      if not newline then
+        fragments[#fragments + 1] = chunk:sub(pos)
+        break
+      end
+      local line = chunk:sub(pos, newline - 1)
+      if #fragments > 0 then
+        fragments[#fragments + 1] = line
+        line = table.concat(fragments)
+        fragments = {}
+      end
+      lines[#lines + 1] = line:gsub("\r$", "")
+      if #lines == max_lines then
+        break
+      end
+      pos = newline + 1
+    end
+  end
+  file:close()
+  if read_err then
+    return nil, read_err
+  end
+
+  local endofline = #fragments == 0 and #lines > 0
+  if #fragments > 0 then
+    lines[#lines + 1] = table.concat(fragments):gsub("\r$", "")
+  end
+  return lines, nil, endofline
+end
+
+---@param file file
+---@param path string
+---@param contents string
+---@return boolean? ok
+---@return string? err
+local function write_and_close(file, path, contents)
+  local write_call_ok, write_result, write_err = pcall(file.write, file, contents)
+  local close_call_ok, close_result, close_err = pcall(file.close, file)
+
+  local failure
+  if not write_call_ok then
+    failure = "write failed: " .. tostring(write_result)
+  elseif not write_result then
+    failure = "write failed: " .. tostring(write_err)
+  end
+
+  local close_failure
+  if not close_call_ok then
+    close_failure = "close failed: " .. tostring(close_result)
+  elseif not close_result then
+    close_failure = "close failed: " .. tostring(close_err)
+  end
+
+  if failure and close_failure then
+    return nil, ("cannot write '%s': %s; %s"):format(path, failure, close_failure)
+  elseif failure then
+    return nil, ("cannot write '%s': %s"):format(path, failure)
+  elseif close_failure then
+    return nil, ("cannot write '%s': %s"):format(path, close_failure)
+  end
+
+  return true
+end
+
+---@param path string
+---@param contents string
+function M.write_file(path, contents)
+  -- Preserve caller-provided line endings instead of Windows text-mode translation.
+  local file, open_err = io.open(path, "wb")
+  if not file then
+    error(("cannot open '%s': %s"):format(path, tostring(open_err)), 0)
+  end
+
+  local ok, err = write_and_close(file, path, contents)
+  if not ok then
+    error(err, 0)
+  end
+end
+
+---@param path string
+---@param contents string
+function M.atomic_write(path, contents)
+  local tmp = path .. ".tmp"
+  local file, open_err = io.open(tmp, "wb")
+  if not file then
+    error(("cannot open '%s': %s"):format(tmp, tostring(open_err)), 0)
+  end
+
+  local ok, err = write_and_close(file, tmp, contents)
+  if not ok then
+    vim.uv.fs_unlink(tmp)
+    error(err, 0)
+  end
+
+  local renamed, rename_err = vim.uv.fs_rename(tmp, path)
+  if not renamed then
+    error("rename failed: " .. tostring(rename_err), 0)
+  end
+end
 
 ---@class obsidian.fs.WalkOpts
 ---@field hidden? boolean Include dotfiles and descend into dot-directories.
@@ -34,7 +173,7 @@ local function is_hidden(path)
 end
 
 ---@class obsidian.fs.GitignoreRecord
----@field parser Glob
+---@field parser obsidian.lib.Glob
 ---@field path string
 ---@field kind "file"|"directory"
 
@@ -54,14 +193,18 @@ local function gitignore_checker(root)
     end
 
     local ignore_path = base == "" and vim.fs.joinpath(root, ".gitignore") or vim.fs.joinpath(root, base, ".gitignore")
-    if not vim.uv.fs_stat(ignore_path) then
+    local lines = M.read_lines(ignore_path)
+    if not lines then
       records[base] = false
       return nil
     end
 
     ---@type obsidian.fs.GitignoreRecord?
     local record
-    local parser = gitignore(vim.fn.readfile(ignore_path), { ignoreCase = true }, {
+    if lines[1] then
+      lines[1] = lines[1]:gsub("^\239\187\191", "")
+    end
+    local parser = gitignore(lines, { ignoreCase = true }, {
       type = function(path)
         return record and path == record.path and record.kind or "directory"
       end,
@@ -340,7 +483,7 @@ M.dir = function(dir)
       return vim.fs.normalize(path) == vim.fs.normalize(tostring(templates_dir))
     end or nil,
     predicate = function(path)
-      return vim.endswith(path, ".md") or vim.endswith(path, ".qmd") or vim.endswith(path, ".base")
+      return filetypes.kind(path) == "note"
     end,
     sort_by = false,
   })

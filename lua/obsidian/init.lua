@@ -25,15 +25,15 @@ obsidian.VERSION = require "obsidian.version"
 obsidian.Workspace = require "obsidian.workspace"
 obsidian.yaml = require "obsidian.yaml"
 
----@type obsidian.Client |?
+---@type obsidian.client.Client |?
 obsidian._client = nil
 
 --- TODO: remove in 4.0.0
 
 --- Get the current obsidian client.
----@return obsidian.Client
+---@return obsidian.client.Client
 obsidian.get_client = function()
-  ---@type obsidian.Client?
+  ---@type obsidian.client.Client?
   local client = rawget(obsidian, "_client")
   if client == nil then
     error "Obsidian client has not been set! Did you forget to call 'setup()'?"
@@ -42,15 +42,16 @@ obsidian.get_client = function()
 end
 
 obsidian.register_command = require("obsidian.commands").register
+obsidian.register_lsp_command = require("obsidian.lsp.commands").register
 
 --- Setup a new Obsidian client. This should only be called once from an Nvim session.
 ---
 ---@param user_opts obsidian.config
 ---
----@return obsidian.Client?
+---@return obsidian.client.Client?
 obsidian.setup = function(user_opts)
   ---@class obsidian.state
-  ---@field picker     obsidian.Picker          Picker to use.
+  ---@field picker     obsidian.picker.Module          Picker to use.
   ---@field workspace  obsidian.Workspace       Current workspace.
   ---@field workspaces obsidian.Workspace[]     All workspaces.
   ---@field dir        obsidian.Path            Root of the vault for the current workspace.
@@ -84,7 +85,7 @@ obsidian.setup = function(user_opts)
 
   obsidian.Workspace.setup(opts.workspaces)
 
-  local docs_dir = obsidian.api.docs_dir()
+  local docs_dir = require("obsidian.interfaces.help").get_dir()
 
   if docs_dir then
     Obsidian.workspaces[#Obsidian.workspaces + 1] = obsidian.Workspace.new {

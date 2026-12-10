@@ -1,8 +1,16 @@
+---
+title: "Template"
+tags:
+  - core-plugins
+  - notes
+---
+
 - [Date/time formats](#datetime-formats)
 - [Usage](#usage)
 - [Substitutions](#substitutions)
 - [Customizations](#customizations)
 - [Options](#options)
+- [See also](#see-also)
 
 To insert a template in the current note, run the command `:Obsidian template`. This will open a list of available templates in your templates folder with your preferred picker. Select a template and hit `<CR>` to insert.
 
@@ -100,6 +108,10 @@ In any given file with a link that does not point to an actual note like `[[new 
 TODO: this is a planned feature that has not been realized yet. See [Discussions](https://github.com/obsidian-nvim/obsidian.nvim/issues/178#issuecomment-2921607756)
 
 ## Substitutions
+
+- To write literal braces in a template, escape them with a backslash: `\{{date\}}`
+- Unknown variables are prompted for separately; skipping a
+  prompt leaves that variable unchanged.
 
 You can also define custom template substitutions with the configuration field `templates.substitutions`. For example, to automatically substitute the template variable `{{yesterday}}` when inserting a template, you could add this to your config:
 
@@ -239,7 +251,7 @@ biography = {
 ---@field time_format string
 --- A map for custom variables, the key should be the variable and the value a function.
 --- Functions are called with obsidian.TemplateContext objects and optional suffix strings.
---- See: https://github.com/obsidian-nvim/obsidian.nvim/wiki/Template#substitutions
+--- See: https://obsidian-nvim.github.io/obsidian.nvim/Template#substitutions
 ---@field substitutions table<string, string|fun(ctx: obsidian.TemplateContext, suffix: string|?):string|?>
 ---@field customizations table<string, obsidian.config.CustomTemplateOpts>|?
 templates = {
@@ -274,3 +286,7 @@ templates = {
   customizations = {},
 }
 ```
+
+## See also
+
+[[Note]] · [[Daily-Notes]] · [[Frontmatter]]

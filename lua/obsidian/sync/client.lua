@@ -1,18 +1,21 @@
 local api = require "obsidian.api"
 local log = require "obsidian.log"
+local runtime = require "obsidian.runtime"
 
 ---@class obsidian.sync.Client
 ---@field cmd string?  -- path to CLI, if available
----@field cli obsidian.CLI?  -- CLI instance, if available
+---@field cli obsidian.cli.CLI?  -- CLI instance, if available
 local M = {}
 
-local function get_plugin_root()
-  for _, path in ipairs(vim.api.nvim_list_runtime_paths()) do
-    if vim.endswith(path, "obsidian.nvim") then
-      return path
-    end
-  end
-end
+---@class obsidian.sync.LocalVault
+---@field hash string
+---@field host string
+
+---@class obsidian.sync.RemoteVault
+---@field hash string
+---@field name string
+
+local get_plugin_root = runtime.get_plugin_dir
 
 ---@return string?
 local function get_cmd()
@@ -54,7 +57,7 @@ local function install_local_cli()
   end
 end
 
----@return obsidian.CLI|nil
+---@return obsidian.cli.CLI|nil
 local function ensure_cli()
   local CLI = require "obsidian.cli"
   if M.cmd then
@@ -75,7 +78,8 @@ local cmd, cli
 ---@return string
 function M.config_home()
   local home = vim.uv.os_homedir() or tostring(vim.fn.expand "$HOME")
-  local sysname = (vim.uv.os_uname().sysname or ""):lower()
+  local uname = vim.uv.os_uname()
+  local sysname = (uname and uname.sysname or ""):lower()
   if sysname == "linux" then
     local config_home = vim.env.XDG_CONFIG_HOME
     if not config_home or config_home == "" then
@@ -315,10 +319,6 @@ function M.setup(vault, path, opts)
   return out
 end
 
----@class obsidian.sync.LocalVault
----@field hash string
----@field host string
-
 ---@param use_cache boolean? -- if true (default), return cached result when available
 ---@return table<string, obsidian.sync.LocalVault>
 function M.list_local(use_cache)
@@ -362,10 +362,6 @@ function M.list_local(use_cache)
   M._local_vaults_cache = res
   return res
 end
-
----@class obsidian.sync.RemoteVault
----@field hash string
----@field name string
 
 ---@param use_cache boolean? -- if true (default), return cached result when available
 ---@return obsidian.sync.RemoteVault[]  -- list of remote vaults

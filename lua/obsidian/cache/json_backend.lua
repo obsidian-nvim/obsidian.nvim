@@ -1,4 +1,4 @@
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 
 ---@class obsidian.cache.JsonBackend
 ---@field path string
@@ -8,20 +8,10 @@ local M = {}
 M.__index = M
 
 local SCHEMA_VERSION = 2
-local INDEXER_VERSION = 3
+local INDEXER_VERSION = 6
 
 M.SCHEMA_VERSION = SCHEMA_VERSION
 M.INDEXER_VERSION = INDEXER_VERSION
-
-local function read_file(path)
-  local f = io.open(path, "r")
-  if not f then
-    return nil
-  end
-  local s = f:read "*a"
-  f:close()
-  return s
-end
 
 ---@param opts { path: string, vault: string }
 function M.open(opts)
@@ -29,7 +19,7 @@ function M.open(opts)
   self.path = opts.path
   self.dirty = false
 
-  local raw = read_file(opts.path)
+  local raw = fs.read_file(opts.path)
   local parsed
   if raw and #raw > 0 then
     local ok, decoded = pcall(vim.json.decode, raw)
@@ -91,7 +81,7 @@ function M:flush()
   end
   self.data.generated_at = os.time()
   local encoded = vim.json.encode(self.data)
-  fs_util.atomic_write(self.path, encoded)
+  fs.atomic_write(self.path, encoded)
   self.dirty = false
 end
 

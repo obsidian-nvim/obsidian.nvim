@@ -10,9 +10,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `resolvers.note_preview` for customizing the preview/documentation lines of LSP completion items, resolved lazily per item via `completionItem/resolve`; the default rendering shows a `**title:**` line (frontmatter `title` or first H1) (#966).
+- Follow `obsidian://` Markdown links and autolinks inside Neovim through link navigation. Supports `open`, `new`, `daily`, `unique`, `search`, and `choose-vault`, including heading/block targets, section content insertion, and tab/split opening. File-modifying links require confirmation by default; URI targets stay inside configured workspaces. See [Navigation](docs/Navigation.md#obsidian-uri-links).
+- Shared note APIs for whole-body and descendant-section insertion, explicit spacing modes, case-insensitive heading selection, exact-path creation, and noninteractive filename validation. URI actions reuse these APIs rather than maintaining a separate editing implementation.
+- JXL/JPEG XL Support.
+- Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) for Markdown headings and YAML frontmatter, with local subtree cycling and whole-note Overview, Contents, and Show all views.
 
 ### Fixed
 
+- Use the active workspace for both daily note paths and settings after `:Obsidian workspace`.
+- Avoid argument-limit and stack-overflow failures when searching properties across large vaults with caching disabled.
+
+- Display attachment filenames rather than size suffixes for wiki image embeds such as `![[image.jpg|100]]`.
+- Substitute multiple unknown template variables on one line independently and allow escaped literal braces (`\{{` and `\}}`).
+- Preserve the first line and full line length in linewise visual mode (`V`) selections such as `extract_note` and handle empty lines safely.
+- Write note content without Windows text-mode newline conversion, preventing stray carriage returns in open buffers after saving.
+- Propagate file write and buffered-close failures so failed note saves keep source buffers modified and atomic writes do not replace destinations.
+- Preserve percent-encoded query values when following URI links instead of decoding query delimiters before dispatch.
+- LSP rename (`vim.lsp.buf.rename()`) renames block ids, headings (ATX and setext, with the links naming them), footnotes, tags (inline and in the frontmatter, with their subtags; renaming onto an existing tag merges them) and attachments (the file and every reference) under the cursor.
+- Escape the alias pipe (`[[Note\|alias]]`) when a link is inserted into a table row, so the link no longer splits the cell.
+- telescope.nvim file selection actions for Obsidian entries.
+- Resolve lazy-loaded and non-standard-path picker plugins by falling back to `require()` when the plugin directory is not yet on `runtimepath`.
+- Detect loadable pickers in `:checkhealth obsidian` by requiring their modules; this may trigger lazy loading.
+- Preserve Unicode and punctuation in YAML frontmatter keys when saving notes (#1051).
+- Fix picker previews for binary attachments containing NUL bytes.
+- Typo in `WorkspaceSet` auto evant name.
+
+### Changed
+
+- Note detection uses lowercase `.md`, `.markdown`, `.qmd`, and `.base`; attachment extensions remain case-insensitive. `api.path_is_note` remains an alias for `require("obsidian.filetypes").is_note`.
+- Obsidian's UI no longer automatically disables itself when `render-markdown.nvim` or `markview.nvim` is detected. Set `ui.enabled = false` when using another renderer; `ui.enable` remains supported for compatibility.
+- Skip missing-link lookup when Quick Switch only shows existing files.
+- LSP command dispatch exposes only commands used by built-in code actions, completion, and inlay hints, plus registered custom handlers. Lua actions remain callable directly from Lua.
+- LSP rename on plain text and other elements no longer renames the current note; `prepareRename` answers "Nothing to rename". Use `:Obsidian rename` to rename the note of the current buffer.
+- `:Obsidian rename [NEWNAME]` renames the note of the current buffer directly, wherever the cursor is, instead of going through LSP.
+
+## [v3.16.10](https://github.com/obsidian-nvim/obsidian.nvim/releases/tag/v3.16.10) - 2026-10-28
+
+### Added
+
+- Inline Markdown note embeds with Tree-sitter highlighting, live refresh, full heading and block transclusion, paged whole-note previews, and `<C-a>` / `<C-x>` navigation.
+- `require("obsidian.link")` exposes `replace`, `insert`, and `unlink` for replacing ranges, inserting link text at a position, and removing link markup; link actions and suggestions use these operations.
+- `:Obsidian properties [KEY] [VALUE]`, a three-stage picker over frontmatter properties (keys, then values, then matching notes), mirroring `:Obsidian tags`.
+- `search.find_blocks_async()` for finding existing and unlabeled block-reference candidates.
+- Code action `link_suggestions` ("List unlinked outgoing mentions") - select an unlinked target note, then select locations in the current buffer to convert them to links. Scanning skips existing links, code blocks, inline code, frontmatter, tags, and URLs. Requires cache.
+- Code action `backlink_suggestions` ("List unlinked incoming mentions") - find unlinked plain-text mentions of the current note (by title or alias) across the vault and convert them to links. Requires cache.
+
+### Changed
+
+- Don't inject inlay hints when an completion is active.
+- Cache inlay hints in memory for performance.
+- Build vault-wide block and tag indexes lazily in memory, update them after file changes, and share buffer-aware cache lifecycle handling across parsed documents, inlay hints, and link-suggestion symbols.
+- Actions `link` and `link_new` actions now run in normal mode, using current word or link suggestions under the cursor.
+
+### Fixed
+
+- Keep reserved frontmatter fields synchronized between note attributes, metadata, and cached notes.
+- Note navigation when note is resolved, but failed to resolve section suffixes like `#heaing` and `#^block_id` will not prompt to create note.
+- Following a block link such as `[[note#^id]]` to a list item now lands on that item instead of the first item of the whole list. Block IDs in lists, quotes, and tables now resolve to the same boundaries as block completion.
+- `:Obsidian paste_img` reports a missing clipboard tool (such as `pngpaste`) instead of saying the clipboard has no image.
+
+## [v3.16.9](https://github.com/obsidian-nvim/obsidian.nvim/releases/tag/v3.16.9) - 2026-10-13
+
+### Added
+
+- Support CommonMark autolink navigation (#951).
+- Use quartz to build a documentation site.
+
+### Fixed
+
+- YAML parsing now preserves sibling fields in arrays of frontmatter objects.
 - Sync setup now prompts for the end-to-end encryption password when linking an existing encrypted vault (#984).
 - Note saves preserve unsaved changes from an open buffer.
 - Deprecated `mappings` configuration is removed during normalization.
@@ -179,7 +245,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `attachment.add(src, opts)` and `actions.add_attachment(src, opts)` for adding:
   - filepath and urls for attachment
   - folders will open a file picker
-  - see docs at <https://github.com/obsidian-nvim/obsidian.nvim/wiki/Attachment>
+  - see docs at <https://obsidian-nvim.github.io/obsidian.nvim/Attachment>
 - `Note` class can carry a `template` field.
 - LSP completion replaces completion plugin based completion.
 - Frontmatter tag completion.
@@ -690,7 +756,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `makefile types` target to check types via lua-ls.
 - New `obsidian.config` type for user config type check.
 - More informative healthcheck.
-- A guide to embed images for both viewing in neovim and obsidian app: <https://github.com/obsidian-nvim/obsidian.nvim/wiki/Images>
+- A guide to embed images for both viewing in neovim and obsidian app: <https://obsidian-nvim.github.io/obsidian.nvim/Images>
 - Added `check_buffers` option to `Note.write` and `Note.save` for automatically reloading buffers with `checktime` after writing them to disk
 - Added footer options.
 - Added default mappings: `]o` and `[o`, for navigating links in note.
@@ -703,7 +769,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove `itertools.lua` in favor of `vim.iter`.
 - Commands are now context sensitive (mode and if in note).
 - Remove `debug` command and lazy log functions, and point user to `checkhealth obsidian`.
-- Remove `mappings.lua`, see: <https://github.com/obsidian-nvim/obsidian.nvim/wiki/Keymaps>
+- Remove `mappings.lua`, see: <https://obsidian-nvim.github.io/obsidian.nvim/Keymaps>
 - Moved `daily` as its own module instead of client method.
 - Refactor the `util` module.
 - Refactor several note functionalities from `Client` into `Note`:
@@ -763,7 +829,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `backlinks` module with the associated `obsidian.config.BacklinkOpts`.
   - Added `parse_headers` toggle that disables markdown header parsing for `ObsidianBacklinks`.
 - Added `open` module for `Obsidian open` related options.
-- Added autocmd events for user scripting, see [wiki](https://github.com/obsidian-nvim/obsidian.nvim/wiki/Autocmds).
+- Added autocmd events for user scripting, see [wiki](https://obsidian-nvim.github.io/obsidian.nvim/Autocmds).
 - Added `opts.ui.ignore_conceal_warn` option to ignore conceal-related warnings.
 - Added `vsplit_force` and `hsplit_force` open strategies. These will always open a vertical/horizontal split if the file is not already in the adjacent split.
 

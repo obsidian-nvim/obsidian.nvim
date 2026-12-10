@@ -1,11 +1,29 @@
 local Document = require "obsidian.parse.document"
 local Note = require "obsidian.note"
 local Range = require "obsidian.range"
+local fs = require "obsidian.fs"
 local parse_refs = require "obsidian.parse.refs"
 local parse_tasks = require "obsidian.parse.line.tasks"
 local tags = require "obsidian.tag"
 
 local M = {}
+
+---@param value any
+---@return boolean
+local function is_cacheable_property(value)
+  if type(value) ~= "table" then
+    return true
+  end
+  if not vim.islist(value) or next(value) == nil then
+    return false
+  end
+  for _, item in ipairs(value) do
+    if type(item) == "table" then
+      return false
+    end
+  end
+  return true
+end
 
 ---Extract outgoing links from a single line.
 ---@param line string
@@ -48,15 +66,10 @@ function M.build(abs_path, _vault_root)
   end
 
   -- Read file once; reuse lines for both Note parser and link/task extractors.
-  local fh = io.open(abs_path, "r")
-  if not fh then
+  local lines = fs.read_lines(abs_path)
+  if not lines then
     return nil
   end
-  local lines = {}
-  for line in fh:lines() do
-    lines[#lines + 1] = line
-  end
-  fh:close()
 
   local document = Document.parse(lines)
   local ok, note = pcall(Note.from_lines, lines, abs_path, {
@@ -68,10 +81,16 @@ function M.build(abs_path, _vault_root)
     return nil
   end
 
-  local properties = {}
-  if note.metadata then
-    for k, v in pairs(note.metadata) do
-      properties[k] = v
+  local properties = vim.deepcopy(note.metadata or {})
+  if #note.aliases == 0 then
+    properties.aliases = nil
+  end
+  if #note.tags == 0 then
+    properties.tags = nil
+  end
+  for k, v in pairs(properties) do
+    if not is_cacheable_property(v) then
+      properties[k] = nil
     end
   end
   local tags_lower = {}
@@ -85,7 +104,6 @@ function M.build(abs_path, _vault_root)
   end
   for _, occurrence in
     ipairs(tags.extract(lines, {
-      frontmatter_end_line = note.frontmatter_end_line,
       frontmatter_elements = note.frontmatter_elements,
       document = document,
     }))

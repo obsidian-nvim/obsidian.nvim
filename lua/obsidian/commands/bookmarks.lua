@@ -1,4 +1,5 @@
 local Bookmarks = require "obsidian.bookmarks"
+local fs = require "obsidian.fs"
 
 return function()
   local fp = Bookmarks.resolve_bookmark_file()
@@ -6,10 +7,7 @@ return function()
     return
   end
 
-  local f = io.open(fp, "r")
-  assert(f, "Failed to open bookmarks file")
-  local src = f:read "*a"
-  f:close()
+  local src = assert(fs.read_file(fp))
 
   local entries = Bookmarks.parse(src)
   Bookmarks.pick(entries)

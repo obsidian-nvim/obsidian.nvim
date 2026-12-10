@@ -79,18 +79,7 @@ end
 
 ---@param note obsidian.Note
 M.start_presentation = function(note)
-  local lines = {}
-
-  --- TODO: note:body_lines()
-  if note.has_frontmatter and note.frontmatter_end_line then
-    for i = note.frontmatter_end_line + 1, #note.contents do
-      lines[#lines + 1] = note.contents[i]
-    end
-  else
-    lines = note.contents
-  end
-
-  state.slides = parser.parse(lines)
+  state.slides = parser.parse(note:body_lines())
   state.current_slide = 1
 
   local windows = create_window_configurations()
@@ -169,17 +158,17 @@ M.start_presentation = function(note)
     },
   }
 
-  -- Set the options we want during presentation
+  -- Set the options we want during presentation.
   for option, config in pairs(restore) do
-    vim.opt[option] = config.present
+    vim.api.nvim_set_option_value(option, config.present, {})
   end
 
   vim.api.nvim_create_autocmd("BufLeave", {
     buffer = state.floats.body.buf,
     callback = function()
-      -- Reset the values when we are done with the presentation
+      -- Reset the values when we are done with the presentation.
       for option, config in pairs(restore) do
-        vim.opt[option] = config.original
+        vim.api.nvim_set_option_value(option, config.original, {})
       end
 
       foreach_float(function(_, float)

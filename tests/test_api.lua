@@ -11,7 +11,30 @@ T["state"]["should expose picker module for backwards compatibility"] = function
   eq(true, child.lua [[return Obsidian["picker"] == require("obsidian.picker")]])
 end
 
+T["state"]["should keep the legacy note predicate as an alias"] = function()
+  eq(true, child.lua [[return M.path_is_note == require("obsidian.filetypes").is_note]])
+end
+
 T["workspace resolution"] = new_set()
+
+T["workspace resolution"]["should recognize note extensions only inside the vault and outside templates"] = function()
+  eq(
+    { true, true, false, false, false, false, false },
+    child.lua [[
+      local is_note = require("obsidian.filetypes").is_note
+      local root = Obsidian.workspace.root
+      return {
+        is_note(root / "draft.qmd"),
+        is_note(tostring(root / "draft.markdown")),
+        is_note(root / "draft.MD"),
+        is_note(root / "draft.Qmd"),
+        is_note(root / "templates" / "draft.md"),
+        is_note(tostring(root) .. "-other/draft.md"),
+        is_note(root / "image.png"),
+      }
+    ]]
+  )
+end
 
 T["workspace resolution"]["should resolve non-note and nonexistent paths in the most specific workspace"] = function()
   eq(

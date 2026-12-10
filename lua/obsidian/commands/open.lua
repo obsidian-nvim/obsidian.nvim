@@ -1,4 +1,6 @@
 local api = require "obsidian.api"
+local compat = require "obsidian.compat"
+local runtime = require "obsidian.runtime"
 local Path = require "obsidian.path"
 local search = require "obsidian.search"
 local refs = require "obsidian.parse.refs"
@@ -11,31 +13,26 @@ local function open_in_app(path, workspace_dir)
   local open_func = Obsidian.opts.open.func
   ---@cast open_func -nil
   if not path then
-    return open_func("obsidian://open?vault=" .. vim.uri_encode(vault_name))
+    return open_func("obsidian://open?" .. compat.encode_query { vault = vault_name })
   end
   path = tostring(path)
-  local this_os = api.get_os()
 
-  -- Normalize path for windows.
-  if this_os == api.OSType.Windows then
-    path = string.gsub(path, "/", "\\")
+  if runtime.get_os() == runtime.OSType.Windows then
+    path = path:gsub("/", "\\")
   end
-
-  local encoded_vault = vim.uri_encode(vault_name)
-  local encoded_path = vim.uri_encode(path)
 
   local uri
   if Obsidian.opts.open.use_advanced_uri then
     local line = vim.api.nvim_win_get_cursor(0)[1] or 1
-    uri = ("obsidian://advanced-uri?vault=%s&filepath=%s&line=%i"):format(encoded_vault, encoded_path, line)
+    uri = "obsidian://advanced-uri?" .. compat.encode_query { vault = vault_name, filepath = path, line = line }
   else
-    uri = ("obsidian://open?vault=%s&file=%s"):format(encoded_vault, encoded_path)
+    uri = "obsidian://open?" .. compat.encode_query { vault = vault_name, file = path }
   end
 
   open_func(uri)
 end
 
----@param data obsidian.CommandArgs
+---@param data obsidian.commands.Args
 return function(data)
   ---@type string|?
   local search_term, path

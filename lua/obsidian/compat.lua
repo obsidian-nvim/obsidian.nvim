@@ -36,4 +36,29 @@ M.list_unique = function(values, key)
   return values
 end
 
+--- Encode scalar query parameters, keeping '%20' for spaces in Obsidian URIs.
+--- Remove on 0.14 release
+---@param params table<string, string|number>
+---@return string
+M.encode_query = function(params)
+  if vim.uri and vim.uri.encode_query then
+    return (vim.uri.encode_query(params):gsub("%+", "%%20"))
+  end
+
+  local function encode(value)
+    local encoded = tostring(value):gsub("[^A-Za-z0-9*_.%-]", function(char)
+      return ("%%%02X"):format(char:byte())
+    end)
+    return encoded
+  end
+
+  local keys = vim.tbl_keys(params)
+  table.sort(keys)
+  local items = {}
+  for _, key in ipairs(keys) do
+    items[#items + 1] = encode(key) .. "=" .. encode(params[key])
+  end
+  return table.concat(items, "&")
+end
+
 return M

@@ -1,4 +1,9 @@
-# Resolvers
+---
+title: "Resolvers"
+tags:
+  - developers
+  - configuration
+---
 
 Resolvers are user-provided functions that choose or acquire input before an action continues.
 
@@ -112,7 +117,15 @@ The built-in resolver keeps the default `:Obsidian dailies` picker UI.
 ---@alias obsidian.resolver.HintsResult lsp.InlayHint[]
 ```
 
-The returned hints must be valid, serializable LSP inlay hints. Function-valued commands are not supported. To make a hint actionable, add the action to `lua/obsidian/actions.lua` and return a normal LSP command whose name is prefixed with `obsidian.`:
+The returned hints must be valid, serializable LSP inlay hints. Function-valued commands are not supported. Register the handler explicitly and reference it by command ID in the hint. Assigning a function to `obsidian.actions` no longer registers an LSP command.
+
+```lua
+require("obsidian").register_lsp_command("my_hint_action", function(argument)
+  vim.notify(argument)
+end)
+```
+
+Then use the `obsidian.` prefix in the resolver:
 
 ```lua
 resolvers = {
@@ -132,7 +145,7 @@ resolvers = {
 }
 ```
 
-The built-in resolver returns link-suggestion hints for the requested range.
+The built-in resolver returns link-suggestion hints for the requested range. In insert mode, hints update with document changes except while the cursor is in a built-in completion expression (`[[`, `#`, or `[^`). During completion, the previous hint result is reused and no resolver is started; hints resume when completion ends or the cursor leaves the expression. A debounced refresh also follows normal-mode edits (including undo), leaving insert mode, and saving the note. Accepting a hint triggers a refresh.
 
 ## Note preview resolver
 

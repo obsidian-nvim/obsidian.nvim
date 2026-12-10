@@ -13,6 +13,29 @@ local Range = require "obsidian.range"
 local H1_UNDERLINE_PATTERN = "^(=+)$"
 local H2_UNDERLINE_PATTERN = "^(-+)$"
 
+--- A contiguous region of a markdown document.
+---
+--- All ranges are |obsidian.Range|s over *lines* of the parsed document:
+--- cols are always 0 and end rows are exclusive, i.e. a range covering lines
+--- 5-7 (1-based) is `{ start_row = 4, start_col = 0, end_row = 7, end_col = 0 }`.
+---
+---@class obsidian.Section
+---
+---@field header string|? raw heading label. `nil` for the preamble and for block paragraphs.
+---@field level integer|? heading level. `nil` for the preamble and for block paragraphs.
+---@field anchor string|? standardized anchor, e.g. "#my-heading".
+---@field range obsidian.Range full extent: heading through the content of the last descendant section. This is the range to highlight when navigating here.
+---@field heading_range obsidian.Range the heading line(s). Empty for the preamble.
+---@field content_range obsidian.Range own content (sub-sections excluded), trimmed of leading and trailing blank lines.
+---@field parent obsidian.Section|? the nearest section above with a lower heading level.
+---@field block_type "paragraph"|"list"|"list-item"|"quote"|"table"|? present on block-completion candidates.
+
+---@class obsidian.section.ParseOpts
+---@field start_row integer|? 0-based row where parsing begins, e.g. just past the frontmatter. Defaults to `0`.
+---@field collect_blocks boolean|? also collect block identifiers (`^block-id`).
+---@field collect_block_candidates boolean|? also collect paragraphs that can receive block identifiers.
+---@field document obsidian.parse.Document? parsed snapshot for exclusion filtering.
+
 ---@param line string
 ---@return integer|? indent
 ---@return "bullet"|"ordered"|? kind
@@ -41,23 +64,6 @@ local function block_candidate_type(line, detail)
   end
   return "text"
 end
-
---- A contiguous region of a markdown document.
----
---- All ranges are |obsidian.Range|s over *lines* of the parsed document:
---- cols are always 0 and end rows are exclusive, i.e. a range covering lines
---- 5-7 (1-based) is `{ start_row = 4, start_col = 0, end_row = 7, end_col = 0 }`.
----
----@class obsidian.Section
----
----@field header string|? raw heading label. `nil` for the preamble and for block paragraphs.
----@field level integer|? heading level. `nil` for the preamble and for block paragraphs.
----@field anchor string|? standardized anchor, e.g. "#my-heading".
----@field range obsidian.Range full extent: heading through the content of the last descendant section. This is the range to highlight when navigating here.
----@field heading_range obsidian.Range the heading line(s). Empty for the preamble.
----@field content_range obsidian.Range own content (sub-sections excluded), trimmed of leading and trailing blank lines.
----@field parent obsidian.Section|? the nearest section above with a lower heading level.
----@field block_type "paragraph"|"list"|"list-item"|"quote"|"table"|? present on block-completion candidates.
 
 local M = {}
 
@@ -141,12 +147,6 @@ local function get_line_details(lines, first, document)
   return details
 end
 
----@class obsidian.section.ParseOpts
----@field start_row integer|? 0-based row where parsing begins, e.g. just past the frontmatter. Defaults to `0`.
----@field collect_blocks boolean|? also collect block identifiers (`^block-id`).
----@field collect_block_candidates boolean|? also collect paragraphs that can receive block identifiers.
----@field document obsidian.parse.Document? parsed snapshot for exclusion filtering.
-
 --- Parse markdown lines into a document-ordered list of sections.
 ---
 --- The first section is always the "preamble" (`header == nil`): everything
@@ -185,7 +185,7 @@ M.parse = function(lines, opts)
   ---@type table<string, obsidian.note.Block>|?
   local blocks = opts.collect_blocks and {} or nil
   ---@type obsidian.Section[]|?
-  local block_candidates = opts.collect_block_candidates and {} or nil
+  local block_candidates = (opts.collect_blocks or opts.collect_block_candidates) and {} or nil
   ---@type integer|?
   local para_beg
   ---@type "list-item"|"quote"|"table"|"text"|?
@@ -383,39 +383,28 @@ M.parse = function(lines, opts)
     block_candidates = candidates
   end
 
-  -- Materialize sections. A section's full range extends through its
-  -- descendants: it ends where the next section of the same or lower level
-  -- begins (or at the end of the document).
+  -- Materialize sections and keep the active ancestor chain in heading order.
   ---@type obsidian.Section[]
   local sections = {}
+  ---@type obsidian.Section[]
+  local ancestors = {}
   for i, entry in ipairs(entries) do
-    local full_end = entry.c_end
-    if entry.level then
-      for j = i + 1, #entries do
-        if entries[j].level <= entry.level then
-          break
-        end
-        full_end = math.max(full_end, entries[j].c_end)
-      end
-    end
-
     ---@type obsidian.Section
     local section = {
       header = entry.label,
       level = entry.level,
       anchor = entry.label and header_parser.to_anchor(entry.label) or nil,
-      range = Range.new((entry.level and entry.h_beg or entry.c_beg) - 1, 0, full_end - 1, 0),
+      range = Range.new((entry.level and entry.h_beg or entry.c_beg) - 1, 0, entry.c_end - 1, 0),
       heading_range = Range.new(entry.h_beg - 1, 0, entry.h_end - 1, 0),
       content_range = Range.new(entry.c_beg - 1, 0, entry.c_end - 1, 0),
     }
 
     if entry.level then
-      for j = #sections, 2, -1 do
-        if sections[j].level < entry.level then
-          section.parent = sections[j]
-          break
-        end
+      while #ancestors > 0 and ancestors[#ancestors].level >= entry.level do
+        ancestors[#ancestors] = nil
       end
+      section.parent = ancestors[#ancestors]
+      ancestors[#ancestors + 1] = section
     end
 
     for _, block in ipairs(entry.blocks or {}) do
@@ -425,7 +414,27 @@ M.parse = function(lines, opts)
     sections[i] = section
   end
 
-  return sections, blocks, block_candidates
+  -- Extend each parent through its descendants before propagating its range.
+  for i = #sections, 2, -1 do
+    local section = sections[i]
+    local parent = section.parent
+    if parent then
+      parent.range.end_row = math.max(parent.range.end_row, section.range.end_row)
+    end
+  end
+
+  return sections, blocks, opts.collect_block_candidates and block_candidates or nil
+end
+
+---@param lines string[]
+---@param row integer 0-based.
+---@return boolean
+M._is_table_row = function(lines, row)
+  local line = lines[row + 1]
+  if not line or not line:find("|", 1, true) then
+    return false
+  end
+  return get_line_details(lines, 1, Document.parse(lines))[row + 1].type == "table"
 end
 
 return M

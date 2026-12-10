@@ -1,18 +1,6 @@
 local string, table = string, table
 local util = {}
 
--------------------
---- File tools ----
--------------------
-
----@param file string
----@param contents string
-util.write_file = function(file, contents)
-  local fd = assert(io.open(file, "w+"))
-  fd:write(contents)
-  fd:close()
-end
-
 --------------------
 --- String Tools ---
 --------------------
