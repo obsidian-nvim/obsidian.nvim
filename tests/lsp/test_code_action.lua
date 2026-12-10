@@ -7,7 +7,7 @@ local function has_unlink(character)
     child,
     ([=[
     local client = assert(vim.lsp.get_clients { name = "obsidian-ls" }[1])
-    client.request("textDocument/codeAction", {
+    client:request("textDocument/codeAction", {
       textDocument = { uri = vim.uri_from_bufnr(0) },
       range = {
         start = { line = 0, character = %d },

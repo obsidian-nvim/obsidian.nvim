@@ -132,7 +132,7 @@ M.child_lsp_request = function(child_neovim, client_name, method, params_lua, op
     ([=[
       local clients = vim.lsp.get_clients { name = %q }
       local client = assert(clients[1], "LSP client not attached: %s")
-      client.request(%q, %s, function(err, result)
+      client:request(%q, %s, function(err, result)
         if err then
           done({ error = vim.inspect(err) })
         else
