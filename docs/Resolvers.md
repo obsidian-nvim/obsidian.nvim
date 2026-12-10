@@ -162,11 +162,9 @@ The built-in resolver returns link-suggestion hints for the requested range. In 
 ---@alias obsidian.resolver.NotePreviewResult string Markdown documentation.
 ```
 
-The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections when they are available — including for notes served from the cache, whose sections are reconstructed from the cached headings — so resolving a preview never reads the note from disk.
+The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections when available or parsed from already-loaded contents. Notes served from the cache (see `cache.enabled`) use cached properties and heading-only sections reconstructed from cached headings, so resolving a preview never reads the note from disk.
 
 Documentation is resolved lazily: completion items carry an opaque `data` payload and the LSP `completionItem/resolve` request renders it through this resolver only for the item a client actually previews. When a custom resolver cancels or fails, the item falls back to the built-in rendering. As with all resolvers, `done` must eventually be called exactly once: the resolve response will never be sent otherwise, and clients that defer item acceptance until resolution (e.g. Neovim's built-in completion) will also not execute the item's command until then.
-
-Note: notes served from the note cache (see `cache.enabled`) carry heading-only sections reconstructed from the cached headings, so their H1 titles resolve without any file reads; frontmatter `title`s come from the cached properties.
 
 Example adding the creation date from frontmatter:
 
@@ -194,7 +192,9 @@ require("obsidian").setup {
     note_preview = function(ctx, done)
       local base = require("obsidian.resolvers").default_note_preview(ctx)
       local note = ctx.note
-      if base:find("**title:**", 1, true) or note.contents == nil then
+      -- rawget avoids triggering the lazy disk loader for cache-built notes.
+      local contents = rawget(note, "contents")
+      if base:find("**title:**", 1, true) or contents == nil then
         done(base)
         return
       end
@@ -202,9 +202,9 @@ require("obsidian").setup {
       -- First ~80 chars of body text, skipping frontmatter, blank lines,
       -- code-fence markers, and headings.
       local parts = {}
-      local first = (note.has_frontmatter and note.frontmatter_end_line or 0) + 1
-      for i = first, #note.contents do
-        local line = vim.trim(note.contents[i])
+      local first = note:parsed_document():body_start_row() + 1
+      for i = first, #contents do
+        local line = vim.trim(contents[i])
         if line ~= "" and not line:match "^```" and not line:match "^#+%s" then
           parts[#parts + 1] = line
           if #table.concat(parts, " ") >= 80 then

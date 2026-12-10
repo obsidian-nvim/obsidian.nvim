@@ -541,6 +541,10 @@ T["completion"]["resolves documentation through the LSP client"] = function()
 
   child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
   h.child_wait_for_lsp_client(child, "obsidian-ls")
+  eq(
+    true,
+    child.lua [[return vim.lsp.get_clients({ name = "obsidian-ls" })[1].server_capabilities.completionProvider.resolveProvider]]
+  )
 
   local list = h.child_lsp_request(
     child,
@@ -599,7 +603,7 @@ T["completion"]["documentation falls back to builtin when resolver fails"] = fun
 
   child.lua [[
     Obsidian.opts.resolvers.note_preview = function(_, done)
-      done(nil, "boom")
+      done(nil, "100% broken")
     end
   ]]
 

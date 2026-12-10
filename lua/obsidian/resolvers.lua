@@ -8,9 +8,6 @@ local M = {}
 --- Maximum display characters for note preview titles.
 local MAX_TITLE_CHARS = 80
 
---- Matches a code-fence marker line, mirroring the section parser.
-local CODE_FENCE_PATTERN = "^```[%w_-]*$"
-
 ---@class obsidian.resolver.AttachmentCtx
 ---@field bufnr integer
 ---@field source string|?
@@ -201,73 +198,11 @@ local function truncate(text, max_chars)
   return text
 end
 
---- Iterate the meaningful body lines of a note (frontmatter, blank lines, and
---- `%%` / `<!-- -->` comments are skipped). Code-fence markers and fenced
---- content are yielded like normal lines; callers decide how to treat them.
----
----@param note obsidian.Note
----@return fun(): string|?
-local function iter_body_lines(note)
-  local contents = note.contents
-  if contents == nil then
-    return function() end
-  end
-
-  -- `frontmatter_end_line` is computed through Note.__index on current notes.
-  -- Use only raw state here so this fallback neither parses nor reads contents
-  -- merely to decide whether raw frontmatter needs to be skipped.
-  local frontmatter_end_line = rawget(note, "frontmatter_end_line")
-  local i = (note.has_frontmatter and frontmatter_end_line or 0) + 1
-
-  if frontmatter_end_line == nil and contents[1] and contents[1]:match "^%-%-%-+$" then
-    -- Contents may be lazily loaded without frontmatter metadata (e.g. notes
-    -- built from the cache), in which case the frontmatter is still part of
-    -- `contents`. Skip it so its comments are never mistaken for content.
-    i = 2
-    while i <= #contents and not (contents[i] or ""):match "^%-%-%-+$" do
-      i = i + 1
-    end
-    i = i + 1
-  end
-
-  local in_obsidian_comment = false
-  local in_html_comment = false
-
-  return function()
-    while i <= #contents do
-      local line = vim.trim(contents[i] or "")
-      i = i + 1
-      if in_obsidian_comment then
-        if line:find("%%", 1, true) then
-          in_obsidian_comment = false
-        end
-      elseif in_html_comment then
-        if line:find("-->", 1, true) then
-          in_html_comment = false
-        end
-      elseif line ~= "" and vim.startswith(line, "%%") then
-        -- Obsidian comment; only opens a block when not closed on the same line.
-        if not line:find("%%", 3, true) then
-          in_obsidian_comment = true
-        end
-      elseif line ~= "" and vim.startswith(line, "<!--") then
-        -- HTML comment; only opens a block when not closed on the same line.
-        if not line:find("-->", 5, true) then
-          in_html_comment = true
-        end
-      elseif line ~= "" then
-        return line
-      end
-    end
-    return nil
-  end
-end
-
 --- Extract a human-readable title for a note from already-loaded state.
 ---
 --- Priority: frontmatter `title` metadata, then the first H1 heading, which is
 --- read from the note's sections when available (notes built from the cache
---- reconstruct them from the cached headings) and otherwise searched in
+--- reconstruct them from the cached headings) and otherwise parsed from
 --- already-loaded contents. Returns `nil` when the note has no semantic title.
 ---
 ---@param note obsidian.Note
@@ -289,19 +224,18 @@ local function note_title(note)
     end
   end
 
-  -- Notes loaded from a plain file scan have their contents in memory but no
-  -- parsed sections; search those. Lazily loaded contents are never read here,
-  -- so resolving a preview never touches the disk.
-  if rawget(note, "contents") ~= nil then
-    local in_code_block = false
-    for line in iter_body_lines(note) do
-      if line:match(CODE_FENCE_PATTERN) then
-        in_code_block = not in_code_block
-      elseif not in_code_block then
-        local h1 = line:match "^#%s+(.-)%s*$"
-        if h1 and h1 ~= "" then
-          return truncate(h1, MAX_TITLE_CHARS)
-        end
+  -- Plain file-scan notes have loaded contents but no parsed sections. Reuse
+  -- the canonical parser for those lines; rawget avoids the lazy disk loader.
+  local contents = rawget(note, "contents")
+  if contents ~= nil then
+    local document = note:parsed_document()
+    local sections = require("obsidian.section").parse(contents, {
+      start_row = document:body_start_row(),
+      document = document,
+    })
+    for _, section in ipairs(sections) do
+      if section.level == 1 and section.header then
+        return truncate(section.header, MAX_TITLE_CHARS)
       end
     end
   end
@@ -340,7 +274,7 @@ M.resolve = function(name, ctx, done)
   resolver = resolver or M.builtin[name]
   if not resolver then
     local err = "No resolver registered for '" .. name .. "'"
-    log.err(err)
+    log.err("%s", err)
     done(nil, err)
     return
   end
@@ -352,7 +286,7 @@ M.resolve = function(name, ctx, done)
     end
     called = true
     if err then
-      log.err(err)
+      log.err("%s", err)
     end
     done(result, err)
   end

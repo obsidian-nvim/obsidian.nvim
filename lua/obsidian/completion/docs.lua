@@ -11,56 +11,33 @@ local M = {}
 ---@field anchor obsidian.note.HeaderAnchor|?
 ---@field block obsidian.note.Block|?
 
---- A registered preview context and the completion request it belongs to.
+--- A registered preview context.
 ---
 ---@class obsidian.completion.docs.Record
 ---@field entry obsidian.completion.docs.Entry
----@field generation integer
 
 --- Registered preview contexts, keyed by an opaque id that is round-tripped
 --- through `CompletionItem.data` by completion clients.
 ---@type table<integer, obsidian.completion.docs.Record>
 local contexts = {}
-
---- Registration order of keys, for FIFO eviction.
----@type integer[]
-local order = {}
+local context_count = 0
 
 local next_key = 0
-local generation = 0
 
---- Soft cap. When exceeded, entries from previous completion requests are
---- evicted first (oldest first) so a large response can never evict its own
---- entries; a single response may exceed this until the next request arrives.
+--- Maximum number of retained entries from earlier completion requests. A live
+--- response may exceed this limit and is never evicted; an oversized backlog is
+--- discarded atomically when the next request starts.
 local MAX_CONTEXTS = 1024
-
---- Absolute cap, bounding flows that never advance the generation.
-local HARD_MAX_CONTEXTS = 4 * MAX_CONTEXTS
-
-local function evict_stale()
-  -- Drop entries from previous generations first, oldest first.
-  local i = 1
-  while #order > MAX_CONTEXTS and i <= #order do
-    local key = order[i]
-    if contexts[key].generation < generation then
-      contexts[key] = nil
-      table.remove(order, i)
-    else
-      i = i + 1
-    end
-  end
-  -- Hard cap for flows that never advance the generation.
-  while #order > HARD_MAX_CONTEXTS do
-    contexts[table.remove(order, 1)] = nil
-  end
-end
 
 --- Mark the start of a new completion request.
 ---
---- Entries registered for previous requests become evictable, while entries of
---- the current one are protected until the next request arrives.
+--- Keep a small previous response available for late resolve requests. Clear a
+--- larger backlog in constant time rather than evicting entries one by one.
 M.begin_request = function()
-  generation = generation + 1
+  if context_count > MAX_CONTEXTS then
+    contexts = {}
+    context_count = 0
+  end
 end
 
 --- Register a note preview context for a completion item.
@@ -73,12 +50,8 @@ end
 M.register = function(entry)
   next_key = next_key + 1
   local key = next_key
-  contexts[key] = { entry = entry, generation = generation }
-  order[#order + 1] = key
-
-  if #order > MAX_CONTEXTS then
-    evict_stale()
-  end
+  contexts[key] = { entry = entry }
+  context_count = context_count + 1
 
   return { obsidian_note_preview = key }
 end
@@ -108,8 +81,10 @@ M.resolve_item = function(item, done)
     anchor = record.entry.anchor,
     block = record.entry.block,
   }
-  resolvers.resolve("note_preview", ctx, function(result)
-    if type(result) ~= "string" then
+  resolvers.resolve("note_preview", ctx, function(result, err)
+    -- Cancellation needs no warning, and resolver errors are already logged by
+    -- resolvers.resolve; only warn about an otherwise successful invalid value.
+    if err == nil and result ~= nil and type(result) ~= "string" then
       log.warn "note_preview resolver returned a non-string result, using the default rendering"
     end
     item.documentation = {
