@@ -70,12 +70,14 @@ local block_search_pending = {}
 ---@return boolean success provides a chance to return early if the request didn't meet the requirements
 local function can_complete_request(cc)
   local can_complete
-  can_complete, cc.search, cc.insert_start, cc.insert_end = completion.can_complete(cc.request)
+  can_complete, cc.search, cc.insert_start, cc.insert_end =
+    completion.can_complete(cc.request, { allow_empty = Obsidian.opts.completion.min_chars == 0 })
 
   if
     not (
       can_complete
       and cc.search ~= nil
+      and (cc.search == "" or not util.is_whitespace(cc.search))
       and (
         completion.block_search(cc.search) ~= nil
         or completion.heading_search(cc.search) ~= nil

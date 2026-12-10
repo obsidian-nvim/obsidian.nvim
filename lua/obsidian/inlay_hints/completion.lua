@@ -4,6 +4,7 @@ local Tags = require "obsidian.completion.tags"
 
 local M = {}
 local states = {}
+local refresh_revisions = {}
 
 ---@param bufnr integer
 ---@return obsidian.completion.Request|?
@@ -53,6 +54,31 @@ local function is_active(bufnr)
   end
 
   return Footnotes.can_complete(request) == true
+end
+
+---Allow the current buffer revision to be resolved even during completion.
+---Later edits remain frozen until completion is left, as usual.
+---@param bufnr integer
+M.allow_refresh = function(bufnr)
+  if bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  refresh_revisions[bufnr] = vim.api.nvim_buf_get_changedtick(bufnr)
+end
+
+---@param bufnr integer
+---@param changedtick integer
+---@return boolean
+M.refresh_allowed = function(bufnr, changedtick)
+  if bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  local revision = refresh_revisions[bufnr]
+  if revision ~= changedtick then
+    refresh_revisions[bufnr] = nil
+    return false
+  end
+  return revision ~= nil
 end
 
 ---Observe whether the cursor is in a built-in completion expression.
