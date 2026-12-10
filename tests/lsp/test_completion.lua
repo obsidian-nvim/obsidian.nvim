@@ -2091,6 +2091,42 @@ T["completion"]["searches beyond the configured note line cap"] = function()
   assert(item, "block completion stopped at search.max_lines")
 end
 
+T["completion"]["completes empty wiki links only when min_chars is zero"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["source.md"] = "[[]]",
+    ["target.md"] = "# Target",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[Obsidian.opts.completion.min_chars = 2]]
+  eq(0, #(run_completion(0, 2).items or {}))
+
+  child.lua [[Obsidian.opts.completion.min_chars = 0]]
+  local result = run_completion(0, 2)
+  local item = vim.iter(result.items or {}):find(function(candidate)
+    return candidate.textEdit and candidate.textEdit.newText == "[[target]]"
+  end)
+  assert(item, "no completion for an empty wiki link")
+  accept_completion(item)
+  eq("[[target]]", child.api.nvim_get_current_line())
+end
+
+T["completion"]["completes empty wiki links with the cache"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["source.md"] = "[[]]",
+    ["target.md"] = "# Target",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[Obsidian.opts.completion.min_chars = 0]]
+  h.child_setup_cache(child)
+  local result = run_completion(0, 2)
+  local item = vim.iter(result.items or {}):find(function(candidate)
+    return candidate.textEdit and candidate.textEdit.newText == "[[target]]"
+  end)
+  assert(item, "no cached completion for an empty wiki link")
+  accept_completion(item)
+  eq("[[target]]", child.api.nvim_get_current_line())
+end
+
 T["completion"]["avoids generated block ID collisions"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[^^",

@@ -211,6 +211,32 @@ T["freezes hint responses at built-in completion openers"] = function()
   child.lua [[require("obsidian.resolvers").resolve = _G.original_resolve]]
 end
 
+T["explicitly refreshed revisions do not unfreeze later edits"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "# test",
+    ["hints.md"] = "test and test",
+  })
+  setup_cache()
+  child.cmd("edit " .. files["hints.md"])
+  eq(vim.list_extend(link_hints(0, 0, 4), link_hints(0, 9, 13)), run_inlay_hint())
+
+  child.type_keys "i"
+  child.lua [=[
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "[[test]] and test" })
+    vim.api.nvim_win_set_cursor(0, { 1, 6 })
+    require("obsidian.inlay_hints.completion").allow_refresh(0)
+    require("obsidian.lsp.inlay_hint_cache").invalidate(vim.api.nvim_get_current_buf())
+  ]=]
+  local refreshed = link_hints(0, 13, 17)
+  eq(refreshed, run_inlay_hint())
+
+  child.lua [=[
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "[[test]] and test test" })
+    vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  ]=]
+  eq(refreshed, run_inlay_hint())
+end
+
 T["does not freeze a heading or normal-mode completion-shaped text"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "# test",

@@ -27,13 +27,16 @@ return function(params, callback)
   end
 
   local function interrupted()
+    if buffer_changed(bufnr, changedtick) then
+      return true
+    end
     local active = completion.observe(bufnr)
-    return active or buffer_changed(bufnr, changedtick)
+    return active and not completion.refresh_allowed(bufnr, changedtick)
   end
 
-  -- Keep the last response while built-in completion is possible at the cursor.
-  -- Outside completion, changedtick-aware cache entries avoid duplicate work while
-  -- still allowing hints to update as the user types.
+  -- Keep the last response while built-in completion is possible at the cursor,
+  -- except for explicitly refreshed revisions (e.g. after inline linking).
+  -- Changedtick-aware cache entries avoid duplicate work.
   if interrupted() then
     callback(nil, cached_response())
     return

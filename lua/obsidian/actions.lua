@@ -549,6 +549,77 @@ M.link = function(context, bufnr)
   }
 end
 
+---Wrap the selection or cursor word in a wiki link and complete its target.
+---When there is no word, insert an empty link at the cursor instead.
+---@param context obsidian.api.Selection|lsp.Range|?
+---@param bufnr integer|?
+M.link_inline = function(context, bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+  if bufnr ~= vim.api.nvim_get_current_buf() then
+    log.err "Inline linking requires the current buffer"
+    return
+  end
+
+  if not context and vim.api.nvim_get_mode().mode == "\22" then
+    log.err "Blockwise selections are not supported"
+    return
+  end
+  local viz = link_selection(context, bufnr)
+  if viz and #viz.lines ~= 1 then
+    log.err "Only in-line visual selections allowed"
+    return
+  end
+
+  local range
+  if viz then
+    range = selection_range(viz, bufnr)
+    if not range then
+      return
+    end
+  else
+    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+    range = Range.new(row - 1, col, row - 1, col)
+  end
+
+  local text = viz and viz.selection or ""
+  -- Do not use Link.replace: this is editable text, not yet a formatted link.
+  vim.api.nvim_buf_set_text(bufnr, range.start_row, range.start_col, range.end_row, range.end_col, {
+    "[[" .. text .. "]]",
+  })
+  local row, col = range.start_row + 1, range.start_col + 2 + #text
+  vim.api.nvim_win_set_cursor(0, { row, col })
+  require("obsidian.inlay_hints.completion").allow_refresh(bufnr)
+  require("obsidian.inlay_hints").schedule_refresh(bufnr, { allow_insert = true })
+
+  local function complete()
+    vim.schedule(function()
+      if vim.api.nvim_get_current_buf() ~= bufnr or vim.api.nvim_get_mode().mode:sub(1, 1) ~= "i" then
+        return
+      end
+      local cursor = vim.api.nvim_win_get_cursor(0)
+      if cursor[1] ~= row or cursor[2] ~= col then
+        return
+      end
+      local blink = package.loaded["blink.cmp"]
+      local cmp = package.loaded.cmp
+      if blink and (not blink.is_enabled or blink.is_enabled()) then
+        blink.show { providers = { "lsp" } }
+      elseif cmp then
+        cmp.complete { config = { sources = { { name = "nvim_lsp" } } } }
+      else
+        vim.lsp.completion.get()
+      end
+    end)
+  end
+
+  if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
+    complete()
+  else
+    vim.api.nvim_create_autocmd("InsertEnter", { buffer = bufnr, once = true, callback = complete })
+    vim.cmd "startinsert"
+  end
+end
+
 ---@param label string|obsidian.api.Selection|lsp.Range|?
 ---@param context obsidian.api.Selection|lsp.Range|integer|?
 ---@param bufnr integer|?
