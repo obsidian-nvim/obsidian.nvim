@@ -30,7 +30,7 @@ local initializeResult = {
       commands = commands.advertised(),
     },
     completionProvider = {
-      resolveProvider = false,
+      resolveProvider = true,
       triggerCharacters = { "[", "#", "^" },
     },
     foldingRangeProvider = true,

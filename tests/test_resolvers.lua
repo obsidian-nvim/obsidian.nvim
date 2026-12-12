@@ -1,0 +1,147 @@
+local Note = require "obsidian.note"
+local docs = require "obsidian.completion.docs"
+local resolvers = require "obsidian.resolvers"
+
+local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
+
+local T = new_set()
+
+--- Build an in-memory note whose contents were not parsed (like cache-built
+--- notes with lazily loaded contents).
+---@param lines string[]
+---@return obsidian.Note
+local function raw_note(lines)
+  local note = Note.new("foo", {}, {}, "/tmp/vault/foo.md")
+  note.contents = lines
+  return note
+end
+
+T["default_note_preview"] = new_set()
+
+T["default_note_preview"]["resolves the title from frontmatter metadata"] = function()
+  local note = raw_note { "---", "tags: []", "---", "# H1 Heading" }
+  note.metadata = { title = "Metadata Title" }
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Metadata Title", 1, true) ~= nil)
+end
+
+T["default_note_preview"]["resolves the title from the first H1 section"] = function()
+  local note = Note.new("foo", {}, {}, "/tmp/vault/foo.md")
+  note.sections = {
+    { header = nil, level = nil, anchor = nil },
+    { header = "Intro", level = 1, anchor = "#intro" },
+    { header = "Nested", level = 2, anchor = "#intro#nested" },
+  }
+  -- No contents at all: the title comes from the sections alone.
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Intro", 1, true) ~= nil)
+end
+
+T["default_note_preview"]["skips sub-headings when looking for the H1 section"] = function()
+  local note = Note.new("foo", {}, {}, "/tmp/vault/foo.md")
+  note.sections = {
+    { header = "Only H2", level = 2, anchor = "#only-h2" },
+  }
+  note.contents = { "# Real Title" }
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(nil, out:find("Only H2", 1, true))
+  eq(true, out:find("**title:** Real Title", 1, true) ~= nil)
+end
+
+T["default_note_preview"]["skips frontmatter when contents were not parsed"] = function()
+  local note = raw_note { "---", "# a yaml comment", "title: x", "---", "", "# Real Title" }
+  note.metadata = { title = "x" }
+  -- The metadata title wins outright.
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** x", 1, true) ~= nil)
+
+  -- Without metadata, the yaml comment must not be picked up as the H1.
+  note.metadata = {}
+  out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Real Title", 1, true) ~= nil)
+end
+
+T["default_note_preview"]["uses canonical parsing for loaded contents"] = function()
+  local note = raw_note {
+    "---",
+    "# a yaml comment",
+    "---",
+    "~~~~markdown",
+    "# Tilde-fenced Heading",
+    "~~~~",
+    "````markdown",
+    "# Long-fenced Heading",
+    "````",
+    "    # Indented Code Heading",
+    "%%",
+    "# Commented Heading",
+    "%%",
+    "Real Heading",
+    "============",
+    "# Later Heading",
+  }
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Real Heading", 1, true) ~= nil)
+end
+
+T["resolve_item"] = new_set()
+
+T["resolve_item"]["passes items without a registered context through unchanged"] = function()
+  local items = {
+    { label = "[[foo]]" },
+    { label = "[[foo]]", data = 42 },
+    { label = "[[foo]]", data = { obsidian_note_preview = 424242 } },
+  }
+  for _, item in ipairs(items) do
+    local result
+    docs.resolve_item(item, function(resolved)
+      result = resolved
+    end)
+    eq(item, result)
+    eq(nil, result.documentation)
+  end
+end
+
+T["resolve_item"]["keeps live responses and clears oversized history"] = function()
+  local original_resolve = resolvers.resolve
+  resolvers.resolve = function(_, ctx, done)
+    done(ctx.note.id)
+  end
+  local note = raw_note {}
+
+  local ok, err = xpcall(function()
+    local function resolve(item)
+      local result
+      docs.resolve_item(item, function(resolved)
+        result = resolved
+      end)
+      return result
+    end
+
+    docs.begin_request()
+    local previous = { label = "previous", data = docs.register { note = note } }
+
+    docs.begin_request()
+    local live = {}
+    for i = 1, 4097 do
+      live[i] = { label = tostring(i), data = docs.register { note = note } }
+    end
+    for i, item in ipairs(live) do
+      local documentation = resolve(item).documentation
+      assert(documentation and documentation.value == "foo", "lost live item " .. i)
+    end
+
+    docs.begin_request()
+    eq(nil, resolve({ label = "previous", data = previous.data }).documentation)
+    eq(nil, resolve({ label = "live", data = live[1].data }).documentation)
+    local current = { label = "current", data = docs.register { note = note } }
+    eq("foo", resolve(current).documentation.value)
+  end, debug.traceback)
+
+  resolvers.resolve = original_resolve
+  if not ok then
+    error(err, 0)
+  end
+end
+
+return T
