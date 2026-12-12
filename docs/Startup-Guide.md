@@ -15,7 +15,8 @@ obsidian.nvim brings vault-aware note workflows into Neovim. It works with your 
 ## Set up your first vault
 
 1. Install obsidian.nvim with your plugin manager. See the [installation instructions](https://github.com/obsidian-nvim/obsidian.nvim#installation).
-2. Configure the path to an existing vault, or a directory where you want to keep Markdown notes:
+2. Install [ripgrep](https://github.com/BurntSushi/ripgrep) for search and completion features.
+3. Configure the path to an existing vault, or a directory where you want to keep Markdown notes. For workspace options and setups with multiple vaults, see [[Workspace]].
 
    ```lua
    require("obsidian").setup {
@@ -28,10 +29,8 @@ obsidian.nvim brings vault-aware note workflows into Neovim. It works with your 
    }
    ```
 
-3. Open a Markdown file inside that directory. The plugin starts its LSP for notes in the workspace; you do not need to install or configure another Markdown language server for obsidian.nvim features.
-4. Try `:Obsidian` to browse available commands. Start with `:Obsidian new`, `:Obsidian quick_switch`, `:Obsidian search`, or `:Obsidian today`.
-
-Neovim 0.12 or later is required. Install [ripgrep](https://github.com/BurntSushi/ripgrep) for search and completion features. For workspace options and setups with multiple vaults, see [[Workspace]].
+4. Open a Markdown file inside that directory. The plugin starts its LSP for notes in the workspace; you do not need to install or configure another Markdown language server for obsidian.nvim features.
+5. Try `:Obsidian` to browse available commands. Start with `:Obsidian new`, `:Obsidian quick_switch`, `:Obsidian search`, or `:Obsidian today`.
 
 ## If you use the Obsidian app
 

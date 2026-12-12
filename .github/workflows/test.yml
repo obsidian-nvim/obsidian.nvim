@@ -19,12 +19,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        neovim_version: [ 'v0.12.2', 'nightly']
+        neovim_version: [ 'v0.12.2', 'v0.13.0', 'nightly']
         include:
         - os: macos-latest
-          neovim_version: v0.12.0
+          neovim_version: v0.12.2
         - os: windows-latest
-          neovim_version: v0.12.0
+          neovim_version: v0.12.2
     runs-on: ${{ matrix.os }}
 
     steps:
