@@ -39,7 +39,7 @@ jobs:
             brew update
             brew install ripgrep
           else
-            choco install ripgrep -y
+            choco install ripgrep unzip -y
           fi
         shell: bash
 
