@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local Path = require "obsidian.path"
 local log = require "obsidian.log"
 
@@ -80,9 +81,9 @@ local function parse_query(qs)
     local key, value = pair:match "^([^=]+)=(.*)$"
     if key and value then
       -- '+' means space in form-style query strings.
-      params[vim.uri_decode(key)] = vim.uri_decode((value:gsub("+", "%%20")))
+      params[vim_uri.decode(key)] = vim_uri.decode((value:gsub("+", "%%20")))
     else
-      params[vim.uri_decode(pair)] = "true"
+      params[vim_uri.decode(pair)] = "true"
     end
   end
   return params
@@ -140,7 +141,7 @@ M.parse = function(uri)
 
   if rest:sub(1, 1) == "/" then
     action = "open"
-    params = { path = vim.uri_decode(rest) }
+    params = { path = vim_uri.decode(rest) }
   else
     local before_q, qs = rest:match "^([^?]*)%?(.*)$"
     if before_q then
@@ -154,7 +155,7 @@ M.parse = function(uri)
     else
       action = "open"
       local shorthand = rest:gsub("^vault/", "")
-      local decoded = vim.uri_decode(shorthand)
+      local decoded = vim_uri.decode(shorthand)
       local vault, file = decoded:match "^([^/]+)/(.+)$"
       if vault and file then
         params = { vault = vault, file = file }

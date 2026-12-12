@@ -10,7 +10,7 @@ local function get_refs()
       require("obsidian.lsp.handlers._references")(nil, {}, function(_, locations)
         local refs = {}
         for _, loc in ipairs(locations or {}) do
-          local path = vim.uri_to_fname(loc.uri)
+          local path = require("obsidian.compat").uri.to_fname(loc.uri)
           local lnum = loc.range.start.line + 1
           local lines = vim.fn.readfile(path)
           refs[#refs + 1] = {

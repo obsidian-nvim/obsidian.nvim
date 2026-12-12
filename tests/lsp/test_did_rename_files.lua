@@ -45,7 +45,7 @@ T["didRenameFiles applies reference edits without file rename"] = function()
             documentChanges = {
               {
                 textDocument = {
-                  uri = vim.uri_from_fname "/tmp/ref.md",
+                  uri = require("obsidian.compat").uri.from_fname "/tmp/ref.md",
                   version = vim.NIL,
                 },
                 edits = {},
@@ -70,8 +70,8 @@ T["didRenameFiles applies reference edits without file rename"] = function()
     handler({
       files = {
         {
-          oldUri = vim.uri_from_fname "/tmp/folder/old.md",
-          newUri = vim.uri_from_fname "/tmp/folder/new.md",
+          oldUri = require("obsidian.compat").uri.from_fname "/tmp/folder/old.md",
+          newUri = require("obsidian.compat").uri.from_fname "/tmp/folder/new.md",
         },
       },
     }, {
@@ -114,7 +114,7 @@ T["didRenameFiles skips applyEdit when confirmation is declined"] = function()
             documentChanges = {
               {
                 textDocument = {
-                  uri = vim.uri_from_fname "/tmp/ref.md",
+                  uri = require("obsidian.compat").uri.from_fname "/tmp/ref.md",
                   version = vim.NIL,
                 },
                 edits = {},
@@ -139,8 +139,8 @@ T["didRenameFiles skips applyEdit when confirmation is declined"] = function()
     handler({
       files = {
         {
-          oldUri = vim.uri_from_fname "/tmp/folder/old.md",
-          newUri = vim.uri_from_fname "/tmp/folder/new.md",
+          oldUri = require("obsidian.compat").uri.from_fname "/tmp/folder/old.md",
+          newUri = require("obsidian.compat").uri.from_fname "/tmp/folder/new.md",
         },
       },
     }, {
@@ -178,8 +178,8 @@ T["didRenameFiles updates folder-relative links only"] = function()
     require("obsidian.lsp.handlers.did_rename_files")({
       files = {
         {
-          oldUri = vim.uri_from_fname(%q),
-          newUri = vim.uri_from_fname(%q),
+          oldUri = require("obsidian.compat").uri.from_fname(%q),
+          newUri = require("obsidian.compat").uri.from_fname(%q),
         },
       },
     }, {
@@ -234,8 +234,8 @@ T["didRenameFiles skips confirmation when auto_update is enabled"] = function()
     handler({
       files = {
         {
-          oldUri = vim.uri_from_fname "/tmp/folder/old.md",
-          newUri = vim.uri_from_fname "/tmp/folder/new.md",
+          oldUri = require("obsidian.compat").uri.from_fname "/tmp/folder/old.md",
+          newUri = require("obsidian.compat").uri.from_fname "/tmp/folder/new.md",
         },
       },
     }, {

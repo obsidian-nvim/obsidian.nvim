@@ -3,7 +3,6 @@ local completion = require "obsidian.completion.refs"
 local docs = require "obsidian.completion.docs"
 local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
-local compat = require "obsidian.compat"
 local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
@@ -752,7 +751,7 @@ local function process_search_results(cc, results)
         aliases[#aliases + 1] = note.path.stem
       end
       vim.list_extend(aliases, note.aliases)
-      compat.list_unique(aliases)
+      vim.list.unique(aliases)
 
       for _, alias in ipairs(aliases) do
         update_completion_options(cc, alias, nil, matching_anchors, matching_blocks, note)

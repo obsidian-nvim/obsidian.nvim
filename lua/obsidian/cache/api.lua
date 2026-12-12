@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local fs_util = require "obsidian.util.fs"
 local attachment = require "obsidian.attachment"
 local link = require "obsidian.link"
@@ -56,7 +57,7 @@ end
 ---@param target string
 ---@return string
 local function normalize_link_target(target)
-  target = vim.uri_decode(target):gsub("\\", "/")
+  target = vim_uri.decode(target):gsub("\\", "/")
   while vim.startswith(target, "./") do
     target = target:sub(3)
   end
@@ -88,7 +89,7 @@ end
 ---@param source_path string
 ---@return boolean
 local function target_exists(target, lookup, source_path)
-  local decoded = vim.uri_decode(target):gsub("\\", "/")
+  local decoded = vim_uri.decode(target):gsub("\\", "/")
   local candidates
   if vim.startswith(decoded, "./") or vim.startswith(decoded, "../") then
     local absolute = vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), decoded))
@@ -118,7 +119,7 @@ local function missing_entry_key(target, source_path, target_path, is_attachment
     return target_path:lower()
   end
 
-  local decoded = vim.uri_decode(target):gsub("\\", "/")
+  local decoded = vim_uri.decode(target):gsub("\\", "/")
   if vim.startswith(decoded, "./") or vim.startswith(decoded, "../") then
     return vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), decoded)):lower()
   end
@@ -241,7 +242,7 @@ M.find_files = function(opts)
                   local added = add_entry(
                     text,
                     target_path,
-                    entry_user_data(missing_is_attachment, true, { reference }, vim.uri_decode(target):gsub("\\", "/"))
+                    entry_user_data(missing_is_attachment, true, { reference }, vim_uri.decode(target):gsub("\\", "/"))
                   )
                   if added then
                     missing_entries[missing_key] = added
@@ -303,7 +304,7 @@ M.find_files = function(opts)
             local location = data.target or cache.notes.rel_path(path):gsub("%.md$", "")
             api.create_new_note(location, function(locations)
               if locations and locations[1] then
-                api.open_note(vim.uri_to_fname(locations[1].uri))
+                api.open_note(vim_uri.to_fname(locations[1].uri))
               end
             end, {
               references = data.references,

@@ -9,7 +9,7 @@ local function run_completion(line, character)
       [[
         local handler = require "obsidian.lsp.handlers.completion"
         handler({
-          textDocument = { uri = vim.uri_from_bufnr(0) },
+          textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
           position = { line = %d, character = %d },
         }, function(_, res)
           done(res)
@@ -551,7 +551,7 @@ T["completion"]["resolves documentation through the LSP client"] = function()
     "obsidian-ls",
     "textDocument/completion",
     [[{
-    textDocument = { uri = vim.uri_from_bufnr(0) },
+    textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
     position = { line = 0, character = 4 },
   }]],
     { desc = "completion via client" }
@@ -972,7 +972,7 @@ T["completion"]["coalesces overlapping vault block queries to the latest request
       local callbacks = 0
       local function params()
         return {
-          textDocument = { uri = vim.uri_from_bufnr(0) },
+          textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
           position = { line = 0, character = 7 },
         }
       end
@@ -1068,7 +1068,7 @@ T["completion"]["keeps an unsaved source overlay after its watched-file event"] 
     require("obsidian.lsp.handlers.did_change_watched_files") {
       changes = {
         {
-          uri = vim.uri_from_fname(vim.api.nvim_buf_get_name(0)),
+          uri = require("obsidian.compat").uri.from_fname(vim.api.nvim_buf_get_name(0)),
           type = vim.lsp.protocol.FileChangeType.Changed,
         },
       },
@@ -1109,7 +1109,7 @@ T["completion"]["refreshes only the changed note in the vault block index"] = fu
     vim.fn.writefile({ "Fresh changed block" }, changed)
     vim.fn.writefile({ "Unannounced disk block" }, tostring(Obsidian.dir / "untouched.md"))
     require("obsidian.lsp.handlers.did_change_watched_files") {
-      changes = { { uri = vim.uri_from_fname(changed), type = vim.lsp.protocol.FileChangeType.Changed } },
+      changes = { { uri = require("obsidian.compat").uri.from_fname(changed), type = vim.lsp.protocol.FileChangeType.Changed } },
     }
   ]]
 
@@ -1185,7 +1185,7 @@ T["completion"]["uses the indexed workspace ignore filters during incremental re
     local hidden = tostring(_G.primary_block_workspace.root / "ignored" / "hidden.md")
     vim.fn.writefile({ "Hidden refreshed block" }, hidden)
     require("obsidian.lsp.handlers.did_change_watched_files") {
-      changes = { { uri = vim.uri_from_fname(hidden), type = vim.lsp.protocol.FileChangeType.Changed } },
+      changes = { { uri = require("obsidian.compat").uri.from_fname(hidden), type = vim.lsp.protocol.FileChangeType.Changed } },
     }
     Workspace.set(_G.primary_block_workspace)
   ]]
@@ -1247,7 +1247,7 @@ T["completion"]["retains a saved buffer overlay until the vault index is invalid
     local target = tostring(Obsidian.dir / "target.md")
     vim.fn.writefile({ "External target block" }, target)
     require("obsidian.lsp.handlers.did_change_watched_files") {
-      changes = { { uri = vim.uri_from_fname(target), type = vim.lsp.protocol.FileChangeType.Changed } },
+      changes = { { uri = require("obsidian.compat").uri.from_fname(target), type = vim.lsp.protocol.FileChangeType.Changed } },
     }
   ]]
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "[[^^external" })
@@ -1280,7 +1280,7 @@ T["completion"]["restarts a bare vault block warm-up invalidated while loading"]
           vim.fn.writefile({ "Fresh target block" }, target)
           require("obsidian.lsp.handlers.did_change_watched_files") {
             changes = {
-              { uri = vim.uri_from_fname(target), type = vim.lsp.protocol.FileChangeType.Changed },
+              { uri = require("obsidian.compat").uri.from_fname(target), type = vim.lsp.protocol.FileChangeType.Changed },
             },
           }
         end
@@ -1325,7 +1325,7 @@ T["completion"]["rebuilds a vault block index invalidated while loading"] = func
           vim.fn.writefile({ "Fresh external target" }, target_path)
           require("obsidian.lsp.handlers.did_change_watched_files") {
             changes = {
-              { uri = vim.uri_from_fname(target_path), type = vim.lsp.protocol.FileChangeType.Changed },
+              { uri = require("obsidian.compat").uri.from_fname(target_path), type = vim.lsp.protocol.FileChangeType.Changed },
             },
           }
           callback(results)
@@ -1368,7 +1368,7 @@ T["completion"]["keeps a newer vault block index build when a stale build finish
       local latest_response
       local function params()
         return {
-          textDocument = { uri = vim.uri_from_bufnr(0) },
+          textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
           position = { line = 0, character = 7 },
         }
       end
@@ -1382,7 +1382,7 @@ T["completion"]["keeps a newer vault block index build when a stale build finish
             watch_handler {
               changes = {
                 {
-                  uri = vim.uri_from_fname(tostring(Obsidian.dir / "target.md")),
+                  uri = require("obsidian.compat").uri.from_fname(tostring(Obsidian.dir / "target.md")),
                   type = vim.lsp.protocol.FileChangeType.Changed,
                 },
               },
@@ -1438,7 +1438,7 @@ T["completion"]["refreshes vault block candidates after note creation and deleti
     vim.fn.writefile({ "Beta created" }, created)
     vim.fn.writefile({ "Unannounced disk block" }, tostring(Obsidian.dir / "untouched.md"))
     require("obsidian.lsp.handlers.did_change_watched_files") {
-      changes = { { uri = vim.uri_from_fname(created), type = vim.lsp.protocol.FileChangeType.Created } },
+      changes = { { uri = require("obsidian.compat").uri.from_fname(created), type = vim.lsp.protocol.FileChangeType.Created } },
     }
   ]]
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "[[^^beta" })
@@ -1465,7 +1465,7 @@ T["completion"]["refreshes vault block candidates after note creation and deleti
     local deleted = tostring(Obsidian.dir / "old.md")
     vim.fn.delete(deleted)
     require("obsidian.lsp.handlers.did_change_watched_files") {
-      changes = { { uri = vim.uri_from_fname(deleted), type = vim.lsp.protocol.FileChangeType.Deleted } },
+      changes = { { uri = require("obsidian.compat").uri.from_fname(deleted), type = vim.lsp.protocol.FileChangeType.Deleted } },
     }
   ]]
   child.api.nvim_buf_set_lines(0, 0, 1, false, { "[[^^alpha" })
@@ -2486,7 +2486,7 @@ T["completion"]["create_new emits write_note command that writes file"] = functi
     [[
       local handler = require "obsidian.lsp.handlers.completion"
       handler({
-        textDocument = { uri = vim.uri_from_bufnr(0) },
+        textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
         position = { line = 0, character = 14 },
       }, function(_, res)
         vim.schedule(function()

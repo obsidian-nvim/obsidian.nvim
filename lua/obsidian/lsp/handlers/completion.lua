@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local Ref = require "obsidian.completion.sources.refs"
 local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
@@ -17,7 +18,7 @@ local Section = require "obsidian.section"
 ---@return obsidian.completion.Request
 local function build_request(params)
   local uri = params.textDocument.uri
-  local bufnr = vim.uri_to_bufnr(uri)
+  local bufnr = vim_uri.to_buf(uri)
 
   -- LSP position is 0-indexed line, 0-indexed character
   local line = params.position.line

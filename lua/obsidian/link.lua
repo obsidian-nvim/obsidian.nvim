@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local Path = require "obsidian.path"
 local filetypes = require "obsidian.filetypes"
 local search = require "obsidian.search"
@@ -27,7 +28,7 @@ end
 ---@param target string
 ---@return string
 local function decode_link_target(target)
-  return (vim.uri_decode(target):gsub("\\", "/"))
+  return (vim_uri.decode(target):gsub("\\", "/"))
 end
 
 ---@param target string
@@ -183,7 +184,7 @@ M.includeexpr = function(fname)
     return
   end
 
-  local decoded = vim.uri_decode(location)
+  local decoded = vim_uri.decode(location)
   if decoded then
     ---@cast decoded string
     location = decoded

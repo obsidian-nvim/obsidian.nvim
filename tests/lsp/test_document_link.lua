@@ -8,7 +8,7 @@ local function run_document_link()
     [[
       local handler = require "obsidian.lsp.handlers.document_link"
       handler({
-        textDocument = { uri = vim.uri_from_bufnr(0) },
+        textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
       }, function(_, res)
         done(res)
       end)
@@ -31,15 +31,15 @@ T["resolves every link in the document"] = function()
   eq({
     {
       range = { start = { line = 1, character = 0 }, ["end"] = { line = 1, character = 16 } },
-      target = vim.uri_from_fname(files["notes/target.md"]),
+      target = require("obsidian.compat").uri.from_fname(files["notes/target.md"]),
     },
     {
       range = { start = { line = 2, character = 2 }, ["end"] = { line = 2, character = 28 } },
-      target = vim.uri_from_fname(files["notes/target.md"]),
+      target = require("obsidian.compat").uri.from_fname(files["notes/target.md"]),
     },
     {
       range = { start = { line = 3, character = 0 }, ["end"] = { line = 3, character = 27 } },
-      target = vim.uri_from_fname(files["attachments/img.png"]),
+      target = require("obsidian.compat").uri.from_fname(files["attachments/img.png"]),
     },
   }, run_document_link())
 end
@@ -68,14 +68,14 @@ T["resolves links in unloaded buffers"] = function()
       handler({ textDocument = { uri = %q } }, function(_, res)
         done(res)
       end)
-    ]]):format(vim.uri_from_fname(files["unloaded.md"])),
+    ]]):format(require("obsidian.compat").uri.from_fname(files["unloaded.md"])),
     { desc = "documentLink response for unloaded buffer", timeout = 2000 }
   )
 
   eq({
     {
       range = { start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 16 } },
-      target = vim.uri_from_fname(files["notes/target.md"]),
+      target = require("obsidian.compat").uri.from_fname(files["notes/target.md"]),
     },
   }, res)
 end

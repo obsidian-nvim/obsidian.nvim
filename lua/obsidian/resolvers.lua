@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local log = require "obsidian.log"
 local picker = require "obsidian.picker"
 local date = require "obsidian.date"
@@ -69,7 +70,7 @@ local function resolve_attachment_source(src, done)
     if scheme == "http" or scheme == "https" then
       done { path = src }
     elseif scheme == "file" then
-      done { path = vim.uri_to_fname(src) }
+      done { path = vim_uri.to_fname(src) }
     else
       done(nil, "Unknown URI format")
     end

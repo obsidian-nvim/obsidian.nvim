@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Range = require "obsidian.range"
@@ -14,7 +15,7 @@ local function backlink_to_lsp_location(match)
   local start_col = match.start or 0
   local end_col = match["end"] or start_col
   return {
-    uri = vim.uri_from_fname(tostring(match.path)),
+    uri = vim_uri.from_fname(tostring(match.path)),
     range = {
       start = { line = match.line - 1, character = start_col },
       ["end"] = { line = match.line - 1, character = end_col },
@@ -26,7 +27,7 @@ end
 ---@return lsp.Location
 local function tag_loc_to_lsp_location(tag_loc)
   return {
-    uri = vim.uri_from_fname(tostring(tag_loc.path)),
+    uri = vim_uri.from_fname(tostring(tag_loc.path)),
     range = {
       start = { line = tag_loc.range.start_row, character = tag_loc.range.start_col },
       ["end"] = { line = tag_loc.range.end_row, character = tag_loc.range.end_col },
@@ -79,7 +80,7 @@ local handle_footnote = function(link, callback, opts)
   local id = parsed_ref.target
 
   local bufnr = opts.bufnr
-  local uri = vim.uri_from_fname(vim.api.nvim_buf_get_name(bufnr))
+  local uri = vim_uri.from_fname(vim.api.nvim_buf_get_name(bufnr))
 
   local locations = vim.tbl_map(function(ref)
     return {

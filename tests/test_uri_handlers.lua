@@ -153,7 +153,7 @@ T["path overrides an invalid vault"] = function()
   plain_notes()
   local path = Obsidian.dir / "Absolute.md"
   h.write("body", path)
-  local encoded = vim.uri_encode(tostring(path), "rfc2396")
+  local encoded = require("obsidian.compat").uri.encode(tostring(path), "rfc2396")
 
   local result = uri.handle("obsidian://open?vault=missing&path=" .. encoded)
 
@@ -176,7 +176,8 @@ T["absolute paths select the most specific workspace"] = function()
   local path = nested_dir / "Specific.md"
   h.write("body", path)
 
-  local ok, result = pcall(uri.handle, "obsidian://open?path=" .. vim.uri_encode(tostring(path), "rfc2396"))
+  local ok, result =
+    pcall(uri.handle, "obsidian://open?path=" .. require("obsidian.compat").uri.encode(tostring(path), "rfc2396"))
   require("obsidian.workspace").set(original)
 
   assert(ok, result)

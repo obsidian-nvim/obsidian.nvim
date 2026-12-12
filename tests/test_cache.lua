@@ -361,7 +361,7 @@ T["cache backends"]["refreshes directly on LSP didSave"] = function()
 
   helpers.write("#two", note_path)
   require "obsidian.lsp.handlers.did_save" {
-    textDocument = { uri = vim.uri_from_fname(note_path) },
+    textDocument = { uri = require("obsidian.compat").uri.from_fname(note_path) },
   }
 
   eq({ "two" }, cache.notes.find(note_path).tags)
@@ -547,7 +547,7 @@ T["cache backends"]["handles raw LSP watched-file events"] = function()
   require "obsidian.lsp.handlers.did_change_watched_files" {
     changes = {
       {
-        uri = vim.uri_from_fname(note_path),
+        uri = require("obsidian.compat").uri.from_fname(note_path),
         type = vim.lsp.protocol.FileChangeType.Created,
       },
     },

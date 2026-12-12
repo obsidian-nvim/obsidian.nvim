@@ -1,9 +1,10 @@
+local vim_uri = require("obsidian.compat").uri
 local api = require("obsidian").api
 
 ---@param params lsp.DefinitionParams
 ---@param handler fun(_:any, locations: lsp.Location[])
 return function(params, handler)
-  local bufnr = vim.uri_to_bufnr(params.textDocument.uri)
+  local bufnr = vim_uri.to_buf(params.textDocument.uri)
   local link, _, range = api.cursor_link(bufnr, params.position)
 
   if not link then

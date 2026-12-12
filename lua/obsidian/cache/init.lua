@@ -3,6 +3,7 @@
 --- v2 stores typed note and attachment rows behind separate repositories.
 --- Wired to LSP document-save and watched-file events for live updates.
 
+local vim_uri = require("obsidian.compat").uri
 local log = require "obsidian.log"
 local watchfiles = require "obsidian.lsp.watchfiles"
 local cache_note = require "obsidian.cache.note"
@@ -232,7 +233,7 @@ local function event_path(ev)
   if ev.path then
     return vim.fs.normalize(ev.path)
   elseif ev.uri then
-    return vim.fs.normalize(vim.uri_to_fname(ev.uri))
+    return vim.fs.normalize(vim_uri.to_fname(ev.uri))
   end
 end
 

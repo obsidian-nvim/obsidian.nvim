@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local Note = require "obsidian.note"
 
 ---@param params lsp.FoldingRangeParams
@@ -5,7 +6,7 @@ return function(params, handler)
   ---@type lsp.FoldingRange[]
   local ranges = {}
 
-  local bufnr = vim.uri_to_bufnr(params.textDocument.uri)
+  local bufnr = vim_uri.to_buf(params.textDocument.uri)
   local note = Note.from_buffer(bufnr, { collect_sections = true })
 
   -- Frontmatter fold.

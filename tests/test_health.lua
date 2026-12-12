@@ -25,6 +25,9 @@ local function section_reports(state, section)
   end
   assert(success, check_error)
 
+  if section == nil then
+    return reports
+  end
   local output = {}
   local in_section = false
   for _, report in ipairs(reports) do
@@ -43,6 +46,33 @@ end
 
 local function config_reports(state)
   return section_reports(state, "Config")
+end
+
+T["checks the 0.12.2 minimum"] = function()
+  local has = vim.fn.has
+  for _, supported in ipairs { false, true } do
+    local checked
+    vim.fn.has = function(feature)
+      if feature:match "^nvim%-" then
+        checked = feature
+        return supported and 1 or 0
+      end
+      return has(feature)
+    end
+    local success, reports = pcall(section_reports, nil, nil)
+    vim.fn.has = has
+    assert(success, reports)
+    eq("nvim-0.12.2", checked)
+    local found = false
+    for _, report in ipairs(reports) do
+      if report.message:match "^neovim [<>]" then
+        eq(supported and "ok" or "error", report.kind)
+        eq(true, report.message:find("0.12.2", 1, true) ~= nil)
+        found = true
+      end
+    end
+    eq(true, found)
+  end
 end
 
 T["config"]["reports when setup has not been called"] = function()

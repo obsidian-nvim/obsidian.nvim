@@ -92,16 +92,8 @@ end
 ---@param bufnr integer
 ---@return vim.Range
 Range.to_vim = function(range, bufnr)
-  -- The buffer-first constructor was backported to Neovim 0.12.2.
-  if vim.fn.has "nvim-0.12.2" == 1 then
-    local new = vim.range
-    ---@diagnostic disable-next-line: cast-type-mismatch -- Neovim 0.12.0 types describe the old signature.
-    ---@cast new fun(buf: integer, sr: integer, sc: integer, er: integer, ec: integer): vim.Range
-    return new(bufnr, range.start_row, range.start_col, range.end_row, range.end_col)
-  end
-
-  local new = vim.range --[[@as any]]
-  return new(range.start_row, range.start_col, range.end_row, range.end_col, { buf = bufnr })
+  local new = vim.range --[[@as fun(buf: integer, sr: integer, sc: integer, er: integer, ec: integer): vim.Range]]
+  return new(bufnr, range.start_row, range.start_col, range.end_row, range.end_col)
 end
 
 ---@param range obsidian.Range
