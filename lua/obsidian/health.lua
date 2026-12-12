@@ -127,7 +127,7 @@ end
 
 function M.check()
   local os = runtime.get_os()
-  neovim "0.12"
+  neovim "0.12.2"
   start "Version"
   local plugin_info = commit()
   ok_f("obsidian.nvim v%s (%s)", VERSION, plugin_info and plugin_info.commit or "unknown commit")

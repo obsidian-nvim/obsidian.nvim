@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local actions = require("obsidian.lsp.handlers._code_action").actions
 
 ---@param title string|fun(note: obsidian.Note): string
@@ -32,7 +33,7 @@ end
 
 ---@param params lsp.CodeActionParams
 return function(params, handler)
-  local buf = vim.uri_to_bufnr(params.textDocument.uri)
+  local buf = vim_uri.to_buf(params.textDocument.uri)
   local note = require("obsidian.note").from_buffer(buf)
   local res = get_commands_by_context(actions, note, params)
   handler(nil, res)

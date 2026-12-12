@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local obsidian = require "obsidian"
 local search = obsidian.search
 local log = obsidian.log
@@ -229,7 +230,7 @@ local handle_footnote = function(location, callback, opts)
 
   callback {
     {
-      uri = vim.uri_from_fname(vim.api.nvim_buf_get_name(bufnr)),
+      uri = vim_uri.from_fname(vim.api.nvim_buf_get_name(bufnr)),
       range = {
         start = { line = lnum - 1, character = col },
         ["end"] = { line = lnum - 1, character = col },
@@ -267,7 +268,7 @@ return {
     -- new query parameter.
     local is_uri = uri_util.is_uri(location)
     if not is_uri then
-      location = vim.uri_decode(location)
+      location = vim_uri.decode(location)
     end
     ---@cast location string
 
@@ -281,8 +282,8 @@ return {
     end
 
     opts.label = label
-    opts.anchor = ref.anchor ~= nil and (vim.uri_decode(ref.anchor) or ref.anchor) or decoded_anchor
-    opts.block = ref.block ~= nil and (vim.uri_decode(ref.block) or ref.block) or decoded_block
+    opts.anchor = ref.anchor ~= nil and (vim_uri.decode(ref.anchor) or ref.anchor) or decoded_anchor
+    opts.block = ref.block ~= nil and (vim_uri.decode(ref.block) or ref.block) or decoded_block
     opts.bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
     opts.cursor_row = opts.cursor_row or vim.api.nvim_win_get_cursor(0)[1]
     if opts.block ~= nil and location == "" then

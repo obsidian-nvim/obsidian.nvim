@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local commands = require "obsidian.lsp.commands"
 
 ---@class obsidian.lsp.CodeActionData
@@ -65,7 +66,7 @@ local function resolve_position(params)
   if not params then
     return nil, nil
   end
-  return vim.uri_to_bufnr(params.textDocument.uri), params.range.start
+  return vim_uri.to_buf(params.textDocument.uri), params.range.start
 end
 
 local function in_visual()
@@ -100,14 +101,14 @@ local default_actions = {
   link = {
     title = "Link cursor text to an existing note",
     arguments = function(_, params)
-      return { params.range, vim.uri_to_bufnr(params.textDocument.uri) }
+      return { params.range, vim_uri.to_buf(params.textDocument.uri) }
     end,
   },
 
   link_new = {
     title = "Link cursor text to a new note",
     arguments = function(_, params)
-      return { params.range, vim.uri_to_bufnr(params.textDocument.uri) }
+      return { params.range, vim_uri.to_buf(params.textDocument.uri) }
     end,
   },
 

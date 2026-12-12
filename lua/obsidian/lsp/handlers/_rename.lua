@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local api = require "obsidian.api"
@@ -23,7 +24,7 @@ local M = {}
 ---@return lsp.Position position
 M.resolve_params = function(params)
   params = params or {}
-  local bufnr = params.textDocument and vim.uri_to_bufnr(params.textDocument.uri) or vim.api.nvim_get_current_buf()
+  local bufnr = params.textDocument and vim_uri.to_buf(params.textDocument.uri) or vim.api.nvim_get_current_buf()
   local position = params.position
   if not position then
     local cursor = vim.api.nvim_win_get_cursor(0)
@@ -68,7 +69,7 @@ local function link_target(ref, bufnr, row)
     return {
       kind = "heading",
       bufnr = bufnr,
-      anchor = header.normalize_anchor(vim.uri_decode(last.text)),
+      anchor = header.normalize_anchor(vim_uri.decode(last.text)),
       placeholder = last.text,
       range = util.range(row, last.col, last.col + #last.text),
     }
@@ -86,7 +87,7 @@ local function link_target(ref, bufnr, row)
       kind = is_attachment and "attachment" or "note",
       bufnr = bufnr,
       ref = ref,
-      placeholder = is_attachment and vim.fs.basename(vim.uri_decode(ref.target)) or ref.target,
+      placeholder = is_attachment and vim.fs.basename(vim_uri.decode(ref.target)) or ref.target,
       range = util.range(row, col, col + #ref.target),
     }
   end

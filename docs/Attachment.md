@@ -106,7 +106,7 @@ local paste_from_path = function()
     return log.warn "Clipboard is empty"
   end
 
-  local stat_path = vim.startswith(path, "file://") and vim.uri_to_fname(path) or path
+  local stat_path = vim.startswith(path, "file://") and require("obsidian.compat").uri.to_fname(path) or path
   if not vim.uv.fs_stat(stat_path) then
     return log.warn("Clipboard does not contain a valid path: %s", path)
   end

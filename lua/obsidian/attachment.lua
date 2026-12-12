@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local M = {}
 local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
@@ -39,7 +40,7 @@ M.destination_path = function(src, bufnr_or_filename)
   local attachment_folder = Obsidian.opts.attachments.folder
 
   if vim.startswith(src, "file:/") then
-    return vim.uri_to_fname(src)
+    return vim_uri.to_fname(src)
   end
 
   ---@cast attachment_folder -nil
@@ -198,7 +199,7 @@ end
 local function normalize_reference(src)
   src = vim.trim(src)
   src = link_parser.parse(src)
-  src = vim.uri_decode(src) or src
+  src = vim_uri.decode(src) or src
   return src ~= "" and src or nil
 end
 
@@ -220,7 +221,7 @@ M._resolve_reference = function(src, opts, matches)
     if scheme ~= "file" then
       return nil, "Unsupported attachment URI scheme '" .. tostring(scheme) .. "'"
     end
-    local uri_path = vim.fs.normalize(vim.uri_to_fname(normalized))
+    local uri_path = vim.fs.normalize(vim_uri.to_fname(normalized))
     if is_attachment_file(uri_path) then
       return uri_path
     end
@@ -330,7 +331,7 @@ end
 ---@return string|?
 ---@return string|?
 local function decoded_basename(fname)
-  local decoded = vim.uri_decode(fname)
+  local decoded = vim_uri.decode(fname)
   local basename = vim.fs.basename(decoded:gsub("\\", "/"))
   if not basename or basename == "" or basename == "." or basename == ".." then
     return nil, "Failed to resolve attachment name from URL"
@@ -366,7 +367,7 @@ local function resolve_declared_dst(dst)
     if scheme ~= "file" then
       return nil, "Attachment destination must be a file path"
     end
-    dst = vim.uri_to_fname(dst)
+    dst = vim_uri.to_fname(dst)
   end
 
   local dst_path = Path.new(dst)
@@ -408,7 +409,7 @@ local function get_attachment_paths(src, bufnr, new_name, dst)
 
   if is_uri then
     if scheme == "file" then
-      src_path = vim.uri_to_fname(src)
+      src_path = vim_uri.to_fname(src)
       fname = vim.fs.basename(src_path)
       if not fname or fname == "" then
         return nil, "Failed to resolve source filename from URI"

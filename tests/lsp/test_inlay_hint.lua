@@ -46,7 +46,7 @@ local function run_inlay_hint(range)
     ([[
       local handler = require "obsidian.lsp.handlers.inlay_hint"
       handler({
-        textDocument = { uri = vim.uri_from_bufnr(0) },
+        textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
         range = %s,
       }, function(_, res)
         for _, hint in ipairs(res) do
@@ -159,7 +159,7 @@ T["coalesces concurrent requests for the same buffer revision"] = function()
         resolver_done = finish
       end
       local handler = require "obsidian.lsp.handlers.inlay_hint"
-      local params = { textDocument = { uri = vim.uri_from_bufnr(0) } }
+      local params = { textDocument = { uri = require("obsidian.compat").uri.from_buf(0) } }
       local function response()
         responses = responses + 1
         if responses == 2 then

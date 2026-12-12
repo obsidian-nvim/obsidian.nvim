@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local obsidian = require "obsidian"
 local Note = obsidian.Note
 local Path = obsidian.Path
@@ -31,7 +32,7 @@ end
 ---@param file lsp.FileRename
 ---@param dispatchers table
 local function rename_note(file, dispatchers)
-  local new_path = vim.uri_to_fname(file.newUri)
+  local new_path = vim_uri.to_fname(file.newUri)
   local note = Note.from_file(new_path)
   if not note then
     return
@@ -39,7 +40,7 @@ local function rename_note(file, dispatchers)
 
   local new_name = vim.fs.basename(new_path):gsub("%.md$", "")
   note:build_rename_edit(new_name, {
-    old_path = vim.uri_to_fname(file.oldUri),
+    old_path = vim_uri.to_fname(file.oldUri),
     new_path = new_path,
     include_file_rename = false,
     dir = api.resolve_workspace_dir(new_path),
@@ -51,8 +52,8 @@ end
 ---@param file lsp.FileRename
 ---@param dispatchers table
 local function rename_folder(file, dispatchers)
-  local old_folder = Path.new(vim.uri_to_fname(file.oldUri))
-  local new_folder = Path.new(vim.uri_to_fname(file.newUri))
+  local old_folder = Path.new(vim_uri.to_fname(file.oldUri))
+  local new_folder = Path.new(vim_uri.to_fname(file.newUri))
   local path_pairs = {}
 
   for path in api.dir(new_folder) do
@@ -85,7 +86,7 @@ return function(params, dispatchers)
   end
 
   for _, file in ipairs(params.files) do
-    local new_path = Path.new(vim.uri_to_fname(file.newUri))
+    local new_path = Path.new(vim_uri.to_fname(file.newUri))
     if new_path:is_dir() then
       rename_folder(file, dispatchers)
     else

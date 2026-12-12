@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
 local log = require "obsidian.log"
 local parse_header = require "obsidian.parse.header"
@@ -48,7 +49,7 @@ local function restyle(component, old_text, new_text)
   if component == old_text then
     return new_text
   end
-  if vim.uri_decode(component) ~= component then
+  if vim_uri.decode(component) ~= component then
     return require("obsidian.uri").encode(new_text)
   end
   if component == parse_header.normalize_anchor(component):sub(2) then
@@ -117,7 +118,7 @@ M.rename = function(bufnr, old, new_name, opts, callback)
     for _, item in ipairs(collected) do
       for _, comp in ipairs(util.fragment_components(item.ref)) do
         if
-          not vim.startswith(comp.text, "^") and parse_header.normalize_anchor(vim.uri_decode(comp.text)) == anchor
+          not vim.startswith(comp.text, "^") and parse_header.normalize_anchor(vim_uri.decode(comp.text)) == anchor
         then
           local replacement = restyle(comp.text, definition.text, new_text)
           util.add_edit(file_edits, item.path, item.row, comp.col, comp.col + #comp.text, replacement)

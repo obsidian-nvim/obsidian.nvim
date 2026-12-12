@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
 local Path = require "obsidian.path"
@@ -6,8 +7,6 @@ local api = require "obsidian.api"
 local log = require "obsidian.log"
 local refs = require "obsidian.parse.refs"
 local search = require "obsidian.search"
-
-local has_nvim_0_12 = (vim.fn.has "nvim-0.12.0" == 1)
 
 ---@alias obsidian.rename.FileEdits table<string, lsp.TextEdit[]>
 
@@ -105,7 +104,7 @@ M.to_workspace_edit = function(file_edits)
       end
     end
     changes[#changes + 1] = {
-      textDocument = { uri = vim.uri_from_fname(path), version = has_nvim_0_12 and vim.NIL or nil },
+      textDocument = { uri = vim_uri.from_fname(path), version = vim.NIL },
       edits = unique,
     }
   end

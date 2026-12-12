@@ -23,7 +23,7 @@ jobs:
         uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: v0.12.0
+          version: v0.12.2
 
       - name: Install EmmyLua check + ls
         env:

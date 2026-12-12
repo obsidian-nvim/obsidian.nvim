@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local util = require "obsidian.util"
 
 local M = {}
@@ -28,17 +29,17 @@ end
 local function normalize_event(event)
   local normalized = vim.tbl_extend("force", {}, event)
   if normalized.uri then
-    normalized.path = vim.fs.normalize(vim.uri_to_fname(normalized.uri))
+    normalized.path = vim.fs.normalize(vim_uri.to_fname(normalized.uri))
   elseif normalized.path then
     normalized.path = vim.fs.normalize(normalized.path)
   end
   if normalized.old_uri then
-    normalized.old_path = vim.fs.normalize(vim.uri_to_fname(normalized.old_uri))
+    normalized.old_path = vim.fs.normalize(vim_uri.to_fname(normalized.old_uri))
   elseif normalized.old_path then
     normalized.old_path = vim.fs.normalize(normalized.old_path)
   end
   if normalized.new_uri then
-    normalized.new_path = vim.fs.normalize(vim.uri_to_fname(normalized.new_uri))
+    normalized.new_path = vim.fs.normalize(vim_uri.to_fname(normalized.new_uri))
   elseif normalized.new_path then
     normalized.new_path = vim.fs.normalize(normalized.new_path)
   end

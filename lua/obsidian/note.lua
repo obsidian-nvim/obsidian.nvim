@@ -8,12 +8,12 @@
 ---
 ---@toc
 
+local vim_uri = require("obsidian.compat").uri
 local Document = require "obsidian.parse.document"
 local Path = require "obsidian.path"
 local yaml = require "obsidian.yaml"
 local log = require "obsidian.log"
 local util = require "obsidian.util"
-local compat = require "obsidian.compat"
 local uri = require "obsidian.uri"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
@@ -771,7 +771,7 @@ end
 ---@return string?
 Note.uri = function(self)
   assert(self.path, "getting uri for note without path")
-  return vim.uri_from_fname(tostring(self.path))
+  return vim_uri.from_fname(tostring(self.path))
 end
 
 ---@param opts { block: string|?, anchor: string|?, range: lsp.Range|obsidian.Range|? }|?
@@ -845,7 +845,7 @@ Note.reference_ids = function(self, opts)
     ref_ids = vim.tbl_map(string.lower, ref_ids)
   end
 
-  compat.list_unique(ref_ids)
+  vim.list.unique(ref_ids)
   return ref_ids
 end
 
@@ -871,7 +871,7 @@ Note.get_reference_paths = function(self, opts)
     table.insert(raw_refs, no_suffix_relpath)
   end
 
-  compat.list_unique(raw_refs)
+  vim.list.unique(raw_refs)
 
   if opts.urlencode == true then
     local refs = {}
@@ -879,7 +879,7 @@ Note.get_reference_paths = function(self, opts)
     for _, raw_ref in ipairs(raw_refs) do
       vim.list_extend(
         refs,
-        compat.list_unique {
+        vim.list.unique {
           raw_ref,
           uri.encode(raw_ref),
           uri.encode(raw_ref, { keep_path_sep = true }),

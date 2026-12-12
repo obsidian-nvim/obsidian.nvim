@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local Path = require "obsidian.path"
 local Range = require "obsidian.range"
 local Section = require "obsidian.section"
@@ -55,7 +56,7 @@ function M.unlink(opts)
 
   local display_text = ref.label
   if not display_text or display_text == "" then
-    local target = vim.uri_decode(ref.target)
+    local target = vim_uri.decode(ref.target)
     display_text = Path.new(target).stem
     if not display_text or display_text == "" then
       display_text = Path.buffer(bufnr).stem

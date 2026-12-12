@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local M = {}
 
 local attachment = require "obsidian.attachment"
@@ -5,9 +6,6 @@ local log = require "obsidian.log"
 local Path = require "obsidian.path"
 local util = require "obsidian.util"
 local uri = require "obsidian.uri"
-local compat = require "obsidian.compat"
-
-local has_nvim_0_12 = vim.fn.has "nvim-0.12.0" == 1
 
 ---@alias obsidian.RenameAttachmentOpts obsidian.attachment.RenameOpts
 ---@class obsidian.attachment.RenameOpts : obsidian.attachment.ResolveOpts
@@ -53,7 +51,7 @@ end
 ---@param kind obsidian.parse.RefKind
 ---@return string
 local function renamed_target(target, new_basename, kind)
-  local decoded = vim.uri_decode(target) or target
+  local decoded = vim_uri.decode(target) or target
   local prefix = decoded:match "^(.*[/\\])" or ""
   local result = prefix .. new_basename
   if kind == "markdown" then
@@ -114,7 +112,7 @@ local function build_edit(old_path, new_path, callback)
       uri.encode(old_basename),
       uri.encode(old_basename, { keep_path_sep = true }),
     }
-    compat.list_unique(terms)
+    vim.list.unique(terms)
 
     local matches = {}
     require("obsidian.search").search_async(
@@ -173,8 +171,8 @@ local function build_edit(old_path, new_path, callback)
             end)
             document_changes[#document_changes + 1] = {
               textDocument = {
-                uri = vim.uri_from_fname(path),
-                version = has_nvim_0_12 and vim.NIL or nil,
+                uri = vim_uri.from_fname(path),
+                version = vim.NIL,
               },
               edits = files[path],
             }
@@ -183,8 +181,8 @@ local function build_edit(old_path, new_path, callback)
 
           document_changes[#document_changes + 1] = {
             kind = "rename",
-            oldUri = vim.uri_from_fname(tostring(old_path)),
-            newUri = vim.uri_from_fname(tostring(new_path)),
+            oldUri = vim_uri.from_fname(tostring(old_path)),
+            newUri = vim_uri.from_fname(tostring(new_path)),
             options = {},
           }
 

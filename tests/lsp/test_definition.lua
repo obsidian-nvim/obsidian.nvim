@@ -235,7 +235,7 @@ T["follow uris"] = function()
   end
   ]]
   child.lua "vim.lsp.buf.definition()"
-  fs_eq(files["test.lua"], vim.uri_to_fname(child.lua_get "uri"))
+  fs_eq(files["test.lua"], require("obsidian.compat").uri.to_fname(child.lua_get "uri"))
 end
 
 return T

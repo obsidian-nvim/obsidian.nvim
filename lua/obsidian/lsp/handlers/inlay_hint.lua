@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local completion = require "obsidian.inlay_hints.completion"
 local hint_cache = require "obsidian.lsp.inlay_hint_cache"
 
@@ -17,7 +18,7 @@ end
 ---@param callback fun(_: any, hints: lsp.InlayHint[])
 return function(params, callback)
   local uri = params and params.textDocument and params.textDocument.uri
-  local bufnr = uri and vim.uri_to_bufnr(uri) or 0
+  local bufnr = uri and vim_uri.to_buf(uri) or 0
   local range = params and params.range or nil
   local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
 

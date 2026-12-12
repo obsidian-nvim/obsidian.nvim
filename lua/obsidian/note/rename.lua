@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local M = {}
 
 local Path = require "obsidian.path"
@@ -6,8 +7,6 @@ local log = require "obsidian.log"
 local refs = require "obsidian.parse.refs"
 local search = require "obsidian.search"
 local uri = require "obsidian.uri"
-
-local has_nvim_0_12 = (vim.fn.has "nvim-0.12.0" == 1)
 
 ---@param new_name string
 ---@return string
@@ -223,8 +222,8 @@ M.build_edit_for_paths = function(path_pairs, opts, callback)
 
       documentChanges[#documentChanges + 1] = {
         textDocument = {
-          uri = vim.uri_from_fname(path),
-          version = has_nvim_0_12 and vim.NIL or nil,
+          uri = vim_uri.from_fname(path),
+          version = vim.NIL,
         },
         edits = file_edits[path],
       }
@@ -238,8 +237,8 @@ M.build_edit_for_paths = function(path_pairs, opts, callback)
         if pair.old_path ~= pair.new_path then
           documentChanges[#documentChanges + 1] = {
             kind = "rename",
-            oldUri = vim.uri_from_fname(pair.old_path),
-            newUri = vim.uri_from_fname(pair.new_path),
+            oldUri = vim_uri.from_fname(pair.old_path),
+            newUri = vim_uri.from_fname(pair.new_path),
             options = {},
           }
         end

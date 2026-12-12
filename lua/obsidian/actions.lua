@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local M = {}
 local BufferDocument = require "obsidian.document"
 local Document = require "obsidian.parse.document"
@@ -6,7 +7,6 @@ local parse_block_id = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
 local log = require "obsidian.log"
 local uri = require "obsidian.uri"
-local compat = require "obsidian.compat"
 local Note = require "obsidian.note"
 local Path = require "obsidian.path"
 local Link = require "obsidian.link"
@@ -1077,7 +1077,7 @@ end
 local function symbol_to_entry(symbol)
   local range = symbol.location.range
   return {
-    filename = vim.uri_to_fname(symbol.location.uri),
+    filename = vim_uri.to_fname(symbol.location.uri),
     text = symbol.name,
     lnum = range and range.start.line + 1 or nil,
     range = range,
@@ -1538,7 +1538,7 @@ M.search_tags = function(tags)
   if not vim.tbl_isempty(tags) then
     search.find_tags_async(tags, function(tag_locations)
       local unique_tags = vim.list_extend({}, tags)
-      compat.list_unique(unique_tags)
+      vim.list.unique(unique_tags)
       return gather_tag_picker_list(tag_locations, unique_tags)
     end, { dir = dir, match = "subtree" })
   else

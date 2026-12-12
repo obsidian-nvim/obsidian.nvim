@@ -8,7 +8,7 @@ local function has_unlink(character)
     ([=[
     local client = assert(vim.lsp.get_clients { name = "obsidian-ls" }[1])
     client:request("textDocument/codeAction", {
-      textDocument = { uri = vim.uri_from_bufnr(0) },
+      textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
       range = {
         start = { line = 0, character = %d },
         ["end"] = { line = 0, character = %d },
@@ -100,7 +100,7 @@ T["server fallback executes a built-in code action in the requested buffer"] = f
     local source = vim.api.nvim_get_current_buf()
     local client = assert(vim.lsp.get_clients({ name = "obsidian-ls" })[1])
     client:request("textDocument/codeAction", {
-      textDocument = { uri = vim.uri_from_bufnr(source) },
+      textDocument = { uri = require("obsidian.compat").uri.from_buf(source) },
       range = { start = { line = 0, character = 2 }, ["end"] = { line = 0, character = 2 } },
       context = { diagnostics = {} },
     }, function(err, result)

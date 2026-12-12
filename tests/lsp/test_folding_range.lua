@@ -8,7 +8,7 @@ local function run_folding_range()
     [[
       local handler = require "obsidian.lsp.handlers.folding_range"
       handler({
-        textDocument = { uri = vim.uri_from_bufnr(0) },
+        textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
       }, function(_, res)
         done(res)
       end)

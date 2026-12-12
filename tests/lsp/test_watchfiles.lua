@@ -97,9 +97,9 @@ T["didChangeWatchedFiles emits LSP create and delete events"] = function()
   child.lua [[
     local handler = require "obsidian.lsp.handlers.did_change_watched_files"
     local results = {}
-    local old_uri = vim.uri_from_fname "/tmp/old.md"
-    local new_uri = vim.uri_from_fname "/tmp/new.md"
-    local create_uri = vim.uri_from_fname "/tmp/fresh.md"
+    local old_uri = require("obsidian.compat").uri.from_fname "/tmp/old.md"
+    local new_uri = require("obsidian.compat").uri.from_fname "/tmp/new.md"
+    local create_uri = require("obsidian.compat").uri.from_fname "/tmp/fresh.md"
 
     require("obsidian.lsp.watchfiles").register_handler(function(events)
       for _, event in ipairs(events) do
@@ -130,17 +130,17 @@ T["didChangeWatchedFiles emits LSP create and delete events"] = function()
   ]]
 
   eq(vim.lsp.protocol.FileChangeType.Deleted, child.lua_get "result_1.type")
-  eq(vim.uri_from_fname "/tmp/old.md", child.lua_get "result_1.uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/old.md", child.lua_get "result_1.uri")
   eq(vim.lsp.protocol.FileChangeType.Created, child.lua_get "result_2.type")
-  eq(vim.uri_from_fname "/tmp/new.md", child.lua_get "result_2.uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/new.md", child.lua_get "result_2.uri")
   eq(vim.lsp.protocol.FileChangeType.Created, child.lua_get "result_3.type")
-  eq(vim.uri_from_fname "/tmp/fresh.md", child.lua_get "result_3.uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/fresh.md", child.lua_get "result_3.uri")
 end
 
 T["watchfiles dispatches LSP events to registered handlers"] = function()
   child.lua [[
     local watchfiles = require "obsidian.lsp.watchfiles"
-    local changed_uri = vim.uri_from_fname "/tmp/watch.md"
+    local changed_uri = require("obsidian.compat").uri.from_fname "/tmp/watch.md"
 
     watchfiles.register_handler(function(events, raw_changes)
       _G.received_event_type = events[1].type
@@ -162,12 +162,12 @@ T["watchfiles dispatches LSP events to registered handlers"] = function()
   ]]
 
   eq(vim.lsp.protocol.FileChangeType.Changed, child.lua_get "returned_event_type")
-  eq(vim.uri_from_fname "/tmp/watch.md", child.lua_get "returned_event_uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/watch.md", child.lua_get "returned_event_uri")
   eq("/tmp/watch.md", child.lua_get "returned_event_path")
   eq(vim.lsp.protocol.FileChangeType.Changed, child.lua_get "received_event_type")
-  eq(vim.uri_from_fname "/tmp/watch.md", child.lua_get "received_event_uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/watch.md", child.lua_get "received_event_uri")
   eq("/tmp/watch.md", child.lua_get "received_event_path")
-  eq(vim.uri_from_fname "/tmp/watch.md", child.lua_get "received_raw_uri")
+  eq(require("obsidian.compat").uri.from_fname "/tmp/watch.md", child.lua_get "received_raw_uri")
 end
 
 T["watchfiles normalizes URI paths"] = function()
@@ -187,7 +187,7 @@ T["watchfiles normalizes URI paths"] = function()
       },
     }
 
-    _G.expected_path = vim.fs.normalize(vim.uri_to_fname(uri))
+    _G.expected_path = vim.fs.normalize(require("obsidian.compat").uri.to_fname(uri))
     _G.returned_path = events[1].path
   ]]
 
@@ -213,7 +213,7 @@ T["watchfiles snapshots handlers while dispatching events"] = function()
 
     watchfiles.handle {
       {
-        uri = vim.uri_from_fname "/tmp/watch.md",
+        uri = require("obsidian.compat").uri.from_fname "/tmp/watch.md",
         type = vim.lsp.protocol.FileChangeType.Changed,
       },
     }

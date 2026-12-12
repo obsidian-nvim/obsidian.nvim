@@ -69,9 +69,6 @@ T["converts LSP ranges with explicit encoding"] = function()
 end
 
 T["attaches a buffer without changing the snapshot range"] = function()
-  if not vim.range then
-    return
-  end
   local buf = vim.api.nvim_create_buf(false, true)
   local range = Range.new(3, 2, 5, 4)
   local bound = Range.to_vim(range, buf)

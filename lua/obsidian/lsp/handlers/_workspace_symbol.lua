@@ -1,3 +1,4 @@
+local vim_uri = require("obsidian.compat").uri
 local search = require "obsidian.search"
 local async = require "obsidian.async"
 local fs_util = require "obsidian.util.fs"
@@ -25,7 +26,7 @@ end
 ---@return lsp.WorkspaceSymbol[]
 local function note_to_symbols(note)
   assert(note.path, "Note must have a path")
-  local uri = vim.uri_from_fname(tostring(note.path))
+  local uri = vim_uri.from_fname(tostring(note.path))
   local container = relative_path_no_ext(note.path)
   local location = {
     uri = uri,
@@ -75,7 +76,7 @@ local function section_to_symbol(note, section)
   assert(note.path, "Note must have a path")
   local container = relative_path_no_ext(note.path)
   local name = container .. "#" .. section.header
-  local uri = vim.uri_from_fname(tostring(note.path))
+  local uri = vim_uri.from_fname(tostring(note.path))
   local range = Range.to_lsp(section.range, "utf-8")
 
   return {
