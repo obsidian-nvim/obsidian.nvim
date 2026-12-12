@@ -147,7 +147,7 @@ LSP code actions ~
 
 System requirements ~
 
-- Neovim >= 0.11.0
+- Neovim >= 0.12.2
 - For completion and search features: `ripgrep` {19}
 - Additional system dependencies:
   - Windows WSL users need `wsl-open` {20} for `:Obsidian open`.
@@ -233,7 +233,7 @@ Using `rocks.nvim` {31} ~
 	:Rocks install obsidian.nvim
 <
 
-Using `vim.pack` (nvim-0.12+) ~
+Using `vim.pack` ~
 
 >lua
 	vim.pack.add {
