@@ -149,22 +149,25 @@ The built-in resolver returns link-suggestion hints for the requested range. In 
 
 ## Note preview resolver
 
-`opts.resolvers.note_preview` renders the preview/documentation lines shown for a note, currently as documentation of LSP completion items (wiki links, headings, blocks, and "create new note" entries). Later features like hover or picker previews can reuse it with a different `ctx.scope`.
+`opts.resolvers.note_preview` renders Markdown for LSP completion documentation and note-link hovers. Use `ctx.scope` to distinguish `"lsp.completion"` and `"lsp.hover"`.
 
 ```lua
 ---@class obsidian.resolver.NotePreviewCtx
----@field scope string e.g. "lsp.completion"
+---@field scope string e.g. "lsp.completion" or "lsp.hover"
 ---@field note obsidian.Note
 ---@field label string|?
----@field anchor obsidian.note.HeaderAnchor|?
----@field block obsidian.note.Block|?
+---@field section obsidian.Section|? Resolved heading or block section for hover.
+---@field anchor obsidian.note.HeaderAnchor|? Completion heading, if any.
+---@field block obsidian.note.Block|? Completion block, if any.
 
 ---@alias obsidian.resolver.NotePreviewResult string Markdown documentation.
 ```
 
-The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections when available or parsed from already-loaded contents. Notes served from the cache (see `cache.enabled`) use cached properties and heading-only sections reconstructed from cached headings, so resolving a preview never reads the note from disk.
+For completion, the built-in resolver shows the note's path, a `**title:**` line resolved from the frontmatter `title` or the first H1, id, aliases, tags, and the linked anchor/block when present. The H1 is read from sections or already-loaded contents; cached completion notes do not require a disk read.
 
-Documentation is resolved lazily: completion items carry an opaque `data` payload and the LSP `completionItem/resolve` request renders it through this resolver only for the item a client actually previews. When a custom resolver cancels or fails, the item falls back to the built-in rendering. As with all resolvers, `done` must eventually be called exactly once: the resolve response will never be sent otherwise, and clients that defer item acceptance until resolution (e.g. Neovim's built-in completion) will also not execute the item's command until then.
+For hover, the default shows the entire body without frontmatter, or the complete linked section (including nested headings) or block. Loaded target buffers are used in preference to disk, including unsaved edits. A custom resolver may call `default_note_preview(ctx)` and may resolve asynchronously.
+
+Completion documentation is resolved lazily: completion items carry an opaque `data` payload and the LSP `completionItem/resolve` request renders it through this resolver only for the item a client actually previews. When a custom resolver cancels or fails, the item falls back to the built-in rendering. As with all resolvers, `done` must eventually be called exactly once: the resolve response will never be sent otherwise, and clients that defer item acceptance until resolution (e.g. Neovim's built-in completion) will also not execute the item's command until then.
 
 Example adding the creation date from frontmatter:
 

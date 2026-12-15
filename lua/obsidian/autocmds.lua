@@ -74,6 +74,13 @@ local function bufenter_callback(ev)
     end, { buffer = true, desc = "Obsidian Previous Link" })
   end
 
+  if opts.lsp and opts.lsp.hover and opts.lsp.hover.editor then
+    vim.keymap.set("n", "K", require("obsidian.lsp.hover_editor").hover, {
+      buffer = ev.buf,
+      desc = "Obsidian hover editor",
+    })
+  end
+
   require("obsidian.lsp").start(ev.buf)
   require("obsidian.embed").attach(ev.buf)
 

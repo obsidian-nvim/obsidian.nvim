@@ -41,11 +41,12 @@ local MAX_TITLE_CHARS = 80
 --- Context for the `note_preview` resolver.
 ---
 ---@class obsidian.resolver.NotePreviewCtx
----@field scope string Where the preview is displayed, e.g. `"lsp.completion"` (completion documentation).
+---@field scope string Where the preview is displayed, e.g. `"lsp.completion"` or `"lsp.hover"`.
 ---@field note obsidian.Note The note being previewed.
 ---@field label string|? The resolved link text to show at the top, if any.
----@field anchor obsidian.note.HeaderAnchor|? Heading anchor being linked to, if any.
----@field block obsidian.note.Block|? Block being linked to, if any.
+---@field section obsidian.Section|? Resolved heading or block section, if any.
+---@field anchor obsidian.note.HeaderAnchor|? Completion heading, if any.
+---@field block obsidian.note.Block|? Completion block, if any.
 
 --- Markdown documentation for a note preview.
 ---@alias obsidian.resolver.NotePreviewResult string
@@ -249,6 +250,14 @@ end
 ---@param ctx obsidian.resolver.NotePreviewCtx
 ---@return string
 M.default_note_preview = function(ctx)
+  if ctx.scope == "lsp.hover" then
+    local lines = ctx.note.raw_contents or ctx.note.contents
+    local range = ctx.section and ctx.section.range
+    local first = range and range.start_row or ctx.note:parsed_document():body_start_row()
+    local last = range and range.end_row or #lines
+    return table.concat(vim.list_slice(lines, first + 1, last), "\n")
+  end
+
   local title
   if ctx.scope == "lsp.completion" then
     title = note_title(ctx.note)
