@@ -45,7 +45,7 @@ Fields ~
 {anchor_links} `(table<string, obsidian.note.HeaderAnchor>|)`?
 {blocks} `(table<string, obsidian.note.Block>?)`
 {block_candidates} `(obsidian.Section[]|? paragraphs)` that can receive block identifiers.
-{sections} `(obsidian.Section[]|? document)`-ordered sections, the first one is always the preamble. Notes built from the cache carry heading-only sections (header, anchor, level) reconstructed from the cached headings.
+{sections} `(obsidian.Section[]|? document)`-ordered sections, the first one is always the preamble.
 {alt_alias} `(string|)`?
 {bufnr} `(integer|)`?
 {template} `(string|? Template)` name carried by the note. Used as the default `template` for `note:write` when no explicit value is passed.
