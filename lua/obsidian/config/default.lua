@@ -142,6 +142,12 @@ return {
     create_new = true,
   },
 
+  ---@class obsidian.config.FoldingOpts
+  ---@field enabled? boolean Enable Org-style outline folding in note windows.
+  folding = {
+    enabled = false,
+  },
+
   ---@class obsidian.config.PickerNoteMappingOpts
   ---
   ---@field new? string

@@ -7,7 +7,7 @@ tags:
 
 ## Fold setup
 
-Pick one folding source for Markdown buffers. obsidian.nvim does not change your fold options unless you call `obsidian.folding.enable()`.
+Pick one folding source for Markdown buffers. obsidian.nvim leaves fold options unchanged unless `folding.enabled` is set to `true`.
 
 ## Obsidian LSP folding
 
@@ -90,18 +90,16 @@ vim.wo.foldtext = "MarkdownFoldText()"
 
 ## Org-style fold cycling
 
-To use the outline actions, opt into Obsidian's outline fold expression instead of the LSP, Tree-sitter, or Vim Markdown fold expression. Add this to your config before opening a note:
+To use the outline actions, opt into Obsidian's outline fold expression instead of the LSP, Tree-sitter, or Vim Markdown fold expression:
 
 ```lua
-vim.api.nvim_create_autocmd("User", {
-  pattern = "ObsidianNoteEnter",
-  callback = function()
-    require("obsidian.folding").enable()
-  end,
-})
+require("obsidian").setup {
+  -- Other options, including workspaces
+  folding = { enabled = true },
+}
 ```
 
-`enable()` selects the fold expression for the current buffer in the current window and labels the YAML fold `Properties`. Your Neovim fold options still determine initial visibility. Set `foldlevelstart` to `99` to start unfolded by default, or use a per-note recipe below. Keep `foldminlines` at its default of `1` (or lower) if you want to collapse short sections.
+This selects the outline expression for each note window and labels the YAML fold `Properties`. It leaves other buffers and later manual fold-option changes alone. Your Neovim fold options still determine initial visibility. Set `foldlevelstart` to `99` to start unfolded by default, or use the per-note recipe below. Keep `foldminlines` at its default of `1` (or lower) if you want to collapse short sections.
 
 Call these Lua actions or bind them to your own keys. Neither action has a default mapping.
 
@@ -144,7 +142,7 @@ fold_startup: contents
 ---
 ```
 
-The following config replaces the setup snippet above. It reads the key on the first display of each note in each window, so moving between windows does not undo later folding changes. The key is your convention: the plugin does not act on it without this config.
+With `folding.enabled = true`, the following recipe reads the key on the first display of each note in each window, so moving between windows does not undo later folding changes. The key is your convention: the plugin does not act on it without this config.
 
 ```lua
 local folding = require "obsidian.folding"
@@ -163,7 +161,6 @@ local function apply_startup()
   seen[key] = true
   vim.w.obsidian_fold_startup = seen
 
-  folding.enable()
   local note = require("obsidian.api").current_note(buf)
   local state = note and note.metadata and note.metadata.fold_startup
   if state == "overview" or state == "contents" or state == "show_all" then

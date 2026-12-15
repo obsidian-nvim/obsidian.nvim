@@ -84,6 +84,44 @@ local function bufenter_callback(ev)
   exec_autocmds "ObsidianNoteEnter"
 end
 
+-- Window-local fold options must be set for each window that displays a note.
+-- Remember the first setup per window and buffer so later user overrides persist.
+local function setup_folding()
+  local bufnr = vim.api.nvim_get_current_buf()
+  if not vim.b[bufnr].obsidian_buffer then
+    return
+  end
+  local workspace = api.find_workspace(vim.api.nvim_buf_get_name(bufnr))
+  if not workspace or not api._workspace_opts(workspace).folding.enabled then
+    return
+  end
+  local seen = vim.w.obsidian_folding_attached or {}
+  local key = tostring(bufnr)
+  if not seen[key] then
+    require("obsidian.folding")._enable()
+    seen[key] = true
+    vim.w.obsidian_folding_attached = seen
+  end
+end
+
+vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter" }, {
+  group = group,
+  callback = setup_folding,
+})
+
+vim.api.nvim_create_autocmd("BufWipeout", {
+  group = group,
+  callback = function(ev)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      local seen = vim.w[win].obsidian_folding_attached
+      if seen and seen[tostring(ev.buf)] then
+        seen[tostring(ev.buf)] = nil
+        vim.w[win].obsidian_folding_attached = seen
+      end
+    end
+  end,
+})
+
 vim.api.nvim_create_autocmd("FileType", {
   group = group,
   pattern = { "markdown", "quarto" },

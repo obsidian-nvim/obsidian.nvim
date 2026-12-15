@@ -102,6 +102,7 @@ local config_sections = {
   "completion",
   "daily_notes",
   "file",
+  "folding",
   "footer",
   "frontmatter",
   "link",
@@ -351,6 +352,7 @@ function M.validate(opts, skip_workspace_overrides)
 
   validate_templates(errors, opts)
   nested_fields(errors, "backlinks", opts.backlinks, { { "parse_headers", "boolean" } })
+  nested_fields(errors, "folding", opts.folding, { { "enabled", "boolean" } })
   nested_fields(errors, "completion", opts.completion, {
     { "min_chars", integer, "integer" },
     { "match_case", "boolean" },
