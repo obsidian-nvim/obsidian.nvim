@@ -48,6 +48,55 @@ T["default_note_preview"]["skips sub-headings when looking for the H1 section"] 
   eq(true, out:find("**title:** Real Title", 1, true) ~= nil)
 end
 
+T["default_note_preview"]["uses cached H1 without exposing sections or loading the file"] = function()
+  local note = Note.from_cache("/nonexistent/vault/note.md", {
+    headings = {
+      { header = "H2", level = 2, line = 1 },
+      { header = "Cached H1", level = 1, line = 3 },
+      { header = "Later H1", level = 1, line = 5 },
+    },
+  })
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Cached H1", 1, true) ~= nil)
+  eq(nil, note.sections)
+  eq(nil, rawget(note, "contents"))
+  eq(nil, rawget(note, "__contents"))
+end
+
+T["default_note_preview"]["truncates the displayed cached title"] = function()
+  local note = Note.from_cache("/nonexistent/vault/note.md", {
+    headings = { { header = string.rep("界", 100), level = 1, line = 1 } },
+  })
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  local title = out:match "%*%*title:%*%* ([^\n]*)"
+  eq(80, vim.fn.strchars(title))
+  eq(true, vim.endswith(title, "…"))
+  eq(nil, rawget(note, "__contents"))
+end
+
+T["default_note_preview"]["prefers loaded content to stale cached headings"] = function()
+  local note = Note.from_cache("/nonexistent/vault/note.md", {
+    headings = { { header = "Old H1", level = 1, line = 1 } },
+  })
+  note.contents = { "# Fresh H1" }
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Fresh H1", 1, true) ~= nil)
+  note.contents = { "No heading" }
+  rawset(note, "__document", nil)
+  out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(nil, out:find("**title:**", 1, true))
+end
+
+T["default_note_preview"]["prefers lazily loaded contents to cached headings"] = function()
+  local path = vim.fn.tempname()
+  vim.fn.writefile({ "# Current H1" }, path)
+  local note = Note.from_cache(path, { headings = { { header = "Old H1", level = 1, line = 1 } } })
+  eq({ "# Current H1" }, note.contents)
+  local out = resolvers.default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Current H1", 1, true) ~= nil)
+  vim.uv.fs_unlink(path)
+end
+
 T["default_note_preview"]["skips frontmatter when contents were not parsed"] = function()
   local note = raw_note { "---", "# a yaml comment", "title: x", "---", "", "# Real Title" }
   note.metadata = { title = "x" }
