@@ -65,6 +65,46 @@ T["tag.rename applies across the vault"] = function()
   eq({ "#fresh" }, h.read(files["b.md"]))
 end
 
+T["tag.rename returns a non-mutating merge edit when apply is false"] = function()
+  local files = open { ["a.md"] = "---\ntags: [old, new]\n---\n#old #new" }
+  local result = h.child_await(
+    child,
+    [[
+    require("obsidian.tag").rename("old", "new", { apply = false }, function(err, edit)
+      assert(not err and edit)
+      local before = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+      vim.lsp.util.apply_workspace_edit(edit, "utf-8")
+      done({ before = before, after = vim.api.nvim_buf_get_lines(0, 0, -1, false) })
+    end)
+  ]]
+  )
+  eq({ "---", "tags: [old, new]", "---", "#old #new" }, result.before)
+  eq({ "---", "tags: [ new]", "---", "#new #new" }, result.after)
+  eq({ "---", "tags: [old, new]", "---", "#old #new" }, h.read(files["a.md"]))
+end
+
+T["tag.rename merges against unsaved buffer frontmatter"] = function()
+  local files = open {
+    ["a.md"] = "#old",
+    ["b.md"] = "---\ntags: [old]\n---\nbody",
+  }
+  child.lua(
+    [[
+    local buf = vim.fn.bufadd(...)
+    vim.fn.bufload(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "tags: [old, new] # unsaved" })
+    _G.modified_note = buf
+  ]],
+    { files["b.md"] }
+  )
+  eq(true, h.child_await(child, [[require("obsidian.tag").rename("old", "new", function(err) done(err or true) end)]]))
+  eq(
+    { "---", "tags: [ new] # unsaved", "---", "body" },
+    child.lua_get [[vim.api.nvim_buf_get_lines(modified_note, 0, -1, false)]]
+  )
+  eq({ "---", "tags: [old]", "---", "body" }, h.read(files["b.md"]))
+end
+
 T["footnotes.rename applies by default"] = function()
   local files = open { ["a.md"] = "text[^1]\n\n[^1]: note" }
 
