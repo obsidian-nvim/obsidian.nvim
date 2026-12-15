@@ -130,6 +130,7 @@ M.SyncConfigCategory = {
 ---@field frontmatter? obsidian.config.FrontmatterOpts
 ---@field backlinks? obsidian.config.BacklinkOpts
 ---@field completion? obsidian.config.CompletionOpts
+---@field folding? obsidian.config.FoldingOpts
 ---@field picker? obsidian.config.PickerOpts
 ---@field quick_switch? obsidian.config.QuickSwitchOpts
 ---@field daily_notes? obsidian.config.DailyNotesOpts
@@ -164,6 +165,7 @@ M.SyncConfigCategory = {
 ---@field frontmatter obsidian.config.FrontmatterOpts
 ---@field backlinks obsidian.config.BacklinkOpts
 ---@field completion obsidian.config.CompletionOpts
+---@field folding obsidian.config.FoldingOpts
 ---@field picker obsidian.config.PickerOpts
 ---@field quick_switch obsidian.config.QuickSwitchOpts
 ---@field daily_notes obsidian.config.DailyNotesOpts

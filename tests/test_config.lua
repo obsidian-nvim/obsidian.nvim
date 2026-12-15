@@ -17,6 +17,14 @@ T["enums"] = new_set()
 T["normalize"] = new_set()
 T["setup"] = new_set()
 
+T["normalize"]["validates folding configuration"] = function()
+  eq(false, normalize({}).folding.enabled)
+  eq(true, normalize({ folding = { enabled = true } }).folding.enabled)
+  local ok, err = pcall(normalize, { folding = { enabled = "yes" } })
+  eq(false, ok)
+  eq(true, tostring(err):find("folding.enabled", 1, true) ~= nil)
+end
+
 T["normalize"]["uses ui.enabled and retains ui.enable as a compatibility alias"] = function()
   local default_opts = normalize {}
   eq(true, default_opts.ui.enabled)

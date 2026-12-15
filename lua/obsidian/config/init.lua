@@ -54,6 +54,7 @@ config.normalize = function(opts, defaults)
 
   opts.backlinks = tbl_override(defaults.backlinks, opts.backlinks)
   opts.completion = tbl_override(defaults.completion, opts.completion)
+  opts.folding = tbl_override(defaults.folding, opts.folding)
   opts.picker = tbl_override(defaults.picker, opts.picker)
   opts.quick_switch = tbl_override(defaults.quick_switch, opts.quick_switch)
   opts.daily_notes = tbl_override(defaults.daily_notes, opts.daily_notes)

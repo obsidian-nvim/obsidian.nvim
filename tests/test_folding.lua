@@ -22,15 +22,97 @@ three body]]
 
 local function open_note(text)
   local files = h.child_mock_vault_contents(child, { ["folds.md"] = text or note })
+  child.lua [[Obsidian.opts.folding.enabled = true]]
   child.cmd("edit " .. vim.fn.fnameescape(files["folds.md"]))
   child.lua [[
     Folding = require "obsidian.folding"
     Actions = require "obsidian.actions"
-    Folding.enable()
     FoldEnds = function(...)
       return vim.tbl_map(vim.fn.foldclosedend, { ... })
     end
   ]]
+end
+
+T["outline folding is opt-in"] = function()
+  local files = h.child_mock_vault_contents(child, { ["folds.md"] = note })
+  child.lua [[vim.wo.foldmethod = "manual"]]
+  child.cmd("edit " .. vim.fn.fnameescape(files["folds.md"]))
+  eq(false, child.lua_get [[require("obsidian.folding")._configured()]])
+end
+
+T["configured folding is applied per window and keeps user overrides"] = function()
+  open_note()
+  eq(true, child.lua_get [[Folding._configured()]])
+  local result = child.lua [[
+    local first = vim.api.nvim_get_current_win()
+    vim.cmd "vsplit"
+    local second = vim.api.nvim_get_current_win()
+    local initially_configured = Folding._configured()
+    vim.wo.foldexpr = "0"
+    vim.api.nvim_set_current_win(first)
+    local first_is_unchanged = Folding._configured()
+    vim.api.nvim_set_current_win(second)
+    return { initially_configured, first_is_unchanged, vim.wo.foldexpr }
+  ]]
+  eq({ true, true, "0" }, result)
+end
+
+T["opening an existing note from another window configures that window"] = function()
+  open_note()
+  local result = child.lua [[
+    local first = vim.api.nvim_get_current_win()
+    local note_buf = vim.api.nvim_get_current_buf()
+    vim.cmd "vnew"
+    vim.wo.foldmethod = "manual"
+    vim.api.nvim_set_current_buf(note_buf)
+    local second_configured = Folding._configured()
+    vim.wo.foldexpr = "0"
+    vim.cmd "enew"
+    vim.api.nvim_set_current_buf(note_buf)
+    local retained = vim.wo.foldexpr
+    vim.api.nvim_set_current_win(first)
+    return { second_configured, retained, Folding._configured() }
+  ]]
+  eq({ true, "0", true }, result)
+end
+
+T["a note displayed in a non-current window gets outline folding"] = function()
+  open_note()
+  local result = child.lua [[
+    local buf = vim.api.nvim_get_current_buf()
+    vim.cmd "enew"
+    vim.wo.foldmethod = "manual"
+    local win = vim.api.nvim_open_win(buf, false, {
+      relative = "editor", row = 1, col = 1, width = 30, height = 5,
+    })
+    return { vim.wo[win][0].foldmethod, vim.wo[win][0].foldexpr }
+  ]]
+  eq({ "expr", "v:lua.require'obsidian.folding'.foldexpr()" }, result)
+end
+
+T["workspace folding overrides are respected"] = function()
+  local files = h.child_mock_vault_contents(child, { ["folds.md"] = note })
+  child.lua [[
+    Obsidian.workspace.overrides = { folding = { enabled = true } }
+    require("obsidian.workspace").set(Obsidian.workspace)
+  ]]
+  child.cmd("edit " .. vim.fn.fnameescape(files["folds.md"]))
+  eq(true, child.lua_get [[require("obsidian.folding")._configured()]])
+end
+
+T["configured folding ignores templates and ignored files"] = function()
+  local files = h.child_mock_vault_contents(child, {
+    ["ignored.md"] = note,
+    ["templates/template.md"] = note,
+  })
+  child.lua [[
+    Obsidian.opts.folding.enabled = true
+    Obsidian.opts.file.ignore_filters = { "ignored.md" }
+  ]]
+  for _, name in ipairs { "ignored.md", "templates/template.md" } do
+    child.cmd("edit " .. vim.fn.fnameescape(files[name]))
+    eq(false, child.lua_get [[require("obsidian.folding")._configured()]])
+  end
 end
 
 T["global cycles through roots, all headings, and all text"] = function()
@@ -215,7 +297,7 @@ T["global fold state belongs to a window and buffer"] = function()
   child.lua [[
     vim.cmd("enew")
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# Temporary", "body" })
-    Folding.enable()
+    Folding._enable()
     Actions.fold_cycle_global()
   ]]
   eq({ 2 }, child.lua_get [[FoldEnds(1)]])
@@ -231,7 +313,7 @@ T["enabling folding does not change other buffers' fold options"] = function()
   local options = child.lua [[
     vim.wo.foldmethod = "indent"
     vim.wo.foldtext = ""
-    Folding.enable()
+    Folding._enable()
     Folding.set_global("contents")
     vim.cmd("enew")
     return { vim.wo.foldmethod, vim.wo.foldtext }
@@ -255,7 +337,7 @@ end
 T["smart action uses the current Markdown folding provider"] = function()
   open_note()
   eq(
-    { "<cmd>lua require('obsidian.folding').cycle()<cr>", "za", "za" },
+    { "<cmd>lua require('obsidian.actions').fold_cycle()<cr>", "za", "za" },
     child.lua [[
       Folding.set_global("show_all")
       vim.api.nvim_win_set_cursor(0, { 5, 0 })

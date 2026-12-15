@@ -101,10 +101,12 @@ local function layout()
   return cached
 end
 
+---@private
 M.foldexpr = function()
   return layout().levels[vim.v.lnum] or 0
 end
 
+---@private
 M.foldtext = function()
   if vim.v.foldstart == 1 and layout().properties then
     return "Properties"
@@ -112,9 +114,9 @@ M.foldtext = function()
   return vim.fn.foldtext()
 end
 
---- Select Obsidian outline folding in the current window. Leave startup
---- visibility (`foldlevel` and `foldenable`) to the caller.
-M.enable = function()
+--- Select outline folding for the current window and buffer.
+---@private
+M._enable = function()
   local wo = vim.wo[0][0]
   if wo.foldexpr ~= foldexpr then
     wo.foldexpr = foldexpr
@@ -127,7 +129,8 @@ M.enable = function()
   end
 end
 
-M.configured = function()
+---@private
+M._configured = function()
   return vim.wo.foldmethod == "expr" and vim.wo.foldexpr == foldexpr
 end
 
@@ -177,8 +180,9 @@ local function close_subtree(tree)
 end
 
 --- Cycle a heading's subtree or toggle Properties in the current window.
-M.cycle = function()
-  if not M.configured() then
+---@private
+M._cycle = function()
+  if not M._configured() then
     return
   end
   local cursor = vim.api.nvim_win_get_cursor(0)
@@ -223,7 +227,7 @@ end
 ---@return boolean applied
 M.set_global = function(state)
   assert(next_state[state], "Invalid global fold state")
-  if not M.configured() then
+  if not M._configured() then
     return false
   end
 
@@ -246,7 +250,8 @@ M.set_global = function(state)
 end
 
 --- Advance the latest named global view in this window and buffer.
-M.cycle_global = function()
+---@private
+M._cycle_global = function()
   local states = vim.w.obsidian_fold_states or {}
   local last = states[tostring(vim.api.nvim_get_current_buf())]
   M.set_global(next_state[last] or "overview")
