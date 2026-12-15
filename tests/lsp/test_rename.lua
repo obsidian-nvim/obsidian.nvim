@@ -786,6 +786,21 @@ T["rename tag onto an existing tag merges them"] = function()
   eq({ "#b/x" }, h.read(files["B.md"]))
 end
 
+T["rename tag merges frontmatter entries across the vault"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["A.md"] = "---\ntags: [old, new, old/sub, new/sub]\n---\n#old #new",
+    ["B.md"] = "---\ntags:\n  - new\n  - old # preserve\n---\n#old/sub",
+  })
+  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.cmd("edit " .. files["A.md"])
+  child.api.nvim_win_set_cursor(0, { 4, 2 })
+  rename "new"
+  child.cmd "wa"
+
+  eq({ "---", "tags: [ new, new/sub]", "---", "#new #new" }, h.read(files["A.md"]))
+  eq({ "---", "tags:", "  - new", "  # preserve", "---", "#new/sub" }, h.read(files["B.md"]))
+end
+
 T["rename tag rejects invalid names"] = function()
   local root = child.Obsidian.dir
   local files = h.mock_vault_contents(root, { ["A.md"] = "#a" })
