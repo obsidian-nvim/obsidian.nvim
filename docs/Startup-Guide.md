@@ -58,6 +58,12 @@ For more:
 - [[Attachment]] explains how to customize `vim.ui.open` for attachment handling.
 - [[Keymaps]] lists the plugin's own actions and suggested mappings.
 
+## Logging
+
+`log_level` controls the minimum severity of plugin notifications and defaults to `vim.log.levels.INFO`. For example, set `log_level = vim.log.levels.WARN` in `setup` to suppress informational messages, or `vim.log.levels.OFF` to suppress them all.
+
+On Neovim 0.13 and later, messages that pass this filter are also written to `obsidian.nvim.log` in `vim.fn.stdpath("log")`. Earlier versions only show notifications. The log may contain vault paths or other note information; review it before sharing and delete it when no longer needed.
+
 ## See also
 
 [[Workspace]] · [[Commands]] · [[Keymaps]] · [[LSP]]

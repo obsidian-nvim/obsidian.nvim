@@ -15,11 +15,12 @@ end
 ---@return any[]
 local function message_args(msg, ...)
   local args = { ... }
+  local n_args = select("#", ...)
   local num_directives = select(2, string.gsub(msg, "%%", "")) - 2 * select(2, string.gsub(msg, "%%%%", ""))
 
   -- Some elements might be nil, so we can't use 'ipairs'.
   local out = {}
-  for i = 1, #args do
+  for i = 1, n_args do
     local v = args[i]
     if v == nil then
       out[i] = tostring(v)
@@ -31,8 +32,8 @@ local function message_args(msg, ...)
   end
 
   -- If were short formatting args relative to the number of directives, add "nil" strings on.
-  if #out < num_directives then
-    for i = #out + 1, num_directives do
+  if n_args < num_directives then
+    for i = n_args + 1, num_directives do
       out[i] = "nil"
     end
   end
@@ -45,6 +46,35 @@ log.set_level = function(level)
   log._log_level = level
 end
 
+---@type vim.Log?
+local native_log
+local logged_once = {}
+local writers = {
+  [vim.log.levels.TRACE] = "trace",
+  [vim.log.levels.DEBUG] = "debug",
+  [vim.log.levels.INFO] = "info",
+  [vim.log.levels.WARN] = "warn",
+  [vim.log.levels.ERROR] = "error",
+}
+
+local function log_msg(msg, level, once)
+  -- The wrapper filters messages itself, including the special nil-level case.
+  -- Avoid applying a second, different filter in the native logger.
+  local writer = writers[level or vim.log.levels.INFO]
+  if type(vim.log.new) == "function" and writer and (not once or not logged_once[msg]) then
+    if not native_log then
+      native_log = vim.log.new { name = "obsidian.nvim", level = vim.log.levels.TRACE }
+    end
+    native_log[writer](msg)
+    if once then
+      logged_once[msg] = true
+    end
+  end
+
+  local notify = once and vim.notify_once or vim.notify
+  notify(msg, level, { title = "Obsidian.nvim" })
+end
+
 --- Log a message.
 ---
 ---@param msg any
@@ -52,16 +82,16 @@ end
 log.log = function(msg, level, ...)
   if level == nil or log._log_level == nil or level >= log._log_level then
     ---@type string
-    local notify_msg = string.format(tostring(msg), unpack(message_args(msg, ...)))
+    local notify_msg = string.format(tostring(msg), unpack(message_args(tostring(msg), ...)))
     ---@type integer?
     local notify_level = level
     if vim.in_fast_event() then
       vim.schedule(function()
         ---@diagnostic disable-next-line: param-type-mismatch
-        vim.notify(notify_msg, notify_level, { title = "Obsidian.nvim" })
+        log_msg(notify_msg, notify_level)
       end)
     else
-      vim.notify(notify_msg, notify_level, { title = "Obsidian.nvim" })
+      log_msg(notify_msg, notify_level)
     end
   end
 end
@@ -73,16 +103,16 @@ end
 log.log_once = function(msg, level, ...)
   if level == nil or log._log_level == nil or level >= log._log_level then
     ---@type string
-    local notify_msg = string.format(tostring(msg), unpack(message_args(msg, ...)))
+    local notify_msg = string.format(tostring(msg), unpack(message_args(tostring(msg), ...)))
     ---@type integer?
     local notify_level = level
     if vim.in_fast_event() then
       vim.schedule(function()
         ---@diagnostic disable-next-line: param-type-mismatch
-        vim.notify_once(notify_msg, notify_level, { title = "Obsidian.nvim" })
+        log_msg(notify_msg, notify_level, true)
       end)
     else
-      vim.notify_once(notify_msg, notify_level, { title = "Obsidian.nvim" })
+      log_msg(notify_msg, notify_level, true)
     end
   end
 end
