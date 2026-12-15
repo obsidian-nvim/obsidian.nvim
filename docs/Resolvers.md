@@ -149,20 +149,24 @@ The built-in resolver returns link-suggestion hints for the requested range. In 
 
 ## Note preview resolver
 
-`opts.resolvers.note_preview` renders the preview/documentation lines shown for a note, currently as documentation of LSP completion items (wiki links, headings, blocks, and "create new note" entries). Later features like hover or picker previews can reuse it with a different `ctx.scope`.
+`opts.resolvers.note_preview` renders documentation for LSP completion items (wiki links, headings, blocks, and "create new note" entries).
 
 ```lua
 ---@class obsidian.resolver.NotePreviewCtx
----@field scope string e.g. "lsp.completion"
+---@field scope "lsp.completion"
 ---@field note obsidian.Note
+---@field title string|? Frontmatter title or first H1, without display truncation.
 ---@field label string|?
 ---@field anchor obsidian.note.HeaderAnchor|?
 ---@field block obsidian.note.Block|?
 
 ---@alias obsidian.resolver.NotePreviewResult string Markdown documentation.
+---@alias obsidian.resolver.NotePreview fun(ctx: obsidian.resolver.NotePreviewCtx, done: fun(result: obsidian.resolver.NotePreviewResult|?, err: string|?))
 ```
 
 The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections or already-loaded contents, falling back to cached heading metadata. Preview resolution never reads the note from disk; `note.sections` is present only when full sections were collected.
+
+`ctx.title` is `nil` when no semantic title is available; it is not truncated. The default renderer limits the displayed title to 80 characters.
 
 Documentation is resolved lazily: completion items carry an opaque `data` payload and the LSP `completionItem/resolve` request renders it through this resolver only for the item a client actually previews. When a custom resolver cancels or fails, the item falls back to the built-in rendering. As with all resolvers, `done` must eventually be called exactly once: the resolve response will never be sent otherwise, and clients that defer item acceptance until resolution (e.g. Neovim's built-in completion) will also not execute the item's command until then.
 
@@ -194,7 +198,7 @@ require("obsidian").setup {
       local note = ctx.note
       -- rawget avoids triggering the lazy disk loader for cache-built notes.
       local contents = rawget(note, "contents")
-      if base:find("**title:**", 1, true) or contents == nil then
+      if ctx.title or contents == nil then
         done(base)
         return
       end
