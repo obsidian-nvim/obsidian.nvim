@@ -661,16 +661,14 @@ M.get_visual_selection = function(opts)
   -- use 'gv' to reselect the text
   local _, csrow, cscol, cerow, cecol
   local mode = vim.fn.mode()
-  if opts.strict and not vim.endswith(string.lower(mode), "v") then
-    return
-  end
-
   if mode == "v" or mode == "V" or mode == "" then
     -- if we are in visual mode use the live position
     _, csrow, cscol, _ = unpack(vim.fn.getpos ".")
     _, cerow, cecol, _ = unpack(vim.fn.getpos "v")
-    -- exit visual mode
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", true)
+    -- Finish the selection inside the mapping so native multicursor can replay it.
+    vim.cmd.normal { args = { vim.keycode "<Esc>" }, bang = true }
+  elseif opts.strict then
+    return
   else
     -- otherwise, use the last known visual position
     _, csrow, cscol, _ = unpack(vim.fn.getpos "'<")

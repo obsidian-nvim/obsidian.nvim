@@ -102,6 +102,15 @@ T["toggle_checkbox"]["should use custom states if provided"] = function()
   eq("- [!] dummy", child.api.nvim_get_current_line())
 end
 
+T["toggle_checkbox"]["preserves text and spacing around multibyte markers"] = function()
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "  1) [✓]\t正文", "- [✓]body", "-" })
+  child.lua [[
+    Obsidian.opts.checkbox.order = { "", "✓", "x" }
+    M.toggle_checkbox(1, 3)
+  ]]
+  eq({ "  1) [x]\t正文", "- [x] body", "- [✓] " }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+end
+
 T["toggle_checkbox"]["should rotate to list items when empty state is provided"] = function()
   local custom_states = { " ", "x", "" }
   local toggle_expr = string.format([[M._toggle_checkbox(%s)]], vim.inspect(custom_states))
