@@ -41,6 +41,8 @@ A block id or heading that already exists in the note is refused, and so is a he
 
 To rename the note of the current buffer, wherever the cursor is, use `:Obsidian rename [NEWNAME]`.
 
+The Lua rename APIs return workspace edits with UTF-8 byte offsets. When using `apply = false`, apply the returned edit with `vim.lsp.util.apply_workspace_edit(edit, "utf-8")`. The legacy `offset_encoding` option on note and attachment renames is ignored; their edits also use UTF-8.
+
 ## Auto Rename
 
 When a `.md` file is renamed (e.g. via a file explorer or `:mv`), the LSP server detects the rename and updates all links pointing to that note across your vault.

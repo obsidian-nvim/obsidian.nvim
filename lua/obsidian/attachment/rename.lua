@@ -10,7 +10,7 @@ local uri = require "obsidian.uri"
 ---@alias obsidian.RenameAttachmentOpts obsidian.attachment.RenameOpts
 ---@class obsidian.attachment.RenameOpts : obsidian.attachment.ResolveOpts
 ---@field apply? boolean Apply the workspace edit. Defaults to true.
----@field offset_encoding? "utf-8"|"utf-16"|"utf-32" LSP offset encoding. Defaults to utf-8.
+---@field offset_encoding? "utf-8"|"utf-16"|"utf-32" Deprecated and ignored: rename edits always use UTF-8 byte offsets.
 
 ---@alias obsidian.RenameAttachmentMeta obsidian.attachment.RenameMeta
 ---@class obsidian.attachment.RenameMeta
@@ -233,7 +233,7 @@ function M.rename(src, new_name, opts, callback)
 
     build_edit(old_path, new_path, function(edit, meta)
       if opts.apply ~= false then
-        vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+        vim.lsp.util.apply_workspace_edit(edit, "utf-8")
         vim.cmd "silent! wall"
       end
       if callback then

@@ -17,8 +17,8 @@ local search = require "obsidian.search"
 
 ---@class obsidian.rename.Opts
 ---@field apply? boolean Apply the workspace edit. Defaults to true.
----@field offset_encoding? "utf-8"|"utf-16"|"utf-32" Offset encoding used when applying. Defaults to `"utf-8"`.
 
+--- Returned workspace edits use UTF-8 byte offsets, including when `apply = false`.
 ---@alias obsidian.rename.Callback fun(err: string|?, edit: lsp.WorkspaceEdit|?)
 
 --- Helpers shared by the rename of every element (tag, heading, block id, footnote).
@@ -188,7 +188,7 @@ end
 ---@param edit lsp.WorkspaceEdit|?
 M.finish = function(opts, callback, edit)
   if opts.apply ~= false and edit then
-    vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+    vim.lsp.util.apply_workspace_edit(edit, "utf-8")
   end
   if callback then
     callback(nil, edit)
