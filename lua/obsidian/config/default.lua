@@ -394,7 +394,7 @@ return {
   ---@field hints? obsidian.resolver.Hints
   ---
   ---Render the preview/documentation lines for a note, e.g. in LSP completion items.
-  ---@field note_preview? obsidian.Resolver
+  ---@field note_preview? obsidian.resolver.NotePreview
   resolvers = {},
 
   ---@class obsidian.config.FooterOpts

@@ -102,6 +102,59 @@ T["resolve_item"]["passes items without a registered context through unchanged"]
   end
 end
 
+T["resolve_item"]["supplies the full semantic title only when resolving"] = function()
+  local original_resolve = resolvers.resolve
+  local seen
+  resolvers.resolve = function(_, ctx, done)
+    seen = ctx
+    done(resolvers.default_note_preview(ctx))
+  end
+  local note = raw_note { "# Fallback H1" }
+  local item = { label = "test", data = docs.register { note = note } }
+  local title = string.rep("界", 100)
+  note.metadata.title = title
+  local ok, err = xpcall(function()
+    local result
+    docs.resolve_item(item, function(resolved)
+      result = resolved
+    end)
+    eq("lsp.completion", seen.scope)
+    eq(title, seen.title)
+    local rendered = result.documentation.value:match "%*%*title:%*%* ([^\n]*)"
+    eq(80, vim.fn.strchars(rendered))
+    eq(true, vim.endswith(rendered, "…"))
+  end, debug.traceback)
+  resolvers.resolve = original_resolve
+  if not ok then
+    error(err, 0)
+  end
+end
+
+T["resolve_item"]["supplies cached H1 and nil for a missing title without reading disk"] = function()
+  local original_resolve = resolvers.resolve
+  local seen = {}
+  resolvers.resolve = function(_, ctx, done)
+    seen[#seen + 1] = { title = ctx.title or false, scope = ctx.scope }
+    done "custom"
+  end
+  local cached_title = string.rep("界", 100)
+  local named = Note.from_cache("/nonexistent/cached.md", {
+    headings = { { header = cached_title, level = 1, line = 1 } },
+  })
+  local untitled = Note.from_cache("/nonexistent/untitled.md", {})
+  local ok, err = xpcall(function()
+    for _, note in ipairs { named, untitled } do
+      docs.resolve_item({ label = "item", data = docs.register { note = note } }, function() end)
+      eq(nil, rawget(note, "__contents"))
+    end
+    eq({ { title = cached_title, scope = "lsp.completion" }, { title = false, scope = "lsp.completion" } }, seen)
+  end, debug.traceback)
+  resolvers.resolve = original_resolve
+  if not ok then
+    error(err, 0)
+  end
+end
+
 T["resolve_item"]["keeps live responses and clears oversized history"] = function()
   local original_resolve = resolvers.resolve
   resolvers.resolve = function(_, ctx, done)

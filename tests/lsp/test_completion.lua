@@ -577,7 +577,7 @@ T["completion"]["note_preview resolver overrides documentation"] = function()
 
   child.lua [[
     Obsidian.opts.resolvers.note_preview = function(ctx, done)
-      done("custom preview: " .. tostring(ctx.note.id) .. " (" .. ctx.scope .. ")")
+      done("custom preview: " .. tostring(ctx.note.id) .. " (" .. ctx.scope .. ") " .. tostring(ctx.title))
     end
   ]]
 
@@ -590,7 +590,7 @@ T["completion"]["note_preview resolver overrides documentation"] = function()
   end)
   assert(item, "no completion item for target")
   local resolved = run_resolve(item)
-  eq("custom preview: target (lsp.completion)", resolved.documentation.value)
+  eq("custom preview: target (lsp.completion) Target Heading", resolved.documentation.value)
 
   child.lua [[Obsidian.opts.resolvers.note_preview = nil]]
 end

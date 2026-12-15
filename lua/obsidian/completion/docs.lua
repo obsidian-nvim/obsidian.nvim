@@ -77,6 +77,7 @@ M.resolve_item = function(item, done)
   local ctx = {
     scope = "lsp.completion",
     note = record.entry.note,
+    title = resolvers._note_preview_title(record.entry.note),
     label = record.entry.label,
     anchor = record.entry.anchor,
     block = record.entry.block,

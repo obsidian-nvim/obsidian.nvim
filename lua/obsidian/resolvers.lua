@@ -41,14 +41,16 @@ local MAX_TITLE_CHARS = 80
 --- Context for the `note_preview` resolver.
 ---
 ---@class obsidian.resolver.NotePreviewCtx
----@field scope string Where the preview is displayed, e.g. `"lsp.completion"` (completion documentation).
+---@field scope "lsp.completion" The preview is LSP completion documentation.
 ---@field note obsidian.Note The note being previewed.
+---@field title string|? Resolved frontmatter title or first H1, without display truncation.
 ---@field label string|? The resolved link text to show at the top, if any.
 ---@field anchor obsidian.note.HeaderAnchor|? Heading anchor being linked to, if any.
 ---@field block obsidian.note.Block|? Block being linked to, if any.
 
 --- Markdown documentation for a note preview.
 ---@alias obsidian.resolver.NotePreviewResult string
+---@alias obsidian.resolver.NotePreview fun(ctx: obsidian.resolver.NotePreviewCtx, done: fun(result: obsidian.resolver.NotePreviewResult|?, err: string|?))
 
 ---@alias obsidian.Resolver obsidian.resolver.Resolver
 ---@alias obsidian.resolver.Resolver fun(ctx: table, done: fun(result: any, err: string|?))
@@ -208,20 +210,21 @@ end
 ---
 ---@param note obsidian.Note
 ---@return string|?
-local function note_title(note)
+---@private
+M._note_preview_title = function(note)
   local metadata_title = note.metadata and note.metadata.title or nil
   if type(metadata_title) == "string" then
     metadata_title = vim.trim(metadata_title)
     if metadata_title ~= "" then
-      return truncate(metadata_title, MAX_TITLE_CHARS)
+      return metadata_title
     end
   elseif type(metadata_title) == "number" then
-    return truncate(tostring(metadata_title), MAX_TITLE_CHARS)
+    return tostring(metadata_title)
   end
 
   for _, section in ipairs(note.sections or {}) do
     if section.level == 1 and section.header then
-      return truncate(section.header, MAX_TITLE_CHARS)
+      return section.header
     end
   end
 
@@ -236,7 +239,7 @@ local function note_title(note)
     })
     for _, section in ipairs(sections) do
       if section.level == 1 and section.header then
-        return truncate(section.header, MAX_TITLE_CHARS)
+        return section.header
       end
     end
   end
@@ -249,15 +252,13 @@ end
 ---@param ctx obsidian.resolver.NotePreviewCtx
 ---@return string
 M.default_note_preview = function(ctx)
-  local title
-  if ctx.scope == "lsp.completion" then
-    title = note_title(ctx.note)
-  end
+  -- Callers may also construct a context directly, without a precomputed title.
+  local title = ctx.title or M._note_preview_title(ctx.note)
   return ctx.note:display_info {
     label = ctx.label,
     anchor = ctx.anchor,
     block = ctx.block,
-    title = title,
+    title = title and truncate(title, MAX_TITLE_CHARS) or nil,
   }
 end
 
