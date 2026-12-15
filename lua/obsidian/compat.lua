@@ -1,5 +1,15 @@
 local M = {}
 
+--- Remove duplicate list values in place, preserving their first occurrence.
+---@deprecated use `vim.list.unique()` instead.
+---@generic T
+---@param values T[]
+---@param key? fun(value: T): any
+---@return T[]
+M.list_unique = function(values, key)
+  return vim.list.unique(values, key)
+end
+
 --- Neovim 0.13 moved the URI functions into vim.uri.
 --- Remove on 0.14 release.
 ---@class obsidian.compat.Uri
