@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared note APIs for whole-body and descendant-section insertion, explicit spacing modes, case-insensitive heading selection, exact-path creation, and noninteractive filename validation. URI actions reuse these APIs rather than maintaining a separate editing implementation.
 - JXL/JPEG XL Support.
 - Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) for Markdown headings and YAML frontmatter, with local subtree cycling and whole-note Overview, Contents, and Show all views.
+- Link and checkbox editing actions now work with `:h multicursor`.
 
 ### Fixed
 

@@ -28,6 +28,16 @@ T["links the word under cursor to an existing note"] = function()
   eq("Open [[target]] now", child.api.nvim_get_current_line())
 end
 
+T["normal link ignores stale Visual marks"] = function()
+  open_source "old target"
+  child.type_keys("viw<Esc>", "w")
+  child.lua [[
+    require("obsidian.picker").find_notes = function(opts) _G.link_query = opts.query end
+    vim.cmd "Obsidian link"
+  ]]
+  eq("target", child.lua_get "_G.link_query")
+end
+
 T["creates and links a note from the word under cursor"] = function()
   open_source "Make Fresh now"
   child.api.nvim_win_set_cursor(0, { 1, 7 })

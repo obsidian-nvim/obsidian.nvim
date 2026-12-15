@@ -241,32 +241,45 @@ local function next_checkbox_state(states, cur)
   return states[idx + 1]
 end
 
----@param line string
----@return string | nil prefix
----@return string | nil rest
-local function parse_list_prefix(line)
+---@param lnum integer
+---@return integer? col
+---@return obsidian.parse.line.ListItem? item
+local function checkbox_target(lnum)
+  local line = vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1]
+  if not line then
+    return
+  end
   local item = list_items.parse(line)
-  if not item then
-    return nil, nil
+  local col = item and (item.task_marker_col or item.text_col) or #(line:match "^%s*" or "")
+  if not no_checkbox(lnum, col) then
+    return col, item
   end
-
-  local prefix = line:sub(1, item.marker_col + #item.marker + #item.padding)
-  if item.padding == "" then
-    prefix = prefix .. " "
-  end
-  return prefix, line:sub(item.marker_col + #item.marker + #item.padding + 1)
 end
 
----@param rest string
----@return string | nil state
----@return string | nil ws
----@return string | nil body
-local function parse_checkbox_rest(rest)
-  local state, ws, body = rest:match "^%[([^%]]+)%](%s*)(.*)$"
-  if state ~= nil and vim.str_utfindex(state, "utf-32") == 1 then
-    return state, ws, body
+---Edit only the marker so other cursors and extmarks stay on the same item.
+---@param lnum integer
+---@param col integer
+---@param item obsidian.parse.line.ListItem?
+---@param state string
+local function write_checkbox(lnum, col, item, state)
+  local row = lnum - 1
+  if item and item.task_state then
+    local close = col + 1 + #item.task_state
+    if state == "" then
+      vim.api.nvim_buf_set_text(0, row, col, row, item.text_col, { "" })
+    elseif item.text ~= "" and item.text_col == close + 1 then
+      vim.api.nvim_buf_set_text(0, row, col + 1, row, close + 1, { state .. "] " })
+    else
+      -- Even an unchanged primary state needs an edit for native replay at other cursors.
+      vim.api.nvim_buf_set_text(0, row, col + 1, row, close, { state })
+    end
+  elseif item and state ~= "" then
+    local padding = item.padding == "" and " " or ""
+    vim.api.nvim_buf_set_text(0, row, col, row, col, { padding .. "[" .. state .. "] " })
+  elseif not item and Obsidian.opts.checkbox.create_new then
+    local prefix = state == "" and "- " or "- [" .. state .. "] "
+    vim.api.nvim_buf_set_text(0, row, col, row, col, { prefix })
   end
-  return nil, nil, nil
 end
 
 --- Toggle the checkbox on a lnum
@@ -276,55 +289,22 @@ end
 M._toggle_checkbox = function(states, lnum)
   lnum = lnum or unpack(vim.api.nvim_win_get_cursor(0))
   ---@cast lnum integer
-  local line = vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1]
-
-  if not line then
+  local col, item = checkbox_target(lnum)
+  if not col then
     return
   end
-
-  local checkboxes = states or { " ", "x" }
-
-  local prefix, rest = parse_list_prefix(line)
-  local action_col = prefix and #prefix or #(line:match "^(%s*)" or "")
-  if no_checkbox(lnum, action_col) then
-    return
+  -- A plain list item cycles from the empty state; a new item starts at the first state.
+  local state = next_checkbox_state(states or { " ", "x" }, item and (item.task_state or ""))
+  if state then
+    write_checkbox(lnum, col, item, state)
   end
-  if prefix and rest then
-    local cur_state, ws, body = parse_checkbox_rest(rest)
-    if cur_state then
-      local next_state = next_checkbox_state(checkboxes, cur_state)
-      if next_state == "" then
-        line = prefix .. body
-      else
-        if ws == "" and body ~= "" then
-          ws = " "
-        end
-        line = prefix .. "[" .. next_state .. "]" .. ws .. body
-      end
-    else
-      -- A list item without a checkbox; treat current state as "".
-      local next_state = next_checkbox_state(checkboxes, "")
-      if next_state ~= "" then
-        line = prefix .. "[" .. next_state .. "] " .. rest
-      end
-      -- If next_state == "", do nothing.
-    end
-  elseif Obsidian.opts.checkbox.create_new then
-    -- Create a new list item, optionally with a checkbox.
-    local indent = line:match "^(%s*)" or ""
-    local after_indent = line:sub(#indent + 1)
-    local next_state = next_checkbox_state(checkboxes, nil)
-    if next_state == "" then
-      line = indent .. "- " .. after_indent
-    else
-      line = indent .. "- [" .. next_state .. "] " .. after_indent
-    end
-  else
-    return
-  end
-
-  vim.api.nvim_buf_set_lines(0, lnum - 1, lnum, true, { line })
 end
+
+local has_cascading = vim.fn.exists "v:cascading" == 1
+
+-- The primary mapping starts a new cascade. Secondary selections can overlap it or each other.
+---@type table<integer, boolean>
+local toggled_rows = {}
 
 --- Toggle checkbox in current line or current visual region or from start to end lnum
 ---@param start_lnum integer |?
@@ -340,9 +320,12 @@ M.toggle_checkbox = function(start_lnum, end_lnum)
     start_lnum, end_lnum = row, row
   end
 
+  if not has_cascading or not vim.api.nvim_get_vvar "cascading" then
+    toggled_rows = {}
+  end
   for line_nb = start_lnum, end_lnum do
-    local current_line = vim.api.nvim_buf_get_lines(0, line_nb - 1, line_nb, false)[1]
-    if current_line and (current_line:match "%S" or Obsidian.opts.checkbox.create_new) then
+    if not toggled_rows[line_nb] then
+      toggled_rows[line_nb] = true
       M._toggle_checkbox(states, line_nb)
     end
   end
@@ -352,11 +335,9 @@ end
 ---
 ---@param state string | nil Optional string of state to set the checkbox to (e.g., " ", "x").
 M.set_checkbox = function(state)
-  local cur_line = vim.api.nvim_get_current_line()
   local line_num = vim.api.nvim_win_get_cursor(0)[1]
-  local current_prefix = parse_list_prefix(cur_line)
-  local action_col = current_prefix and #current_prefix or #(cur_line:match "^(%s*)" or "")
-  if no_checkbox(line_num, action_col) then
+  local col, item = checkbox_target(line_num)
+  if not col then
     return
   end
   if state == nil then
@@ -386,36 +367,7 @@ M.set_checkbox = function(state)
     return
   end
 
-  local prefix, rest = parse_list_prefix(cur_line)
-  if prefix and rest then
-    local cur_state, ws, body = parse_checkbox_rest(rest)
-    if state == "" then
-      if cur_state then
-        cur_line = prefix .. body
-      end
-    else
-      if cur_state then
-        if ws == "" and body ~= "" then
-          ws = " "
-        end
-        cur_line = prefix .. "[" .. state .. "]" .. ws .. body
-      else
-        cur_line = prefix .. "[" .. state .. "] " .. rest
-      end
-    end
-  elseif Obsidian.opts.checkbox.create_new then
-    local indent = cur_line:match "^(%s*)" or ""
-    local after_indent = cur_line:sub(#indent + 1)
-    if state == "" then
-      cur_line = indent .. "- " .. after_indent
-    else
-      cur_line = indent .. "- [" .. state .. "] " .. after_indent
-    end
-  else
-    return
-  end
-
-  vim.api.nvim_buf_set_lines(0, line_num - 1, line_num, true, { cur_line })
+  write_checkbox(line_num, col, item, state)
 end
 
 --- Calculate the byte position after a UTF-8 character at the given byte position.

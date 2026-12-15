@@ -51,7 +51,8 @@ end
 
 T["URI functions round-trip paths and buffers"] = function()
   local uri = compat.uri
-  local path = vim.fn.tempname() .. " space #.md"
+  -- Buffer names resolve symlinked temp directories (e.g. /var on macOS), but URI encoding does not.
+  local path = vim.fn.resolve(vim.fn.tempname()) .. " space #.md"
   local encoded = uri.from_fname(path)
   eq(vim.fs.normalize(path), vim.fs.normalize(uri.to_fname(encoded)))
   eq("hello / world", uri.decode(uri.encode("hello / world", "rfc2396")))
