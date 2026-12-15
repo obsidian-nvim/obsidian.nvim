@@ -180,11 +180,19 @@ M.rename = function(old, new_name, opts, callback)
   require("obsidian.search").find_tags_async(old, function(locations)
     ---@type obsidian.rename.FileEdits
     local file_edits = {}
+    local seen = {}
     for _, location in ipairs(locations) do
-      local r = location.range
-      -- Inline ranges include the `#`, frontmatter ranges do not.
-      local start_col = location.text:sub(r.start_col + 1, r.start_col + 1) == "#" and r.start_col + 1 or r.start_col
-      util.add_edit(file_edits, util.path_key(location.path), r.start_row, start_col, start_col + #old, new_tag)
+      local path = util.path_key(location.path)
+      if not seen[path] then
+        seen[path] = true
+        local edits, err = require("obsidian.tag.rename").build_edits(location.note, old, new_tag)
+        if not edits then
+          return util.fail(("Cannot rename tags in '%s': %s"):format(path, err), callback)
+        end
+        if #edits > 0 then
+          file_edits[path] = edits
+        end
+      end
     end
     util.finish(opts, callback, util.to_workspace_edit(file_edits))
   end, { dir = dir, match = "subtree" })
