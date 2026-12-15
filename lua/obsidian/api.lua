@@ -6,6 +6,7 @@ local Document = require "obsidian.parse.document"
 local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
 local fs = require "obsidian.fs"
+local runtime = require "obsidian.runtime"
 local is_note = require("obsidian.filetypes").is_note
 local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
@@ -41,6 +42,45 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 ---@alias obsidian.selection obsidian.api.Selection
 
 M.dir = fs.dir
+
+--- Get the documentation directory.
+---@deprecated use `require("obsidian.interfaces.help").get_dir()` instead.
+---@return obsidian.Path|?
+M.docs_dir = function()
+  return require("obsidian.interfaces.help").get_dir()
+end
+
+--- Get info about an installed plugin.
+---@deprecated inspect `runtimepath` directly or require the plugin module instead.
+---@param name string
+---@return { commit: string|?, path: string }|?
+M.get_plugin_info = function(name)
+  local src_root
+  for _, path in ipairs(vim.api.nvim_list_runtime_paths()) do
+    if vim.endswith(path, name) then
+      src_root = path
+      break
+    end
+  end
+  if not src_root then
+    return nil
+  end
+
+  local out = { path = src_root }
+  local obj = vim.system({ "git", "rev-parse", "HEAD" }, { cwd = src_root }):wait(1000)
+  out.commit = obj.code == 0 and vim.trim(obj.stdout or "") or "unknown"
+  return out
+end
+
+---@deprecated use `require("obsidian.runtime").OSType` instead.
+M.OSType = runtime.OSType
+
+--- Get the running operating system.
+---@deprecated use `require("obsidian.runtime").get_os()` instead.
+---@return obsidian.runtime.OSType
+M.get_os = function()
+  return runtime.get_os()
+end
 
 --- Get the normalized options for a workspace without changing the active workspace.
 ---@param workspace obsidian.Workspace|?

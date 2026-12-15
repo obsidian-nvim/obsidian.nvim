@@ -58,7 +58,7 @@ T["only intentional command IDs are installed and advertised"] = function()
     assert(vim.deep_equal(ids, installed))
     local actions = require "obsidian.actions"
     for _, id in ipairs({ "write_note", "footnote_new", "block_reference_new", "link_suggestion" }) do
-      assert(actions[id] == nil, id .. " must not be exported as a scripting action")
+      assert(type(actions[id]) == "function", id .. " compatibility alias is missing")
     end
     local missing = {}
     for _, id in ipairs({ "unlink", "write_note", "footnote_new", "block_reference_new", "link_suggestion" }) do

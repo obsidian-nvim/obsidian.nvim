@@ -1803,4 +1803,59 @@ M.add_tag = function()
   end, "Add tags to current note")
 end
 
+--- Create a footnote definition, prompting for its content.
+---@deprecated use `require("obsidian.footnotes").create()` instead.
+M.footnote_new = function(...)
+  return require("obsidian.footnotes").create(...)
+end
+
+---@class obsidian.actions.BlockReferenceOpts
+---@field target_path string
+---@field target_bufnr integer?
+---@field target_range lsp.Range
+---@field target_checksum string
+---@field block_id string
+---@field placement "inline"|"list-item"|"standalone"
+---@field indent string?
+---@field source_bufnr integer
+---@field source_range lsp.Range
+---@field source_text string
+---@field placeholder string
+
+--- Add an ID to an unlabeled block and replace the accepted completion with its link.
+---@deprecated internal completion continuation; retained for compatibility.
+---@param opts obsidian.actions.BlockReferenceOpts|?
+M.block_reference_new = function(opts)
+  if not opts or not vim.api.nvim_buf_is_valid(opts.source_bufnr) then
+    return
+  end
+  local converted = vim.tbl_extend("force", opts, {
+    target_range = Range.from_lsp(opts.target_range, "utf-8"),
+    source_range = Range.from_lsp(opts.source_range, "utf-8"),
+  }) --[[@as obsidian.block.CreateReferenceOpts]]
+  return require("obsidian.block").create_reference(converted)
+end
+
+--- Apply the link suggestion under the cursor.
+---@deprecated use `require("obsidian.note.link_suggestion").accept()` instead.
+---@param suggestion obsidian.note.LinkSuggestion|?
+M.link_suggestion = function(suggestion)
+  return link_suggestion.accept(vim.api.nvim_get_current_buf(), suggestion)
+end
+
+--- Run creation callbacks and write a note created by completion.
+---@deprecated internal completion continuation; retained for compatibility.
+---@param note obsidian.Note|table
+---@param scope string|?
+M.write_note = function(note, scope)
+  if not Note.is_note_obj(note) then
+    note = Note.from_table(note)
+    if note.path then
+      note.path = setmetatable(note.path, Path)
+    end
+  end
+  note:_run_creation_lifecycle(scope)
+  return note:write()
+end
+
 return M

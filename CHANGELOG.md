@@ -9,18 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Raise minimum supported neovim version to `0.12.2`.
-- `resolvers.note_preview` for customizing the preview/documentation lines of LSP completion items, resolved lazily per item via `completionItem/resolve`; the default rendering shows a `**title:**` line (frontmatter `title` or first H1) (#966).
+- `resolvers.note_preview` for customizing the preview/documentation lines of LSP completion items, resolved lazily per item via `completionItem/resolve`; `ctx.title` contains the untruncated frontmatter title or first H1 (#966).
 - Follow `obsidian://` Markdown links and autolinks inside Neovim through link navigation. Supports `open`, `new`, `daily`, `unique`, `search`, and `choose-vault`, including heading/block targets, section content insertion, and tab/split opening. File-modifying links require confirmation by default; URI targets stay inside configured workspaces. See [Navigation](docs/Navigation.md#obsidian-uri-links).
-- Shared note APIs for whole-body and descendant-section insertion, explicit spacing modes, case-insensitive heading selection, exact-path creation, and noninteractive filename validation. URI actions reuse these APIs rather than maintaining a separate editing implementation.
-- JXL/JPEG XL Support.
-- Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) for Markdown headings and YAML frontmatter, with local subtree cycling and whole-note Overview, Contents, and Show all views.
+- Shared note APIs: `Note.resolve_path()`, `Note.parsed_document()`, exact-path creation, body replacement through `Note.save()`, whole-body and descendant-section insertion, explicit spacing modes, case-insensitive heading selection, and anchor/block navigation through `Note.open()`. URI actions reuse these APIs rather than maintaining a separate editing implementation.
+- `require("obsidian").register_lsp_command(name, fn)` for custom serializable LSP commands, and per-request `arguments` functions on custom code actions.
+- Lua rename APIs for block ids, headings, footnotes, and tags through `require("obsidian.block").rename`, `require("obsidian.header").rename`, `require("obsidian.footnotes").rename`, and `require("obsidian.tag").rename`.
+- `Workspace.pick()` for selecting a configured workspace, and `tab` as an `open_notes_in` strategy.
+- JXL/JPEG XL support.
+- Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) via `folding.enabled`, with `actions.fold_cycle()`, `actions.fold_cycle_global()`, and `folding.set_global()` for named views.
 
 ### Fixed
 
 - Use the active workspace for both daily note paths and settings after `:Obsidian workspace`.
 - Avoid argument-limit and stack-overflow failures when searching properties across large vaults with caching disabled.
-
+- Preserve compatibility aliases for Lua helpers moved into dedicated runtime, filesystem, completion, and action modules.
 - Display attachment filenames rather than size suffixes for wiki image embeds such as `![[image.jpg|100]]`.
 - Substitute multiple unknown template variables on one line independently and allow escaped literal braces (`\{{` and `\}}`).
 - Preserve the first line and full line length in linewise visual mode (`V`) selections such as `extract_note` and handle empty lines safely.
@@ -34,10 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Detect loadable pickers in `:checkhealth obsidian` by requiring their modules; this may trigger lazy loading.
 - Preserve Unicode and punctuation in YAML frontmatter keys when saving notes (#1051).
 - Fix picker previews for binary attachments containing NUL bytes.
-- Typo in `WorkspaceSet` auto evant name.
+- Fix the `ObsidianWorkspaceSet` autocmd event name.
 
 ### Changed
 
+- **Breaking:** Raise the minimum supported Neovim version from `0.11` to `0.12.2`.
+- Lua rename APIs return and apply edits using UTF-8 byte offsets; the legacy note and attachment `offset_encoding` option is ignored.
 - Note detection uses lowercase `.md`, `.markdown`, `.qmd`, and `.base`; attachment extensions remain case-insensitive. `api.path_is_note` remains an alias for `require("obsidian.filetypes").is_note`.
 - Obsidian's UI no longer automatically disables itself when `render-markdown.nvim` or `markview.nvim` is detected. Set `ui.enabled = false` when using another renderer; `ui.enable` remains supported for compatibility.
 - Skip missing-link lookup when Quick Switch only shows existing files.

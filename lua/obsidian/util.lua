@@ -1,6 +1,14 @@
 local string, table = string, table
 local util = {}
 
+--- Write a file without newline translation.
+---@deprecated use `require("obsidian.fs").write_file()` instead.
+---@param file string
+---@param contents string
+util.write_file = function(file, contents)
+  return require("obsidian.fs").write_file(file, contents)
+end
+
 --------------------
 --- String Tools ---
 --------------------

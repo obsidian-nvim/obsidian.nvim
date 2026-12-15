@@ -60,4 +60,12 @@ function M.is_subpath(path, root)
   return path == root or vim.startswith(path, root .. "/")
 end
 
+--- Atomically replace a file.
+---@deprecated use `require("obsidian.fs").atomic_write()` instead.
+---@param path string
+---@param contents string
+function M.atomic_write(path, contents)
+  return require("obsidian.fs").atomic_write(path, contents)
+end
+
 return M
