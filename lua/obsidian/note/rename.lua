@@ -360,7 +360,7 @@ M.rename = function(note, new_name, opts, callback)
 
   M.build_edit(note, new_name, opts, function(edit, meta)
     if opts.apply ~= false and edit then
-      vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+      vim.lsp.util.apply_workspace_edit(edit, "utf-8")
     end
 
     if callback then
