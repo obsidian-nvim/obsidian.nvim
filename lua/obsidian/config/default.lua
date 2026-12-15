@@ -80,13 +80,11 @@ return {
     sort = { "id", "aliases", "tags" },
   },
   ---@class obsidian.config.LSPOpts
+  ---@field hover { editor: boolean }
   lsp = {
     hover = {
-      ---@param note obsidian.Note
-      note_preview_callback = function(note)
-        note:load_contents()
-        return note.contents
-      end,
+      -- Experimentally open note links in an editable floating window with K.
+      editor = false,
     },
   },
 

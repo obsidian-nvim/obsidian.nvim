@@ -105,6 +105,7 @@ local config_sections = {
   "footer",
   "frontmatter",
   "link",
+  "lsp",
   "note",
   "open",
   "picker",
@@ -326,6 +327,12 @@ function M.validate(opts, skip_workspace_overrides)
     })
   elseif opts.link ~= nil then
     check(errors, "link", opts.link, "table")
+  end
+
+  if type(opts.lsp) == "table" then
+    nested_fields(errors, "lsp.hover", opts.lsp.hover, { { "editor", "boolean" } })
+  elseif opts.lsp ~= nil then
+    check(errors, "lsp", opts.lsp, "table")
   end
 
   nested_fields(errors, "note", opts.note, { { "template", "string" } })
