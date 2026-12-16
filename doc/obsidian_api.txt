@@ -736,11 +736,21 @@ Return ~
 
 ==============================================================================
 ------------------------------------------------------------------------------
+Type ~
+`(obsidian.Workspace?)`
+
+------------------------------------------------------------------------------
+                                                                    *configured*
+                                  `configured`
+Type ~
+`(obsidian.Workspace[])`
+
+------------------------------------------------------------------------------
 Class ~
 {obsidian.workspace.WorkspaceSpec}
 
 Fields ~
-{path} `(optional)` `(string|(fun(): string)|obsidian.Path|(fun(): obsidian.Path))`
+{path} `(optional)` `(string|obsidian.Path|(fun(): string|obsidian.Path|nil))` Workspace directory. A function is evaluated once at setup; returning nil skips this workspace.
 {name} `(string|)`?
 {strict} `(boolean|? If)` true, the workspace root will be fixed to 'path' instead of the vault root (if different).
 {overrides} `(obsidian.config?)`
@@ -764,18 +774,21 @@ Fields ~
 {overrides} `(obsidian.config|)`?
 
 ------------------------------------------------------------------------------
-                                                             *find_vault_root()*
-                         `find_vault_root`({base_dir})
-Find the vault root from a given directory.
-
-This will traverse the directory tree upwards until a '.obsidian/' folder is found to
-indicate the root of a vault, otherwise the given directory is used as-is.
-
+                                                           *Workspace.current()*
+                        `Workspace.current`({optional})
+The selected workspace, independent of the current buffer.
+Overload ~
+`fun(): obsidian.Workspace`
 Parameters ~
-{base_dir} `(string|obsidian.Path)`
-
+{optional} `(true)` Return nil rather than raise if setup hasn't selected a workspace yet.
 Return ~
-`(obsidian.Path| `(optional))``
+`(obsidian.Workspace)` `(optional)`
+
+------------------------------------------------------------------------------
+                                                              *Workspace.list()*
+                               `Workspace.list`()
+Return ~
+`(obsidian.Workspace[])`
 
 ------------------------------------------------------------------------------
                                                                *Workspace.new()*
@@ -789,10 +802,25 @@ Return ~
 `(obsidian.Workspace)` `(optional)`
 
 ------------------------------------------------------------------------------
+                                                           *normalize_options()*
+                           `normalize_options`({ws})
+Parameters ~
+{ws} `(obsidian.Workspace)`
+
+------------------------------------------------------------------------------
+                                                           *Workspace.options()*
+                           `Workspace.options`({ws})
+Get effective options without changing the selected workspace.
+Parameters ~
+{ws} `(obsidian.Workspace?)`
+Return ~
+`(obsidian.config.Internal)`
+
+------------------------------------------------------------------------------
                                                                *Workspace.set()*
                           `Workspace.set`({workspace})
 Set the current workspace
-1. Set Obsidian.workspace, Obsidian.dir, and opts
+1. Transition from the outgoing workspace and publish the new options
 2. Make sure all the directories exists
 3. fire callbacks and exec autocmd event
 
@@ -802,14 +830,22 @@ Parameters ~
 ------------------------------------------------------------------------------
                                                               *Workspace.find()*
                      `Workspace.find`({dir}, {workspaces})
-a directory to a workspace that it belongs to.
-
+Find the workspace owning a source path, without consulting the selection.
 Parameters ~
-{dir} `(string|obsidian.Path)`
-{workspaces} `(obsidian.Workspace[])`
-
+{dir} `(string|obsidian.Path|)`?
+{workspaces} `(obsidian.Workspace[]?)`
 Return ~
-`(obsidian.Workspace| `(optional))``
+`(obsidian.Workspace)` `(optional)`
+
+------------------------------------------------------------------------------
+                                                               *Workspace.dir()*
+                            `Workspace.dir`({path})
+Use the selected workspace unless an explicit source belongs to another one.
+Note-local operations must pass their source path, never rely on picker focus.
+Parameters ~
+{path} `(string|obsidian.Path?)`
+Return ~
+`(string)` root Absolute, normalized workspace root.
 
 ------------------------------------------------------------------------------
                                                              *Workspace.setup()*
@@ -824,7 +860,7 @@ Return ~
 ------------------------------------------------------------------------------
                                                               *Workspace.pick()*
                                `Workspace.pick`()
-Choose and switch to a configured workspace using the shared picker.
+use `require("obsidian.picker").workspaces()` instead.
 
 
 ==============================================================================
