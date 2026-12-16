@@ -20,6 +20,7 @@ local block_ids = require "obsidian.parse.block_id"
 local fs = require "obsidian.fs"
 local text_insertion = require "obsidian.util.text_insertion"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
@@ -441,7 +442,7 @@ end
 ---@return obsidian.note.NoteCreationOpts The strategy to use for creating the note
 ---@private
 Note._get_creation_opts = function(opts, workspace)
-  local workspace_opts = api._workspace_opts(workspace)
+  local workspace_opts = Workspace.options(workspace)
   --- @type obsidian.note.NoteCreationOpts
   local ret = {
     notes_subdir = workspace_opts.notes_subdir,
@@ -524,11 +525,10 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
   end
 
   local id, dir = opts.id, opts.dir
-  local workspace = opts.source_path and api.find_workspace(opts.source_path) or nil
-  workspace = workspace or Obsidian.workspace
-  local workspace_opts = api._workspace_opts(workspace)
+  local workspace = Workspace.find(opts.source_path) or Workspace.current()
+  local workspace_opts = Workspace.options(workspace)
   local creation_opts = Note._get_creation_opts(opts or {}, workspace)
-  local workspace_dir = workspace and workspace.root or api.resolve_workspace_dir(opts.source_path)
+  local workspace_dir = workspace.root
 
   if id then
     id = vim.trim(id)
@@ -658,7 +658,8 @@ end
 ---@param scope string|?
 Note._run_creation_lifecycle = function(note, scope)
   local callback_opts = { scope = scope or "plain" }
-  util.fire_callback("create_note", Obsidian.opts.callbacks.create_note, note, callback_opts)
+  local callbacks = Workspace.options(Workspace.find(note.path)).callbacks
+  util.fire_callback("create_note", callbacks.create_note, note, callback_opts)
   vim.api.nvim_exec_autocmds("User", {
     pattern = "ObsidianNoteCreate",
     data = { note = note, opts = callback_opts },
@@ -1202,7 +1203,8 @@ Note.frontmatter = require("obsidian.builtin").frontmatter
 ---@return string[]
 Note.frontmatter_lines = function(self, current_lines)
   local order
-  local configured_order = Obsidian.opts.frontmatter.sort
+  local frontmatter_opts = Workspace.options(Workspace.find(self.path)).frontmatter
+  local configured_order = frontmatter_opts.sort
   if configured_order ~= vim.NIL and (type(configured_order) == "table" or type(configured_order) == "function") then
     ---@cast configured_order string[]|fun(a: any, b: any): boolean
     order = configured_order
@@ -1225,7 +1227,7 @@ Note.frontmatter_lines = function(self, current_lines)
     end
   end
   if syntax_ok or not has_frontmatter then -- if parse success or there's no frontmatter (and should insert)
-    local frontmatter_func = Obsidian.opts.frontmatter.func
+    local frontmatter_func = frontmatter_opts.func
     ---@cast frontmatter_func -nil
     ---@diagnostic disable-next-line: param-type-mismatch
     local frontmatter_properties = frontmatter_func(self)
@@ -1268,7 +1270,8 @@ end
 ---@return boolean
 Note.should_save_frontmatter = function(self)
   -- Check if the note is a template.
-  local templates_dir = api.templates_dir()
+  local workspace = Workspace.find(self.path)
+  local templates_dir = api.templates_dir(workspace)
   if templates_dir ~= nil then
     templates_dir = templates_dir:resolve()
     for _, parent in ipairs(self.path:parents()) do
@@ -1278,11 +1281,12 @@ Note.should_save_frontmatter = function(self)
     end
   end
 
-  if ignore.is_ignored(tostring(self.path)) then
+  local options = Workspace.options(workspace)
+  if ignore.is_ignored(tostring(self.path), options) then
     return false
   end
 
-  local enabled = Obsidian.opts.frontmatter.enabled
+  local enabled = options.frontmatter.enabled
 
   if is_in_frontmatter_blacklist(self) then
     return false
@@ -1306,6 +1310,7 @@ Note.write = function(self, opts)
   local path = assert(self.path, "A path must be provided")
   path = Path.new(path)
 
+  local workspace = Workspace.find(path)
   -- Fall back to the template carried by the note (set at Note.create).
   local template = opts.template ~= nil and opts.template or self.template
   local should_save_frontmatter = self:should_save_frontmatter()
@@ -1325,15 +1330,16 @@ Note.write = function(self, opts)
         type = "clone_template",
         template_name = template,
         destination_path = path,
-        templates_dir = api.templates_dir(),
+        templates_dir = api.templates_dir(workspace),
         partial_note = self,
       }
     end
   end
 
   local frontmatter = nil
-  if should_save_frontmatter and Obsidian.opts.frontmatter.func ~= nil then
-    frontmatter = Obsidian.opts.frontmatter.func(self)
+  local frontmatter_func = Workspace.options(workspace).frontmatter.func
+  if should_save_frontmatter and frontmatter_func ~= nil then
+    frontmatter = frontmatter_func(self)
   end
 
   self:save {
@@ -1497,7 +1503,7 @@ Note.write_to_buffer = function(self, opts)
     self = Template.insert_template {
       type = "insert_template",
       template_name = opts.template,
-      templates_dir = api.templates_dir(),
+      templates_dir = api.templates_dir(Workspace.find(self.path)),
       location = api.get_active_window_cursor_location(),
       partial_note = self,
     }
@@ -1639,17 +1645,13 @@ end
 ---@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, timeout: integer?, dir: string|obsidian.Path?, refs: string[]? }?
 ---@return obsidian.search.BacklinkMatch[]
 Note.backlinks = function(self, opts)
-  local backlink_opts = opts or {}
-  backlink_opts.dir = backlink_opts.dir or api.resolve_workspace_dir(self.path or nil)
-  return search.find_backlinks(self, backlink_opts)
+  return search.find_backlinks(self, opts)
 end
 
 ---@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, dir: string|obsidian.Path?, refs: string[]? }?
 ---@param callback fun(matches: obsidian.search.BacklinkMatch[])
 Note.backlinks_async = function(self, opts, callback)
-  local backlink_opts = opts or {}
-  backlink_opts.dir = backlink_opts.dir or api.resolve_workspace_dir(self.path or nil)
-  return search.find_backlinks_async(self, callback, backlink_opts)
+  return search.find_backlinks_async(self, callback, opts)
 end
 
 ---@return obsidian.search.LinkMatch[]
@@ -1666,8 +1668,9 @@ Note.delete = require("obsidian.note.delete").delete
 Note.format_link = function(self, opts)
   opts = opts or {}
   local label = opts.label or self:display_name()
-  local link_style = opts.style or Obsidian.opts.link.style
-  local link_format = opts.format or Obsidian.opts.link.format
+  local link = Workspace.options(Workspace.find(opts.dir or self.path)).link
+  local link_style = opts.style or link.style
+  local link_format = opts.format or link.format
 
   local new_opts = {
     path = tostring(self.path),
@@ -1707,7 +1710,7 @@ Note.status = function(self, update_backlinks, callback)
   end
 
   local cache = require "obsidian.cache"
-  if cache.is_enabled() then
+  if cache.is_enabled(self.path) then
     if cache.is_ready() then
       return finish(cache.notes.backlink_count(self))
     elseif callback then

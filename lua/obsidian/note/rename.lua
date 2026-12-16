@@ -2,7 +2,7 @@ local vim_uri = require("obsidian.compat").uri
 local M = {}
 
 local Path = require "obsidian.path"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local log = require "obsidian.log"
 local refs = require "obsidian.parse.refs"
 local search = require "obsidian.search"
@@ -149,7 +149,7 @@ M.build_edit_for_paths = function(path_pairs, opts, callback)
 
   local include_file_rename = opts.include_file_rename ~= false
   local include_stem_refs = opts.include_stem_refs ~= false
-  local dir = opts.dir or (path_pairs[1] and api.resolve_workspace_dir(path_pairs[1].old_path))
+  local dir = opts.dir or (path_pairs[1] and Workspace.dir(path_pairs[1].old_path))
   local replacements = {}
   local seen = {}
   local search_refs = {}

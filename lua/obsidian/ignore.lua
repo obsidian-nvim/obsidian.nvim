@@ -32,12 +32,10 @@ end
 
 M._build_ignore_checker = build_ignore_checker
 
-function M.get_checker()
-  if not Obsidian or not Obsidian.opts then
-    return nil
-  end
-
-  local ignore_filters = Obsidian.opts.file and Obsidian.opts.file.ignore_filters
+---@param opts? obsidian.config.Internal
+function M.get_checker(opts)
+  opts = opts or (Obsidian and Obsidian.opts)
+  local ignore_filters = opts and opts.file and opts.file.ignore_filters
   if not ignore_filters or vim.tbl_isempty(ignore_filters) then
     return nil
   end
@@ -56,9 +54,10 @@ end
 --- Users should use simple gitignore style globs without modifiers,
 --- and ripgrep compatibility is not guaranteed.
 ---@param path string
+---@param opts? obsidian.config.Internal
 ---@return boolean
-function M.is_ignored(path)
-  local checker = M.get_checker()
+function M.is_ignored(path, opts)
+  local checker = M.get_checker(opts)
   if not checker then
     return false
   end

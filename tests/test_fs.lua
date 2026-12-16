@@ -284,6 +284,39 @@ T["walk can enumerate directories with a depth limit"] = function()
   eq(vim.tbl_contains(result, tostring(two)), false)
 end
 
+T["walk and note search use the selection unless given an explicit source root"] = function()
+  local Workspace = require "obsidian.workspace"
+  local outer = Workspace.current().root
+  local inner = outer / "inner"
+  inner:mkdir()
+  h.write("# Needle", outer / "outside.md")
+  h.write("# Needle", inner / "visible.md")
+  h.write("# Needle", inner / "skip.md")
+  table.insert(
+    Workspace.list(),
+    Workspace.new {
+      path = inner,
+      strict = true,
+      overrides = { file = { ignore_filters = { "skip.md" } } },
+    }
+  )
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, tostring(inner / "source.md"))
+  vim.api.nvim_buf_call(buf, function()
+    vim.b.obsidian_buffer = true
+    eq(true, vim.tbl_contains(fs.find_files(), tostring(outer / "outside.md")))
+    local outside = search.find_notes("outside", {})
+    eq(tostring(outer / "outside.md"), tostring(outside[1].path))
+    local source = Workspace.dir(vim.api.nvim_buf_get_name(buf))
+    eq({ tostring(inner / "visible.md") }, fs.find_files(source))
+    local notes = search.find_notes("Needle", { dir = source })
+    eq(1, #notes)
+    eq(tostring(inner / "visible.md"), tostring(notes[1].path))
+    eq(true, outer == Workspace.current().root)
+  end)
+  vim.api.nvim_buf_delete(buf, { force = true })
+end
+
 T["find_async filesystem fallback matches literal filenames"] = function()
   local dir = Obsidian.dir
   local markdown = tostring(dir / "literal-{query}.md")

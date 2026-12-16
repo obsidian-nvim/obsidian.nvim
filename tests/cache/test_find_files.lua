@@ -8,9 +8,10 @@ local T = new_set {}
 T["find_files applies initial query case-insensitively"] = function()
   local dir = Path.temp { suffix = "-obsidian-picker" }
   dir:mkdir { parents = true }
+  dir = dir:resolve { strict = true }
   h.write("# Agenda", dir / "Agenda.md")
   h.write("# Other", dir / "Other.md")
-  Obsidian = { dir = dir }
+  require("obsidian").setup { legacy_commands = false, workspaces = { { path = dir } } }
 
   local cache = require "obsidian.cache"
   cache.setup { enabled = true, backend = "memory" }

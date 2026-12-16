@@ -116,7 +116,7 @@ local function build_edit(old_path, new_path, callback)
 
     local matches = {}
     require("obsidian.search").search_async(
-      require("obsidian.api").resolve_workspace_dir(tostring(old_path)),
+      require("obsidian.workspace").dir(old_path),
       terms,
       { fixed_strings = true, ignore_case = true },
       function(match)

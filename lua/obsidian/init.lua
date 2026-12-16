@@ -50,12 +50,14 @@ obsidian.register_lsp_command = require("obsidian.lsp.commands").register
 ---
 ---@return obsidian.client.Client?
 obsidian.setup = function(user_opts)
+  -- Keep the outgoing sync configuration available until Workspace.set pauses it.
+  local previous_opts = Obsidian and Obsidian.opts
   ---@class obsidian.state
   ---@field picker     obsidian.picker.Module          Picker to use.
   ---@field workspace  obsidian.Workspace       Current workspace.
   ---@field workspaces obsidian.Workspace[]     All workspaces.
   ---@field dir        obsidian.Path            Root of the vault for the current workspace.
-  ---@field buf_dir    obsidian.Path |?         Parent directory of the current buffer.
+  ---@field buf_dir    obsidian.Path?           Deprecated, read-only parent of the current named note buffer.
   ---@field opts          obsidian.config.Internal Current options.
   ---@field _opts         obsidian.config.Internal Normalized user options.
   ---@field _user_opts    obsidian.config Raw options passed to setup.
@@ -66,6 +68,28 @@ obsidian.setup = function(user_opts)
     __index = function(_, key)
       if key == "picker" then
         return obsidian.Picker
+      elseif key == "workspace" then
+        return obsidian.Workspace.current(true)
+      elseif key == "workspaces" then
+        return obsidian.Workspace.list()
+      elseif key == "buf_dir" then
+        vim.deprecate("Obsidian.buf_dir", "vim.fs.dirname(vim.api.nvim_buf_get_name(0))", "4.0.0", "obsidian.nvim")
+        local name = vim.api.nvim_buf_get_name(0)
+        if vim.b.obsidian_buffer == true and name ~= "" then
+          return obsidian.Path.new(vim.fs.dirname(name))
+        end
+      elseif key == "dir" then
+        local current = obsidian.Workspace.current(true)
+        return current and current.root
+      end
+    end,
+    __newindex = function(state, key, value)
+      if key == "buf_dir" then
+        error "Obsidian.buf_dir is read-only; pass dir to format_link() or buf_dir to resolve_note()"
+      elseif key == "workspace" or key == "workspaces" or key == "dir" then
+        error("Obsidian." .. key .. " is read-only; use Workspace.set() or configure workspaces in setup()")
+      else
+        rawset(state, key, value)
       end
     end,
   })
@@ -82,13 +106,14 @@ obsidian.setup = function(user_opts)
   ---@cast opts obsidian.config.Internal
 
   Obsidian._opts = opts
+  Obsidian.opts = previous_opts
 
-  obsidian.Workspace.setup(opts.workspaces)
+  local workspaces = obsidian.Workspace.setup(opts.workspaces)
 
   local docs_dir = require("obsidian.interfaces.help").get_dir()
 
   if docs_dir then
-    Obsidian.workspaces[#Obsidian.workspaces + 1] = obsidian.Workspace.new {
+    workspaces[#workspaces + 1] = obsidian.Workspace.new {
       path = docs_dir,
       root = docs_dir,
       strict = true,

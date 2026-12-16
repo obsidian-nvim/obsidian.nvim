@@ -2,6 +2,7 @@ local M = {}
 
 local log = require "obsidian.log"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local search = require "obsidian.search"
 local ut = require "obsidian.picker.util"
 
@@ -49,7 +50,7 @@ M.grep = function(opts)
     return
   end
 
-  local dir = o.dir or api.resolve_workspace_dir()
+  local dir = o.dir or Workspace.dir()
 
   local items = {}
 

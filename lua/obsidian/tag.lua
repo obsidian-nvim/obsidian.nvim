@@ -176,7 +176,7 @@ M.rename = function(old, new_name, opts, callback)
     return util.finish(opts, callback, nil)
   end
 
-  local dir = opts.dir or require("obsidian.api").resolve_workspace_dir()
+  local dir = opts.dir or require("obsidian.workspace").dir()
   require("obsidian.search").find_tags_async(old, function(locations)
     ---@type obsidian.rename.FileEdits
     local file_edits = {}

@@ -1,5 +1,5 @@
 local picker_util = require "obsidian.picker.util"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local icons = require "obsidian.icons"
 local log = require "obsidian.log"
 local PickerName = require("obsidian.types").Picker
@@ -166,7 +166,7 @@ local find_files = function(opts)
   -- search.find_async() resolves its root before enumerating files. Use the
   -- same canonical root here so aliases such as macOS's /var -> /private/var
   -- and Windows short paths remain relative to the picker directory.
-  local dir = Path.new(opts.dir or api.resolve_workspace_dir()):resolve { strict = true }
+  local dir = Path.new(opts.dir or Workspace.dir()):resolve { strict = true }
   local paths = {}
 
   search.find_async(dir, nil, {
@@ -200,9 +200,30 @@ end
 
 M.find_files = find_files
 
+--- Choose and switch to a configured workspace.
+M.workspaces = function()
+  ---@type obsidian.picker.Entry[]
+  local items = {}
+  for _, ws in ipairs(Workspace.list()) do
+    if ws.name ~= ".obsidian.wiki" then
+      items[#items + 1] = { user_data = ws, text = tostring(ws), filename = tostring(ws.path) }
+    end
+  end
+  M.select(items, {
+    prompt = "Obsidian Workspace",
+    preview_item = function(entry)
+      return M.preview_path(entry.filename)
+    end,
+  }, function(choices)
+    if choices and choices[1] then
+      Workspace.set(choices[1].user_data)
+    end
+  end)
+end
+
 --- Find notes by filename.
 ---
----@param opts { prompt_title: string|?, query: string|?, callback: fun(paths: string[])|?, no_default_mappings: boolean|?, dir: obsidian.Path|?, show_existing_only: boolean|?, show_attachments: boolean|? }|? Options.
+---@param opts { prompt_title: string|?, query: string|?, callback: fun(paths: string[])|?, no_default_mappings: boolean|?, dir: string|obsidian.Path|?, show_existing_only: boolean|?, show_attachments: boolean|? }|? Options.
 ---
 --- Options:
 ---  `prompt_title`: Title for the prompt window.
@@ -223,7 +244,7 @@ M.find_notes = function(opts)
   return M.find_files {
     query = opts.query,
     prompt_title = opts.prompt_title or "Notes",
-    dir = opts.dir or api.resolve_workspace_dir(),
+    dir = opts.dir,
     callback = opts.callback,
     no_default_mappings = opts.no_default_mappings,
     query_mappings = query_mappings,
@@ -235,7 +256,7 @@ end
 
 --- Grep search in notes.
 ---
----@param opts { prompt_title: string|?, query: string|?, callback: fun(entries: obsidian.picker.Entry[])|?, no_default_mappings: boolean|?, dir: obsidian.Path|? }|? Options.
+---@param opts { prompt_title: string|?, query: string|?, callback: fun(entries: obsidian.picker.Entry[])|?, no_default_mappings: boolean|?, dir: string|obsidian.Path|? }|? Options.
 ---
 --- Options:
 ---  `prompt_title`: Title for the prompt window.
@@ -257,7 +278,7 @@ M.grep_notes = function(opts)
   M.grep {
     cmd = search.build_grep_cmd(),
     prompt_title = opts.prompt_title or "Grep notes",
-    dir = opts.dir or api.resolve_workspace_dir(),
+    dir = opts.dir or Workspace.dir(),
     query = opts.query,
     callback = opts.callback,
     no_default_mappings = opts.no_default_mappings,
@@ -310,9 +331,16 @@ M._note_selection_mappings = function()
 
   local note_mappings = Obsidian.opts.picker.note_mappings or {}
   if key_is_set(note_mappings.insert_link) then
+    local bufnr = vim.api.nvim_get_current_buf()
     mappings[note_mappings.insert_link] = {
       desc = "insert link",
-      callback = Mappings.insert_link,
+      callback = function(entry)
+        if vim.api.nvim_buf_is_valid(bufnr) then
+          vim.api.nvim_buf_call(bufnr, function()
+            Mappings.insert_link(entry)
+          end)
+        end
+      end,
     }
   end
 

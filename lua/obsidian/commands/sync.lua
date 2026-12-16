@@ -6,7 +6,7 @@ return function(data)
   local subcmd = data.args:len() > 0 and data.args or nil
 
   local has_configured = false
-  for _, ws in ipairs(Obsidian.workspaces) do
+  for _, ws in ipairs(require("obsidian.workspace").list()) do
     if sync.is_configured(ws) then
       has_configured = true
       break

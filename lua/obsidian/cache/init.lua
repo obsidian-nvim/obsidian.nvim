@@ -9,9 +9,11 @@ local watchfiles = require "obsidian.lsp.watchfiles"
 local cache_note = require "obsidian.cache.note"
 local filetypes = require "obsidian.filetypes"
 local ignore = require "obsidian.ignore"
+local Path = require "obsidian.path"
 
 local M = {}
-M.find_files = require("obsidian.cache.api").find_files
+local Workspace = require "obsidian.workspace"
+local fs_util = require "obsidian.util.fs"
 
 ---@class obsidian.cache.Backend
 ---@field open fun(opts: table): obsidian.cache.Store
@@ -72,6 +74,13 @@ local generation = 0
 
 local FLUSH_DEBOUNCE_MS = 2000
 
+-- HACK: remove after string refactor
+---@param path string|obsidian.Path
+---@return string
+local function canonical_path(path)
+  return tostring(Path.new(path):resolve())
+end
+
 ---@param abs_path string
 ---@param kind "note"|"attachment"
 ---@return obsidian.cache.Row?
@@ -81,7 +90,7 @@ local function build_row(abs_path, kind)
   end
 
   if kind == "note" then
-    return cache_note.build(abs_path, state.vault)
+    return cache_note.build(abs_path)
   end
 
   local stat = vim.uv.fs_stat(abs_path)
@@ -105,8 +114,7 @@ local function is_in_vault(abs_path)
   if not state then
     return false
   end
-  local root = state.vault:gsub("/+$", "")
-  return abs_path == root or vim.startswith(abs_path, root .. "/")
+  return fs_util.is_subpath(abs_path, state.vault)
 end
 
 ---@param abs_path string
@@ -115,11 +123,7 @@ local function is_internal(abs_path)
   if not state then
     return true
   end
-  local root = state.vault:gsub("/+$", "")
-  local rel = abs_path
-  if vim.startswith(abs_path, root .. "/") then
-    rel = abs_path:sub(#root + 2)
-  end
+  local rel = vim.fs.relpath(state.vault, abs_path) or abs_path
   local first = rel:match "^([^/\\]+)"
   local opts = Obsidian.opts or {}
   local config_dir = opts.sync and opts.sync.config_dir or ".obsidian"
@@ -164,7 +168,7 @@ local function is_ignored(abs_path)
   end
   -- TODO: if users need cache-specific ignore behavior, add an option to override
   -- this. For now cache follows the global file.ignore_filters path.
-  return ignore.is_ignored(abs_path)
+  return ignore.is_ignored(assert(vim.fs.relpath(state.vault, abs_path)))
 end
 
 ---@param abs_path string
@@ -172,7 +176,7 @@ local function reindex_one(abs_path)
   if not state then
     return
   end
-  abs_path = vim.fs.normalize(abs_path)
+  abs_path = canonical_path(abs_path)
   if not is_in_vault(abs_path) then
     return
   end
@@ -195,45 +199,28 @@ end
 
 ---@param abs_path string
 local function remove_one(abs_path)
-  if not state then
+  abs_path = canonical_path(abs_path)
+  if not state or not is_in_vault(abs_path) then
     return
   end
-  state.backend:delete(vim.fs.normalize(abs_path))
+  state.backend:delete(abs_path)
   schedule_flush()
 end
 
 ---@param old_path string
 ---@param new_path string
 local function rename_one(old_path, new_path)
-  if not state then
-    return
-  end
-  old_path = vim.fs.normalize(old_path)
-  new_path = vim.fs.normalize(new_path)
-  local kind = filetypes.kind(new_path)
-  if not is_in_vault(new_path) or not kind or is_internal(new_path) or is_ignored(new_path) then
-    state.backend:delete(old_path)
-    schedule_flush()
-    return
-  end
-  local row = build_row(new_path, kind)
-  if not row then
-    state.backend:delete(old_path)
-    schedule_flush()
-    return
-  end
-  state.backend:delete(old_path)
-  state.backend:put(new_path, row)
-  schedule_flush()
+  remove_one(old_path)
+  reindex_one(new_path)
 end
 
 ---@param ev table
 ---@return string?
 local function event_path(ev)
   if ev.path then
-    return vim.fs.normalize(ev.path)
+    return canonical_path(ev.path)
   elseif ev.uri then
-    return vim.fs.normalize(vim_uri.to_fname(ev.uri))
+    return canonical_path(vim_uri.to_fname(ev.uri))
   end
 end
 
@@ -302,7 +289,7 @@ local function initial_scan(force)
 
   for _, abs in ipairs(files) do
     if not is_internal(abs) and not is_ignored(abs) then
-      abs = vim.fs.normalize(abs)
+      abs = canonical_path(abs)
       found[abs] = true
       local existing = scan_state.backend:get(abs)
       local stat = vim.uv.fs_stat(abs)
@@ -313,7 +300,7 @@ local function initial_scan(force)
   end
 
   for path, _ in pairs(scan_state.backend:all()) do
-    local normalized = vim.fs.normalize(path)
+    local normalized = canonical_path(path)
     if not found[normalized] then
       scan_state.backend:delete(path)
       schedule_flush()
@@ -325,10 +312,14 @@ local function mark_ready()
   if not state then
     return
   end
+  local ready_state = state
   state.ready = true
   local pending = state.pending
   state.pending = {}
   for _, fn in ipairs(pending) do
+    if state ~= ready_state then
+      break -- A callback switched workspaces. Don't deliver the new store to old requests.
+    end
     local ok, err = pcall(fn)
     if not ok then
       log.err("[cache] pending callback failed: %s", err)
@@ -353,9 +344,29 @@ function M.is_ready()
   return state ~= nil and state.ready
 end
 
+--- With a source path, only offer this store if it indexes that workspace.
+---@param path string|obsidian.Path?
 ---@return boolean
-function M.is_enabled()
-  return state ~= nil
+function M.is_enabled(path)
+  if not state then
+    return false
+  end
+  local canonical = path and canonical_path(path) or nil
+  return (not canonical or is_in_vault(canonical)) and Workspace.dir(path) == state.vault
+end
+
+---@param opts obsidian.picker.FindOpts?
+---@return boolean handled
+function M.find_files(opts)
+  if not state or (opts and opts.include_non_markdown) then
+    return false
+  end
+  opts = opts or {}
+  local dir = canonical_path(opts.dir or Workspace.dir())
+  if not M.is_enabled(dir) then
+    return false
+  end
+  return require("obsidian.cache.api").find_files(opts, state.vault, dir)
 end
 
 ---Return a version that changes whenever cached rows are mutated.
@@ -387,7 +398,8 @@ function M.get_backend(name)
 end
 
 ---@param opts obsidian.config.CacheOpts
-function M.setup(opts)
+---@param root string|obsidian.Path? The incoming workspace on a transition, not necessarily the visible buffer's root.
+function M.setup(opts, root)
   opts = opts or {}
   if opts.enabled == false then
     M.shutdown()
@@ -396,7 +408,7 @@ function M.setup(opts)
 
   M.shutdown()
 
-  local vault = vim.fs.normalize(tostring(Obsidian.dir))
+  local vault = canonical_path(root or Workspace.current().root)
   local stdpath_cache = vim.fn.stdpath "cache"
   ---@cast stdpath_cache string
   local cache_root = vim.fs.joinpath(stdpath_cache, "obsidian.nvim", vim.fn.sha256(vault):sub(1, 16))
@@ -465,6 +477,7 @@ function M.shutdown()
     end)
   end
   state = nil
+  generation = generation + 1
 end
 
 -- ──────────────────────────────────────────────────────────────────────────────
@@ -505,7 +518,7 @@ end
 ---@param note obsidian.Note
 ---@return integer
 function M.notes.backlink_count(note)
-  if not state or not state.ready then
+  if not state or not state.ready or not M.is_enabled(note.path) then
     return 0
   end
 
@@ -554,22 +567,11 @@ function M.notes.find_headings(query)
   return results
 end
 
----@param path string
----@return string
-local function rel_path(path)
-  assert(state, "cache not initialized")
-  local root = state.vault:gsub("/+$", "")
-  if vim.startswith(path, root .. "/") then
-    return path:sub(#root + 2)
-  end
-  return path
-end
-
 ---@param path string  absolute path
 ---@return obsidian.cache.NoteRow
 function M.notes.get(path)
   assert(state and state.ready, "cache not ready")
-  local row = state.backend:get(vim.fs.normalize(path))
+  local row = state.backend:get(canonical_path(path))
   if not is_note_row(row) then
     error("cache: no note at " .. path)
   end
@@ -583,7 +585,7 @@ function M.notes.find(path)
   if not state or not state.ready then
     return nil
   end
-  local row = state.backend:get(vim.fs.normalize(path))
+  local row = state.backend:get(canonical_path(path))
   if is_note_row(row) then
     ---@cast row obsidian.cache.NoteRow
     return row
@@ -610,12 +612,6 @@ end
 
 ---@param path string
 ---@return string
-function M.notes.rel_path(path)
-  return rel_path(path)
-end
-
----@param path string
----@return string
 function M.notes.basename(path)
   return vim.fn.fnamemodify(path, ":t:r")
 end
@@ -624,7 +620,8 @@ end
 function M.notes.upsert(row)
   assert(state, "cache not initialized")
   assert(row.path, "row.path required")
-  local path = vim.fs.normalize(row.path)
+  local path = canonical_path(row.path)
+  assert(is_in_vault(path), "cache: path outside indexed vault: " .. path)
   row = vim.deepcopy(row)
   row.path = nil
   row.kind = "note"
@@ -636,7 +633,7 @@ end
 ---@param patch table
 function M.notes.update(path, patch)
   assert(state, "cache not initialized")
-  path = vim.fs.normalize(path)
+  path = canonical_path(path)
   local row = state.backend:get(path)
   if not is_note_row(row) then
     error("cache: no note at " .. path)
@@ -655,7 +652,7 @@ function M.notes.delete(path)
   if not state then
     return
   end
-  path = vim.fs.normalize(path)
+  path = canonical_path(path)
   if is_note_row(state.backend:get(path)) then
     state.backend:delete(path)
     schedule_flush()
@@ -701,7 +698,7 @@ M.attachments = {}
 ---@return obsidian.cache.AttachmentRow
 function M.attachments.get(path)
   assert(state and state.ready, "cache not ready")
-  local row = state.backend:get(vim.fs.normalize(path))
+  local row = state.backend:get(canonical_path(path))
   if not is_attachment_row(row) then
     error("cache: no attachment at " .. path)
   end
@@ -715,7 +712,7 @@ function M.attachments.find(path)
   if not state or not state.ready then
     return nil
   end
-  local row = state.backend:get(vim.fs.normalize(path))
+  local row = state.backend:get(canonical_path(path))
   if is_attachment_row(row) then
     ---@cast row obsidian.cache.AttachmentRow
     return row
@@ -738,12 +735,6 @@ end
 ---@return integer
 function M.attachments.count()
   return count_rows(is_attachment_row)
-end
-
----@param path string
----@return string
-function M.attachments.rel_path(path)
-  return rel_path(path)
 end
 
 ---@param path string

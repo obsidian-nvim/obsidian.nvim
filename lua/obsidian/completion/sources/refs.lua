@@ -7,6 +7,7 @@ local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local search = require "obsidian.search"
 local cache = require "obsidian.cache"
@@ -27,6 +28,7 @@ local cache = require "obsidian.cache"
 ---@class obsidian.completion.sources.refs.Context
 ---@field completion_resolve_callback fun(resp: lsp.CompletionList)
 ---@field request obsidian.completion.Request
+---@field source_dir string Base for relative links from the requesting buffer.
 ---@field in_buffer_only boolean
 ---@field search string|?
 ---@field insert_start integer|?
@@ -218,7 +220,7 @@ local function make_block_completion_item(cc, range, placeholder, spec)
 end
 
 ---@param results obsidian.Note[]
----@param dir obsidian.Path
+---@param dir string
 ---@param note_opts obsidian.note.LoadOpts
 ---@param include_unmatched boolean|?
 ---@return obsidian.Note[]
@@ -233,7 +235,7 @@ local function include_loaded_notes(results, dir, note_opts, include_unmatched)
     if vim.api.nvim_buf_is_loaded(bufnr) then
       local path = vim.uv.fs_realpath(vim.fn.resolve(vim.api.nvim_buf_get_name(bufnr)))
       path = path and vim.fs.normalize(path)
-      if path and fs_util.is_subpath(path, tostring(dir)) and is_note(path) then
+      if path and fs_util.is_subpath(path, dir) and is_note(path) then
         local idx = path_to_idx[path]
         if not idx or vim.bo[bufnr].modified then
           local note = Note.from_buffer(bufnr, note_opts)
@@ -259,7 +261,7 @@ local function process_block_search_results(cc, scope, matches)
   local items = {}
   for _, match in ipairs(matches) do
     local link = scope == "current" and format_current_block_link(match.block)
-      or match.note:format_link { label = match.note:display_name(), block = match.block }
+      or match.note:format_link { label = match.note:display_name(), block = match.block, dir = cc.source_dir }
     local label = block_label(match.text)
     ---@cast label -nil
     if match.existing then
@@ -324,7 +326,6 @@ end
 ---@param target string|?
 local function process_block_search(cc, scope, query, target)
   local should_complete = vim.fn.strchars(query) >= Obsidian.opts.completion.min_chars
-  local dir = api.resolve_workspace_dir()
   local note_opts = { max_lines = ALL_LINES, collect_blocks = true, collect_block_candidates = true }
   local _, _, source_path = block_completion_request_context(cc)
 
@@ -332,7 +333,7 @@ local function process_block_search(cc, scope, query, target)
     cancel_block_request(cc)
     cc.completion_resolve_callback(EMPTY_RESPONSE)
     if scope == "vault" then
-      search.find_blocks_async("", function() end, { dir = dir, note_opts = note_opts })
+      search.find_blocks_async("", function() end, { source_path = source_path, note_opts = note_opts })
     end
     return
   end
@@ -370,10 +371,10 @@ local function process_block_search(cc, scope, query, target)
   elseif scope == "note" then
     search.resolve_note_async(assert(target, "named-note block search requires a target"), search_notes, {
       notes = note_opts,
+      buf_dir = source_path and vim.fs.dirname(source_path),
     })
   else
     search.find_blocks_async(query, finish, {
-      dir = dir,
       note_opts = note_opts,
       source_path = source_path,
       source_row = cc.request.line,
@@ -472,8 +473,6 @@ local function process_heading_search_results(cc, query, results)
     start = { line = cc.request.line, character = cc.insert_start },
     ["end"] = { line = cc.request.line, character = cc.insert_end },
   }
-  local source_name = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local source_dir = source_name ~= "" and vim.fs.dirname(source_name) or nil
   local needle = vim.fn.tolower(query)
   local items = {}
   local seen = {}
@@ -512,7 +511,7 @@ local function process_heading_search_results(cc, query, results)
       local link = note:format_link {
         label = note:display_name(),
         anchor = heading_completion_anchor(anchor),
-        dir = source_dir,
+        dir = cc.source_dir,
         format = link_format,
       }
       local label = anchor.header .. " — " .. note:display_name()
@@ -538,13 +537,13 @@ end
 ---@param query string
 local function process_heading_search(cc, query)
   local source_name = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local dir = api.resolve_workspace_dir(source_name ~= "" and source_name or nil)
+  local dir = Workspace.dir(source_name ~= "" and source_name or nil)
   local note_opts = { max_lines = ALL_LINES, collect_sections = true }
   local function finish(results)
     process_heading_search_results(cc, query, include_loaded_notes(results, dir, note_opts, true))
   end
 
-  if cache.is_enabled() and cache.is_ready() then
+  if cache.is_enabled(dir) and cache.is_ready() then
     finish(cached_heading_notes(query))
   else
     -- Heading queries also match normalized anchors, which cannot be mapped
@@ -616,7 +615,8 @@ local function update_completion_options(cc, label, alt_label, matching_anchors,
     local final_label, display_label, sort_text, new_text, documentation
     local formatted_anchor = wiki_completion_anchor(option.anchor)
     if option.label then
-      new_text = note:format_link { label = option.label, anchor = formatted_anchor, block = option.block }
+      new_text =
+        note:format_link { label = option.label, anchor = formatted_anchor, block = option.block, dir = cc.source_dir }
 
       final_label = option.alt_label or option.label
       display_label = final_label
@@ -682,6 +682,7 @@ local function update_completion_options(cc, label, alt_label, matching_anchors,
           cc.new_text_to_option[new_text] = nil
           local ex_new_text = existing.note:format_link {
             label = existing.label,
+            dir = cc.source_dir,
             format = resolve_link_format,
             anchor = existing.anchor,
             block = existing.block,
@@ -693,6 +694,7 @@ local function update_completion_options(cc, label, alt_label, matching_anchors,
 
         local cur_new_text = note:format_link {
           label = final_label,
+          dir = cc.source_dir,
           format = resolve_link_format,
           anchor = formatted_anchor,
           block = option.block,
@@ -836,20 +838,23 @@ end
 ---@param cc obsidian.completion.sources.refs.Context
 ---@return boolean handled
 local function process_cached_search(cc)
-  if not cache.is_enabled() or not cache.is_ready() or cc.anchor_link ~= nil or cc.block_link ~= nil then
+  if not cache.is_ready() or cc.anchor_link ~= nil or cc.block_link ~= nil then
     return false
   end
 
   local source_path = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local dir = api.resolve_workspace_dir(source_path ~= "" and source_path or nil)
-  local workspace = api.find_workspace(dir)
+  local dir = Workspace.dir(source_path ~= "" and source_path or nil)
+  if not cache.is_enabled(dir) then
+    return false
+  end
+  local workspace = Workspace.find(dir)
   local templates_dir = api.templates_dir(workspace)
   local rows = cache.notes.all()
   local paths = {}
 
   for path in pairs(rows) do
     if
-      fs_util.is_subpath(path, tostring(dir))
+      fs_util.is_subpath(path, dir)
       and (not templates_dir or not fs_util.is_subpath(path, tostring(templates_dir)))
     then
       paths[#paths + 1] = path
@@ -871,9 +876,11 @@ end
 ---@param completion_resolve_callback function
 ---@param request obsidian.completion.Request
 function M.process_completion(completion_resolve_callback, request)
+  local source_path = vim.api.nvim_buf_get_name(request.bufnr)
   local cc = {
     completion_resolve_callback = completion_resolve_callback,
     request = request,
+    source_dir = source_path ~= "" and vim.fs.dirname(source_path) or Workspace.dir(),
     in_buffer_only = false,
     new_text_to_option = {},
   }
@@ -915,11 +922,10 @@ function M.process_completion(completion_resolve_callback, request)
       ignore_case = true,
     }
 
-    local source_path = vim.api.nvim_buf_get_name(cc.request.bufnr)
     search.find_notes_async(cc.search, function(results)
       process_search_results(cc, results)
     end, {
-      dir = api.resolve_workspace_dir(source_path),
+      dir = Workspace.dir(source_path),
       search = search_opts,
       notes = { collect_anchor_links = cc.anchor_link ~= nil, collect_blocks = cc.block_link ~= nil },
     })

@@ -19,6 +19,21 @@ T["new"]["should be able to initialize a workspace"] = function()
   eq(true, tmpdir:resolve() == ws.path)
 end
 
+T["new"]["uses the nearest .obsidian directory unless strict"] = function()
+  local outer = Path.temp()
+  local inner = outer / "nested"
+  local notes = inner / "notes"
+  notes:mkdir { parents = true }
+  vim.fn.mkdir(tostring(outer / ".obsidian"))
+  vim.fn.mkdir(tostring(inner / ".obsidian"))
+  vim.fn.writefile({}, tostring(notes / ".obsidian")) -- A file is not a vault marker.
+  local resolved = assert(workspace.new { path = notes })
+  local strict = assert(workspace.new { path = notes, strict = true })
+  eq(tostring(inner:resolve()), tostring(resolved.root))
+  eq(tostring(notes:resolve()), tostring(strict.root))
+  vim.fn.delete(tostring(outer), "rf")
+end
+
 T["new"]["should warn when workspace path does not exist"] = function()
   local tmpdir = Path.temp()
   local notifications = {}
@@ -129,15 +144,24 @@ T["setup"]["publishes the workspace list before firing events"] = function()
       observed[#observed + 1] = {
         name = ev.data.workspace.name,
         current = Obsidian.workspace.name,
-        count = #Obsidian.workspaces,
+        names = { Obsidian.workspaces[1].name, Obsidian.workspaces[2].name },
       }
     end,
   })
   local ok, err = pcall(function()
-    Obsidian = { _opts = require("obsidian.config").normalize { legacy_commands = false } }
-    local workspaces = workspace.setup { { path = a, name = "a" }, { path = b, name = "b" } }
-    workspace.set(workspaces[2])
-    eq({ { name = "a", current = "a", count = 2 }, { name = "b", current = "b", count = 2 } }, observed)
+    require("obsidian").setup {
+      legacy_commands = false,
+      workspaces = { { path = a, name = "a" }, { path = b, name = "b" } },
+    }
+    workspace.set "b"
+    eq(nil, rawget(Obsidian, "workspace"))
+    eq(nil, rawget(Obsidian, "workspaces"))
+    eq(nil, rawget(Obsidian, "dir"))
+    eq(true, Obsidian.dir == workspace.current().root)
+    eq({
+      { name = "a", current = "a", names = { "a", "b" } },
+      { name = "b", current = "b", names = { "a", "b" } },
+    }, observed)
   end)
   vim.api.nvim_del_augroup_by_id(group)
   Obsidian = original or {}

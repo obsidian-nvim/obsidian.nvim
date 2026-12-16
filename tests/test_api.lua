@@ -15,6 +15,15 @@ T["state"]["should keep the legacy note predicate as an alias"] = function()
   eq(true, child.lua [[return M.path_is_note == require("obsidian.filetypes").is_note]])
 end
 
+T["state"]["derives the legacy buf_dir from the current note without storing it"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, { ["sub/note.md"] = "# Note" })
+  child.cmd("edit " .. files["sub/note.md"])
+  eq(true, child.lua_get [[Obsidian.buf_dir == Obsidian.dir / "sub"]])
+  eq(false, child.lua [[return pcall(function() Obsidian.buf_dir = Obsidian.dir end)]])
+  child.cmd "enew!"
+  eq(true, child.lua_get [[Obsidian.buf_dir == nil]])
+end
+
 T["workspace resolution"] = new_set()
 
 T["workspace resolution"]["should recognize note extensions only inside the vault and outside templates"] = function()
@@ -37,18 +46,21 @@ T["workspace resolution"]["should recognize note extensions only inside the vaul
 end
 
 T["workspace resolution"]["should resolve non-note and nonexistent paths in the most specific workspace"] = function()
+  local root = tostring(child.Obsidian.dir / "nested")
   eq(
-    { "nested", "nested" },
+    { root, root, "nested" },
     child.lua [[
+    local Workspace = require "obsidian.workspace"
     local nested = Obsidian.dir / "nested"
     nested:mkdir()
-    Obsidian.workspaces[#Obsidian.workspaces + 1] = require("obsidian.workspace").new {
+    Obsidian.workspaces[#Obsidian.workspaces + 1] = Workspace.new {
       name = "nested",
       path = nested,
       strict = true,
     }
     return {
-      M.resolve_workspace_dir(nested / "attachment.png").name,
+      Workspace.dir(tostring(nested / "attachment.png")),
+      Workspace.dir(nested / "future" / "note.md"),
       M.resolve_workspace_dir(nested / "future" / "note.md").name,
     }
   ]]

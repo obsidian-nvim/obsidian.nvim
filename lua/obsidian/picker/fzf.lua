@@ -2,7 +2,7 @@
 local log = require "obsidian.log"
 local Picker = require "obsidian.picker"
 local ut = require "obsidian.picker.util"
-local api = require "obsidian.api"
+local Workspace = require "obsidian.workspace"
 
 ---@param prompt_title string|?
 ---@return string|?
@@ -52,13 +52,13 @@ M.setup = function()
 
   fzf.register_extension("obsidian_files", function(opts)
     opts = opts or {}
-    opts.cwd = tostring(api.resolve_workspace_dir())
+    opts.cwd = Workspace.dir()
     return fzf.files(opts)
   end, {}, true)
 
   fzf.register_extension("obsidian_grep", function(opts)
     opts = opts or {}
-    opts.cwd = tostring(api.resolve_workspace_dir())
+    opts.cwd = Workspace.dir()
     return fzf.live_grep(opts)
   end, {}, true)
 end

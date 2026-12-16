@@ -2,6 +2,7 @@ local vim_uri = require("obsidian.compat").uri
 local M = {}
 local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
+local Workspace = require "obsidian.workspace"
 local link_parser = require "obsidian.link.parser"
 local uri = require "obsidian.uri"
 local log = require "obsidian.log"
@@ -36,24 +37,21 @@ M.is_attachment_filetype = M.is_attachment_path
 ---@param bufnr_or_filename integer|string|nil
 ---@return string
 M.destination_path = function(src, bufnr_or_filename)
-  local Path = require "obsidian.path"
-  local attachment_folder = Obsidian.opts.attachments.folder
-
   if vim.startswith(src, "file:/") then
     return vim_uri.to_fname(src)
   end
 
-  ---@cast attachment_folder -nil
   local fname = type(bufnr_or_filename) == "string" and bufnr_or_filename
     or vim.api.nvim_buf_get_name(bufnr_or_filename or 0)
   ---@cast fname -nil
+  local workspace = Workspace.find(fname) or Workspace.current()
+  local attachment_folder = Workspace.options(workspace).attachments.folder
+  ---@cast attachment_folder -nil
   if vim.startswith(attachment_folder, ".") then
     ---TODO: verify is obsidian buffer
-    local dirname = Path.new(vim.fs.dirname(fname))
-    return tostring(dirname / attachment_folder / src)
+    return vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(fname), attachment_folder, src))
   else
-    local workspace_dir = require("obsidian.api").resolve_workspace_dir(fname ~= "" and fname or nil)
-    return tostring(workspace_dir / attachment_folder / src)
+    return vim.fs.normalize(vim.fs.joinpath(tostring(workspace.root), attachment_folder, src))
   end
 end
 
@@ -109,7 +107,7 @@ local function resolve_context(opts)
   if not filename then
     filename = vim.api.nvim_buf_get_name(opts.bufnr or 0)
   end
-  local workspace_dir = tostring(require("obsidian.api").resolve_workspace_dir(filename ~= "" and filename or nil))
+  local workspace_dir = Workspace.dir(filename ~= "" and filename or nil)
   local source_dir = filename ~= "" and vim.fs.dirname(filename) or workspace_dir
   return filename, workspace_dir, source_dir
 end
@@ -355,7 +353,7 @@ end
 ---@param dst string
 ---@return string|?
 ---@return string|?
-local function resolve_declared_dst(dst)
+local function resolve_declared_dst(dst, bufnr)
   local Path = require "obsidian.path"
   dst = vim.trim(dst)
   if dst == "" then
@@ -370,15 +368,15 @@ local function resolve_declared_dst(dst)
     dst = vim_uri.to_fname(dst)
   end
 
+  local root = Workspace.dir(vim.api.nvim_buf_get_name(bufnr or 0))
   local dst_path = Path.new(dst)
   if not dst_path:is_absolute() then
-    dst = tostring(Obsidian.dir / dst)
+    dst = vim.fs.joinpath(root, dst)
   end
   ---@diagnostic disable-next-line: param-type-mismatch -- expand() without the list flag returns a string.
   dst = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dst), ":p"))
 
-  local vault_dir = vim.fs.normalize(vim.fn.fnamemodify(tostring(Obsidian.dir), ":p"))
-  if not fs_util.is_subpath(dst, vault_dir) then
+  if not fs_util.is_subpath(dst, root) then
     return nil, "Attachment destination must be inside vault: " .. dst
   end
 
@@ -392,7 +390,7 @@ end
 ---@return string|?
 local function resolve_dst(fname, bufnr, dst)
   if dst then
-    return resolve_declared_dst(dst)
+    return resolve_declared_dst(dst, bufnr)
   end
   return M.resolve_attachment_path(fname, bufnr)
 end
@@ -519,7 +517,8 @@ end
 ---@param path string
 ---@param ctx obsidian.attachment.AddContext
 local function fire_add_attachment(path, ctx)
-  util.fire_callback("add_attachment", Obsidian.opts.callbacks.add_attachment, path, ctx)
+  local callbacks = Workspace.options(Workspace.find(path)).callbacks
+  util.fire_callback("add_attachment", callbacks.add_attachment, path, ctx)
   vim.api.nvim_exec_autocmds("User", {
     pattern = "ObsidianAttachmentAdded",
     data = { path = path, ctx = ctx },
@@ -602,9 +601,11 @@ end
 ---@return string
 M.format_reference = function(dst, opts)
   opts = opts or {}
-  local format = opts.format or Obsidian.opts.link.format
+  local source = opts.filename or vim.api.nvim_buf_get_name(opts.bufnr or 0)
+  local defaults = Workspace.options(Workspace.find(source)).link
+  local format = opts.format or defaults.format
   ---@cast format -nil
-  local style = opts.style or Obsidian.opts.link.style
+  local style = opts.style or defaults.style
   local path = format_path(dst, format, opts)
   local link_opts = {
     path = path,
