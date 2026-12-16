@@ -523,9 +523,11 @@ M.link = function(context, bufnr)
 
   local query = viz.selection
   local name = vim.api.nvim_buf_get_name(bufnr)
-  local source_dir = vim.b[bufnr].obsidian_buffer == true and name ~= "" and vim.fs.dirname(name) or Workspace.dir(name)
+  local root = Workspace.dir(name)
+  local source_dir = vim.b[bufnr].obsidian_buffer == true and name ~= "" and vim.fs.dirname(name) or root
 
   picker.find_notes {
+    dir = root,
     prompt_title = "Select note to link",
     query = query,
     callback = function(paths)
@@ -584,7 +586,7 @@ M.link_new = function(label, context, bufnr)
     return
   end
   vim.api.nvim_buf_call(bufnr, function()
-    local note = require("obsidian.note").create { id = label }
+    local note = Note.create { id = label, source_path = vim.api.nvim_buf_get_name(bufnr) }
     Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = label } }
     require("obsidian.ui").update(bufnr)
     -- Save the source so backlinks search can find the new link.
@@ -617,7 +619,9 @@ M.extract_note = function(label)
   end
 
   -- create the new note.
-  local note = require("obsidian.note").create { id = label, template = Obsidian.opts.note.template }
+  local source = vim.api.nvim_buf_get_name(0)
+  local opts = Workspace.options(Workspace.find(source))
+  local note = Note.create { id = label, template = opts.note.template, source_path = source }
   note:write()
 
   -- replace selection with link to new note
@@ -654,7 +658,8 @@ M.new = function(id, callback, opts)
     end
   end
 
-  local note = Note.create { id = id, template = Obsidian.opts.note.template, source_path = opts.source_path }
+  local config = Workspace.options(Workspace.find(opts.source_path))
+  local note = Note.create { id = id, template = config.note.template, source_path = opts.source_path }
   note:write()
 
   if callback then
@@ -673,7 +678,7 @@ end
 ---@param opts? { source_path: string|obsidian.Path|? }
 M.new_from_template = function(id, template, callback, opts)
   opts = opts or {}
-  local workspace = opts.source_path and Workspace.find(opts.source_path) or nil
+  local workspace = Workspace.find(opts.source_path)
   local templates_dir = api.templates_dir(workspace)
   if not templates_dir then
     return log.err "Templates folder is not defined or does not exist"
@@ -985,7 +990,7 @@ end
 
 ---@param template_name string |?
 M.insert_template = function(template_name)
-  local templates_dir = api.templates_dir()
+  local templates_dir = api.templates_dir(Workspace.find(vim.api.nvim_buf_get_name(0)))
   if not templates_dir then
     return log.err "Templates folder is not defined or does not exist"
   end
@@ -1063,7 +1068,7 @@ end
 --- Pick a folder under the vault root.
 ---@param callback fun(directory: string, text: string)
 local function pick_folder(callback)
-  local root = Workspace.dir()
+  local root = Workspace.dir(vim.api.nvim_buf_get_name(0))
   local choices = { { filename = root, text = "/" } }
 
   ---@diagnostic disable-next-line: param-type-mismatch
@@ -1213,6 +1218,7 @@ M.merge_note = function(dst_note)
     merge_note(dst_note)
   else
     picker.find_notes {
+      dir = Workspace.dir(vim.api.nvim_buf_get_name(0)),
       callback = function(paths)
         local path = paths[1]
         if not path then
@@ -1379,6 +1385,7 @@ end
 M.insert_link = function(query)
   local bufnr = vim.api.nvim_get_current_buf()
   picker.find_files {
+    dir = Workspace.dir(vim.api.nvim_buf_get_name(bufnr)),
     query = query,
     no_default_mappings = true,
     callback = function(paths)
@@ -1453,18 +1460,12 @@ local function gather_tag_picker_list(tag_locations, tags)
   end)
 end
 
-local function list_tags_async(callback)
-  search.find_tags_async("", function(tag_locations)
-    local tags = list_tags(tag_locations)
-    callback(tags, tag_locations)
-  end)
-end
-
 ---@param callback fun(tags: string[], tag_locations: obsidian.search.TagLocation[])
----@param title    string |?
-local function pick_tags(callback, title)
-  list_tags_async(function(tags, tag_locations)
-    picker.select(tags, {
+---@param title string|?
+---@param dir string|?
+local function pick_tags(callback, title, dir)
+  search.find_tags_async("", function(tag_locations)
+    picker.select(list_tags(tag_locations), {
       prompt = title,
       allow_multiple = true,
       selection_mappings = picker._tag_selection_mappings(),
@@ -1473,7 +1474,7 @@ local function pick_tags(callback, title)
         callback(items, tag_locations)
       end
     end)
-  end)
+  end, { dir = dir })
 end
 
 ---@param tags string[] |?
@@ -1727,7 +1728,7 @@ M.insert_tag = function()
       end
       vim.api.nvim_put({ put_text }, "", true, true)
     end
-  end, "Tag to insert")
+  end, "Tag to insert", Workspace.dir(vim.api.nvim_buf_get_name(0)))
 end
 
 ---@param tag string
@@ -1750,7 +1751,7 @@ M.add_tag = function()
     for _, tag in ipairs(tags) do
       tag_note(tag)
     end
-  end, "Add tags to current note")
+  end, "Add tags to current note", Workspace.dir(vim.api.nvim_buf_get_name(0)))
 end
 
 return M

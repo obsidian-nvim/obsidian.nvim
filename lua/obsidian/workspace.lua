@@ -212,12 +212,15 @@ Workspace.set = function(workspace)
   })
 end
 
----Resolve a directory to a workspace that it belongs to.
----
----@param dir string|obsidian.Path
+--- Find the workspace owning a source path, without consulting the selection.
+---@param dir string|obsidian.Path|?
 ---@param workspaces obsidian.Workspace[]?
 ---@return obsidian.Workspace?
 Workspace.find = function(dir, workspaces)
+  -- An unnamed buffer has no owner, even if the cwd is inside a vault.
+  if not dir or dir == "" then
+    return nil
+  end
   local path = tostring(Path.new(dir):resolve())
   local match
   local best_root, best_path = -1, -1
@@ -235,16 +238,12 @@ Workspace.find = function(dir, workspaces)
   return match
 end
 
---- Resolve at the start of an operation: explicit source, otherwise the current
---- note buffer, falling back to the selected workspace for non-note buffers.
+--- Use the selected workspace unless an explicit source belongs to another one.
+--- Note-local operations must pass their source path, never rely on picker focus.
 ---@param path string|obsidian.Path?
 ---@return string root Absolute, normalized workspace root.
 Workspace.dir = function(path)
-  if not path and vim.b.obsidian_buffer == true then
-    local name = vim.api.nvim_buf_get_name(0)
-    path = name ~= "" and name or nil
-  end
-  local ws = (path and Workspace.find(path)) or Workspace.current()
+  local ws = Workspace.find(path) or Workspace.current()
   return tostring(ws.root)
 end
 

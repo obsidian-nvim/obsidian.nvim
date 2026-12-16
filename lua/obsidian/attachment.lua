@@ -37,21 +37,21 @@ M.is_attachment_filetype = M.is_attachment_path
 ---@param bufnr_or_filename integer|string|nil
 ---@return string
 M.destination_path = function(src, bufnr_or_filename)
-  local attachment_folder = Obsidian.opts.attachments.folder
-
   if vim.startswith(src, "file:/") then
     return vim_uri.to_fname(src)
   end
 
-  ---@cast attachment_folder -nil
   local fname = type(bufnr_or_filename) == "string" and bufnr_or_filename
     or vim.api.nvim_buf_get_name(bufnr_or_filename or 0)
   ---@cast fname -nil
+  local workspace = Workspace.find(fname) or Workspace.current()
+  local attachment_folder = Workspace.options(workspace).attachments.folder
+  ---@cast attachment_folder -nil
   if vim.startswith(attachment_folder, ".") then
     ---TODO: verify is obsidian buffer
     return vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(fname), attachment_folder, src))
   else
-    return vim.fs.normalize(vim.fs.joinpath(Workspace.dir(fname ~= "" and fname or nil), attachment_folder, src))
+    return vim.fs.normalize(vim.fs.joinpath(tostring(workspace.root), attachment_folder, src))
   end
 end
 
@@ -517,7 +517,8 @@ end
 ---@param path string
 ---@param ctx obsidian.attachment.AddContext
 local function fire_add_attachment(path, ctx)
-  util.fire_callback("add_attachment", Obsidian.opts.callbacks.add_attachment, path, ctx)
+  local callbacks = Workspace.options(Workspace.find(path)).callbacks
+  util.fire_callback("add_attachment", callbacks.add_attachment, path, ctx)
   vim.api.nvim_exec_autocmds("User", {
     pattern = "ObsidianAttachmentAdded",
     data = { path = path, ctx = ctx },
@@ -600,9 +601,11 @@ end
 ---@return string
 M.format_reference = function(dst, opts)
   opts = opts or {}
-  local format = opts.format or Obsidian.opts.link.format
+  local source = opts.filename or vim.api.nvim_buf_get_name(opts.bufnr or 0)
+  local defaults = Workspace.options(Workspace.find(source)).link
+  local format = opts.format or defaults.format
   ---@cast format -nil
-  local style = opts.style or Obsidian.opts.link.style
+  local style = opts.style or defaults.style
   local path = format_path(dst, format, opts)
   local link_opts = {
     path = path,

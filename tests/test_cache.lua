@@ -135,8 +135,10 @@ T["cache backends"]["binds the store to the selected root, not the visible note"
     workspace.set(parent)
     -- Switch again before the parent's scheduled scan runs.
     workspace.set(child)
-    eq(tostring(parent.root), workspace.dir())
-    eq(false, cache.find_files {})
+    eq(tostring(child.root), workspace.dir())
+    local source = workspace.dir(vim.api.nvim_buf_get_name(buf))
+    eq(tostring(parent.root), source)
+    eq(false, cache.find_files { dir = source })
     eq(true, cache.is_enabled(nested))
     helpers.wait(cache.is_ready)
     eq(1, cache.notes.count())

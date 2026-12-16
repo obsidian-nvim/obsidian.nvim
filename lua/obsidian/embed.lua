@@ -190,8 +190,9 @@ end
 
 ---@param match obsidian.embed.Match
 ---@param buf integer
+---@param source_dir string|nil
 ---@return obsidian.embed.Context|nil
-local function resolve_context(match, buf)
+local function resolve_context(match, buf, source_dir)
   local target, fragment = target_parts(match.target)
   if not is_markdown(target) then
     return nil
@@ -215,7 +216,7 @@ local function resolve_context(match, buf)
     end
     note = result
   else
-    local ok, notes = pcall(search.resolve_note, target, { notes = note_opts })
+    local ok, notes = pcall(search.resolve_note, target, { notes = note_opts, buf_dir = source_dir })
     if not ok or not notes or not notes[1] then
       return nil
     end
@@ -343,6 +344,7 @@ M.refresh = function(buf)
 
   state.source_path = vim.api.nvim_buf_get_name(buf)
   state.source_path = state.source_path ~= "" and normalize(state.source_path) or nil
+  local source_dir = state.source_path and vim.fs.dirname(state.source_path)
   state.dependencies = {}
   local previous_previews = state.previews
   state.previews = {}
@@ -352,7 +354,7 @@ M.refresh = function(buf)
   for line_num, line in ipairs(lines) do
     local rendered = {}
     for _, match in ipairs(find_embeds(line)) do
-      local context = resolve_context(match, buf)
+      local context = resolve_context(match, buf, source_dir)
       if context then
         if context.path then
           state.dependencies[normalize(context.path)] = true

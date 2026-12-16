@@ -6,15 +6,16 @@ local T, child = h.child_vault {
     local notes = vault / 'Notes'
     notes:mkdir { parents = true }
     local Workspace = require 'obsidian.workspace'
+    TestWorkspace = Workspace.current()
     local workspace = assert(Workspace.new { path = vault, strict = true })
-    Obsidian.workspaces = { workspace }
+    table.insert(Workspace.list(), workspace)
     Workspace.set(workspace)
     Obsidian.opts.open.func = function(uri)
       OpenedUri = uri
     end
     vim.cmd.runtime('plugin/obsidian.lua')
   ]],
-  post_case = [[Obsidian.dir = TestRoot]],
+  post_case = [[require('obsidian.workspace').set(TestWorkspace)]],
 }
 local eq = MiniTest.expect.equality
 
@@ -48,7 +49,7 @@ T["encodes the Advanced URI path and retains the cursor line"] = function()
 end
 
 T["encodes the vault when opening without a note"] = function()
-  child.lua "vim.api.nvim_buf_set_name(0, tostring(TestRoot / 'outside.md'))"
+  child.lua "vim.api.nvim_buf_set_name(0, tostring(TestRoot:parent() / 'outside.md'))"
   child.cmd "Obsidian open"
   eq("obsidian://open?vault=" .. encoded_vault, child.lua_get "OpenedUri")
 end

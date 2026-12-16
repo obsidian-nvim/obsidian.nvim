@@ -51,7 +51,7 @@ end
 
 T["resolve_note"] = new_set()
 
-T["resolve_note"]["looks beside the source only for implicit scope or explicit buf_dir"] = function()
+T["resolve_note"]["looks beside the source only with an explicit buf_dir"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["Topic.md"] = "# Root",
     ["sub/Topic.md"] = "# Sibling",
@@ -68,7 +68,8 @@ T["resolve_note"]["looks beside the source only for implicit scope or explicit b
     end
   ]]
   child.cmd("edit " .. files["sub/Source.md"])
-  eq({ "Topic.md", "sub/Topic.md" }, child.lua_get "resolved()")
+  child.cmd("lcd " .. vim.fn.fnameescape(vim.fs.dirname(files["sub/Source.md"])))
+  eq({ "Topic.md" }, child.lua_get "resolved()")
   eq({ "Topic.md" }, child.lua_get "resolved({ dir = Obsidian.dir })")
   child.cmd "enew!"
   eq({ "Topic.md" }, child.lua_get "resolved()")

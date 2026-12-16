@@ -49,6 +49,12 @@ config = {
 }
 ```
 
+## Selecting a workspace
+
+`:Obsidian workspace NAME` selects the workspace used by `:Obsidian quick_switch`, `:Obsidian search`, and daily notes. You can search another vault without leaving the open note. Closing a picker and returning to that note keeps your selection. Entering a different note selects its workspace automatically.
+
+Actions on a note, such as inserting a link, merging, or moving it, use the workspace that owns the note. In Lua, `Workspace.dir()` returns the selected root; `Workspace.dir(source_path)` resolves the source’s root, falling back to the selection if the path has no workspace.
+
 ## Choosing a workspace path at setup
 
 A workspace can be any existing directory; it doesn't need a `.obsidian/` folder. For example, if you keep project notes in `~/project/docs`, configure that directory as a workspace. Opening a Markdown file outside all configured workspace roots does not attach obsidian.nvim to it or make its parent a workspace.

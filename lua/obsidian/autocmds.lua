@@ -20,20 +20,26 @@ local function create_autocmd(events, buffer, callback)
   })
 end
 
--- Complete setup and update workspace (if needed) when entering a markdown buffer.
+-- Returning from a picker re-enters the same note. Only navigation to a
+-- different note should override an explicit workspace selection.
+local last_note = {}
+
 local function bufenter_callback(ev)
-  -- Check if we're in *any* workspace.
-  local workspace = Workspace.find(ev.file)
-  if not workspace or not is_note(ev.file, workspace) then
+  local path = vim.api.nvim_buf_get_name(ev.buf)
+  local workspace = Workspace.find(path)
+  if not workspace or not is_note(path, workspace) then
     return
   end
 
-  if workspace ~= Workspace.current() then
-    Workspace.set(workspace)
+  if last_note.buf ~= ev.buf or last_note.path ~= path or last_note.workspace ~= workspace then
+    last_note = { buf = ev.buf, path = path, workspace = workspace }
+    if workspace ~= Workspace.current() then
+      Workspace.set(workspace)
+    end
   end
 
-  -- Check if this file should be ignored based on this workspace's file.ignore_filters.
-  if ignore.is_ignored(ev.file) then
+  local opts = Workspace.options(workspace)
+  if ignore.is_ignored(path, opts) then
     return
   end
 
@@ -41,8 +47,6 @@ local function bufenter_callback(ev)
     vim.bo[ev.buf].readonly = true
     vim.b[ev.buf].obsidian_help = true
   end
-
-  local opts = Obsidian.opts
 
   vim.b[ev.buf].obsidian_buffer = true
   vim.bo[ev.buf].includeexpr = "v:lua.require('obsidian.link').includeexpr(v:fname)"
@@ -131,11 +135,15 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
+local function note_callbacks(buf)
+  return Workspace.options(Workspace.find(vim.api.nvim_buf_get_name(buf))).callbacks
+end
+
 -- Run enter_note callback.
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteEnter",
   callback = function(ev)
-    util.fire_callback("enter_note", Obsidian.opts.callbacks.enter_note, Note.from_buffer(ev.buf))
+    util.fire_callback("enter_note", note_callbacks(ev.buf).enter_note, Note.from_buffer(ev.buf))
   end,
 })
 
@@ -143,7 +151,7 @@ vim.api.nvim_create_autocmd("User", {
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteLeave",
   callback = function(ev)
-    util.fire_callback("leave_note", Obsidian.opts.callbacks.leave_note, Note.from_buffer(ev.buf))
+    util.fire_callback("leave_note", note_callbacks(ev.buf).leave_note, Note.from_buffer(ev.buf))
   end,
 })
 
@@ -151,7 +159,7 @@ vim.api.nvim_create_autocmd("User", {
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteWritePre",
   callback = function(ev)
-    util.fire_callback("pre_write_note", Obsidian.opts.callbacks.pre_write_note, Note.from_buffer(ev.buf))
+    util.fire_callback("pre_write_note", note_callbacks(ev.buf).pre_write_note, Note.from_buffer(ev.buf))
   end,
 })
 
@@ -160,13 +168,10 @@ vim.api.nvim_create_autocmd("User", {
   group = group,
   pattern = "ObsidianNoteWritePost",
   callback = function(ev)
-    local sync_opts = Obsidian.opts.sync
-    if not sync_opts or not sync_opts.enabled or sync_opts.trigger ~= "on_write" then
-      return
-    end
     local fname = vim.api.nvim_buf_get_name(ev.buf or 0)
     local ws = Workspace.find(fname)
-    if not ws or not is_note(fname, ws) then
+    local sync_opts = Workspace.options(ws).sync
+    if not ws or not sync_opts.enabled or sync_opts.trigger ~= "on_write" or not is_note(fname, ws) then
       return
     end
     local sync = require "obsidian.sync"

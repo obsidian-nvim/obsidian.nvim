@@ -36,9 +36,11 @@ function M.register(name, backend)
   registered[name] = backend
 end
 
+---@param workspace? obsidian.Workspace
 ---@return obsidian.sync.Backend?
-function M.get_backend()
-  local name = (Obsidian and Obsidian.opts and Obsidian.opts.sync and Obsidian.opts.sync.backend) or "obsidian"
+function M.get_backend(workspace)
+  local opts = Obsidian and Obsidian.opts and Workspace.options(workspace)
+  local name = (opts and opts.sync and opts.sync.backend) or "obsidian"
   if registered[name] then
     return registered[name]
   end
@@ -61,7 +63,7 @@ end
 function M.start(workspace, opts)
   workspace = workspace or Workspace.current()
   opts = opts or {}
-  local backend = M.get_backend()
+  local backend = M.get_backend(workspace)
   if not backend then
     return
   end
@@ -77,7 +79,7 @@ function M.pause(workspace, opts)
   workspace = workspace or Workspace.current()
   opts = opts or {}
   local dir = tostring(workspace.root)
-  local backend = M.get_backend()
+  local backend = M.get_backend(workspace)
   if not backend then
     return
   end
@@ -103,7 +105,7 @@ end
 ---@param workspace? obsidian.Workspace
 function M.log(workspace)
   workspace = workspace or Workspace.current()
-  local backend = M.get_backend()
+  local backend = M.get_backend(workspace)
   if not backend then
     return
   end
@@ -115,7 +117,7 @@ end
 function M.sync_once(workspace, opts)
   workspace = workspace or Workspace.current()
   opts = opts or {}
-  local backend = M.get_backend()
+  local backend = M.get_backend(workspace)
   if not backend then
     return
   end
@@ -134,7 +136,7 @@ function M.sync_once_debounced(workspace)
   workspace = workspace or Workspace.current()
   local dir = tostring(workspace.root)
   local delay = vim.g.obsidian_sync_on_write_debounce_ms
-  local backend = M.get_backend()
+  local backend = M.get_backend(workspace)
 
   local prev = debounce_timers[dir]
   if prev then
@@ -159,7 +161,7 @@ end
 ---@param cache any?
 ---@return boolean
 function M.is_configured(ws, cache)
-  local backend = M.get_backend()
+  local backend = M.get_backend(ws)
   if not backend then
     return false
   end

@@ -494,14 +494,9 @@ M.resolve_note_async = function(query, callback, opts)
   })
   local paths_found = {}
 
-  local buf_dir = opts.buf_dir
-  if not buf_dir and not opts.dir and vim.b.obsidian_buffer == true then
-    local name = vim.api.nvim_buf_get_name(0)
-    buf_dir = name ~= "" and vim.fs.dirname(name) or nil
-  end
-  if buf_dir ~= nil then
-    local note_in_current_buf_dir = Path.new(buf_dir) / fname
-    paths_lookup[note_in_current_buf_dir] = true
+  if opts.buf_dir then
+    local sibling = Path.new(opts.buf_dir) / fname
+    paths_lookup[sibling] = true
   end
 
   if workspace_opts.notes_subdir ~= nil then
@@ -514,11 +509,12 @@ M.resolve_note_async = function(query, callback, opts)
     paths_lookup[notes_in_daily_notes_dir] = true
   end
 
-  local note_with_absolute_path = Path.new(fname)
-  local note_in_vault_root = workspace_dir / fname
-
-  paths_lookup[note_with_absolute_path] = true
-  paths_lookup[note_in_vault_root] = true
+  -- A relative query is not a path relative to Neovim's working directory.
+  local query_path = Path.new(fname)
+  if query_path:is_absolute() then
+    paths_lookup[query_path] = true
+  end
+  paths_lookup[workspace_dir / fname] = true
 
   for path in pairs(paths_lookup) do
     if Path.new(path):is_file() then

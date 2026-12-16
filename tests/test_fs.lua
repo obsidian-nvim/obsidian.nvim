@@ -284,7 +284,7 @@ T["walk can enumerate directories with a depth limit"] = function()
   eq(vim.tbl_contains(result, tostring(two)), false)
 end
 
-T["walk and note search default to the source buffer, including its ignore filters"] = function()
+T["walk and note search use the selection unless given an explicit source root"] = function()
   local Workspace = require "obsidian.workspace"
   local outer = Workspace.current().root
   local inner = outer / "inner"
@@ -304,8 +304,12 @@ T["walk and note search default to the source buffer, including its ignore filte
   vim.api.nvim_buf_set_name(buf, tostring(inner / "source.md"))
   vim.api.nvim_buf_call(buf, function()
     vim.b.obsidian_buffer = true
-    eq({ tostring(inner / "visible.md") }, fs.find_files())
-    local notes = search.find_notes("Needle", {})
+    eq(true, vim.tbl_contains(fs.find_files(), tostring(outer / "outside.md")))
+    local outside = search.find_notes("outside", {})
+    eq(tostring(outer / "outside.md"), tostring(outside[1].path))
+    local source = Workspace.dir(vim.api.nvim_buf_get_name(buf))
+    eq({ tostring(inner / "visible.md") }, fs.find_files(source))
+    local notes = search.find_notes("Needle", { dir = source })
     eq(1, #notes)
     eq(tostring(inner / "visible.md"), tostring(notes[1].path))
     eq(true, outer == Workspace.current().root)
