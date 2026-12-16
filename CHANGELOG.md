@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep explicit workspace selection for vault-wide commands while note-local operations use the workspace owning the note, allowing Quick Switch and Search to target another vault without first leaving the current note (#1061).
 - Use the active workspace for both daily note paths and settings after `:Obsidian workspace`.
 - Avoid argument-limit and stack-overflow failures when searching properties across large vaults with caching disabled.
 
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Workspace state and resolution now live in `require("obsidian.workspace")`: use `current()`, `list()`, `set()`, `find()`, `dir()`, and `options()`; legacy `Obsidian.workspace`, `Obsidian.workspaces`, `Obsidian.dir`, and `Obsidian.buf_dir` state is read-only, and workspace path functions are evaluated once during setup.
 - Note detection uses lowercase `.md`, `.markdown`, `.qmd`, and `.base`; attachment extensions remain case-insensitive. `api.path_is_note` remains an alias for `require("obsidian.filetypes").is_note`.
 - Obsidian's UI no longer automatically disables itself when `render-markdown.nvim` or `markview.nvim` is detected. Set `ui.enabled = false` when using another renderer; `ui.enable` remains supported for compatibility.
 - Skip missing-link lookup when Quick Switch only shows existing files.

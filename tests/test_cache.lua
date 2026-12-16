@@ -9,6 +9,7 @@ local T = new_set {
     pre_case = function()
       dir = Path.temp { suffix = "-obsidian-cache" }
       dir:mkdir { parents = true }
+      dir = dir:resolve { strict = true }
       require("obsidian").setup { legacy_commands = false, workspaces = { { path = dir } }, cache = { enabled = false } }
     end,
     post_case = function()
@@ -150,6 +151,32 @@ T["cache backends"]["binds the store to the selected root, not the visible note"
     eq(false, cache.find_files { dir = nested })
   end)
   vim.api.nvim_buf_delete(buf, { force = true })
+end
+
+T["cache backends"]["accepts paths through an equivalent symlink"] = function()
+  if vim.fn.has "win32" == 1 then
+    return
+  end
+
+  local workspace = require "obsidian.workspace"
+  local real = dir / "real"
+  local alias = dir / "alias"
+  real:mkdir()
+  assert(vim.uv.fs_symlink(tostring(real), tostring(alias), { dir = true }))
+  helpers.write("# Note", real / "Note.md")
+
+  local child = assert(workspace.new {
+    path = alias,
+    strict = true,
+    overrides = { cache = { enabled = true, backend = "memory" } },
+  })
+  workspace.list()[#workspace.list() + 1] = child
+  workspace.set(child)
+
+  local cache = require "obsidian.cache"
+  helpers.wait(cache.is_ready)
+  eq(true, cache.is_enabled(alias))
+  eq("Note", cache.notes.find(tostring(alias / "Note.md")).headings[1].header)
 end
 
 T["cache backends"]["uses file ignore filters"] = function()

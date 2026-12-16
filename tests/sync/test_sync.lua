@@ -620,6 +620,8 @@ for _, scenario in ipairs { "disabled", "different backend", "different trigger"
     local a, b = root / "a", root / "b"
     a:mkdir { parents = true }
     b:mkdir { parents = true }
+    a = a:resolve { strict = true }
+    b = b:resolve { strict = true }
     local calls = {}
     local function fake(name)
       return {
