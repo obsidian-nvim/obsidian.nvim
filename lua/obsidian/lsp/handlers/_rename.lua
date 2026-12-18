@@ -11,12 +11,9 @@ local M = {}
 
 ---@class obsidian.lsp.RenameTarget
 ---@field kind "note"|"block"|"heading"|"footnote"|"tag"|"attachment"
----@field bufnr integer
----@field range lsp.Range -- text replaced in bufnr (utf-8 byte columns)
+---@field value string Link target, normalized heading anchor, or identifier without its marker.
+---@field range lsp.Range Text replaced in the source buffer (UTF-8 byte columns).
 ---@field placeholder string
----@field ref obsidian.parse.Ref|? -- kind == "note": the link under the cursor
----@field id string|? -- block id without "^", footnote name
----@field anchor string|? -- normalized "#anchor"
 
 --- Buffer and position of a rename request, defaulting to the current buffer and cursor.
 ---@param params { textDocument: lsp.TextDocumentIdentifier|?, position: lsp.Position|? }|?
@@ -34,15 +31,13 @@ M.resolve_params = function(params)
 end
 
 ---@param ref obsidian.parse.Ref
----@param bufnr integer
----@param row integer
 ---@return obsidian.lsp.RenameTarget|?
-local function link_target(ref, bufnr, row)
+local function link_target(ref)
+  local row = ref.range.start_row
   if ref.kind == "footnote" then
     return {
       kind = "footnote",
-      bufnr = bufnr,
-      id = ref.target,
+      value = ref.target,
       placeholder = ref.target,
       range = util.range(row, ref.range.start_col + 2, ref.range.end_col - 1),
     }
@@ -58,8 +53,7 @@ local function link_target(ref, bufnr, row)
   if ref.target == "" and ref.block and last then
     return {
       kind = "block",
-      bufnr = bufnr,
-      id = ref.block,
+      value = ref.block,
       placeholder = ref.block,
       range = util.range(row, last.col + 1, last.col + #last.text),
     }
@@ -68,8 +62,7 @@ local function link_target(ref, bufnr, row)
   if ref.target == "" and ref.anchor and last then
     return {
       kind = "heading",
-      bufnr = bufnr,
-      anchor = header.normalize_anchor(vim_uri.decode(last.text)),
+      value = header.normalize_anchor(vim_uri.decode(last.text)),
       placeholder = last.text,
       range = util.range(row, last.col, last.col + #last.text),
     }
@@ -85,8 +78,7 @@ local function link_target(ref, bufnr, row)
     local is_attachment = api.is_attachment_path(ref.target)
     return {
       kind = is_attachment and "attachment" or "note",
-      bufnr = bufnr,
-      ref = ref,
+      value = ref.target,
       placeholder = is_attachment and vim.fs.basename(vim_uri.decode(ref.target)) or ref.target,
       range = util.range(row, col, col + #ref.target),
     }
@@ -102,9 +94,9 @@ M.target_at = function(bufnr, position)
   local line = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
   local document = BufferDocument.get(bufnr)
 
-  local _, kind, _, ref = api.cursor_link(bufnr, position)
-  if kind and ref then
-    return link_target(ref, bufnr, row)
+  local _, _, _, ref = api.cursor_link(bufnr, position)
+  if ref then
+    return link_target(ref)
   end
 
   -- Inline `#tag` and `tags:` entries of the frontmatter.
@@ -113,8 +105,7 @@ M.target_at = function(bufnr, position)
     if r.start_row == row and r.start_col <= cur_col and cur_col < r.end_col then
       return {
         kind = "tag",
-        bufnr = bufnr,
-        id = occurrence.tag,
+        value = occurrence.tag,
         placeholder = occurrence.tag,
         range = util.range(row, occurrence.source == "inline" and r.start_col + 1 or r.start_col, r.end_col),
       }
@@ -129,8 +120,7 @@ M.target_at = function(bufnr, position)
     then
       return {
         kind = "block",
-        bufnr = bufnr,
-        id = block.raw:sub(2),
+        value = block.raw:sub(2),
         placeholder = block.raw:sub(2),
         range = util.range(row, block.range.start_col + 1, block.range.end_col),
       }
@@ -141,8 +131,7 @@ M.target_at = function(bufnr, position)
     if heading.row <= row and row <= heading.last_row then
       return {
         kind = "heading",
-        bufnr = bufnr,
-        anchor = heading.anchor,
+        value = heading.anchor,
         placeholder = heading.text,
         range = util.range(heading.row, heading.start_col, heading.end_col),
       }

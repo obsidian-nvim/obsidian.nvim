@@ -7,12 +7,11 @@ local Path = require "obsidian.path"
 local util = require "obsidian.util"
 local uri = require "obsidian.uri"
 
----@alias obsidian.RenameAttachmentOpts obsidian.attachment.RenameOpts
----@class obsidian.attachment.RenameOpts : obsidian.attachment.ResolveOpts
+---@class (exact) obsidian.attachment.RenameOpts
+---@field bufnr? integer Buffer containing the attachment reference.
+---@field filename? string File containing the attachment reference.
 ---@field apply? boolean Apply the workspace edit. Defaults to true.
----@field offset_encoding? "utf-8"|"utf-16"|"utf-32" LSP offset encoding. Defaults to utf-8.
 
----@alias obsidian.RenameAttachmentMeta obsidian.attachment.RenameMeta
 ---@class obsidian.attachment.RenameMeta
 ---@field count integer Number of updated references.
 ---@field path_lookup table<string, boolean> Files containing updated references.
@@ -201,7 +200,7 @@ end
 --- Rename an attachment and update references that resolve to it.
 ---@param src string Attachment reference or path.
 ---@param new_name string New basename. The old extension is retained when omitted.
----@param opts obsidian.attachment.RenameOpts|?
+---@param opts? obsidian.attachment.RenameOpts
 ---@param callback? fun(err: string?, edit: lsp.WorkspaceEdit?, meta: obsidian.attachment.RenameMeta?)
 function M.rename(src, new_name, opts, callback)
   if type(opts) == "function" then
@@ -213,7 +212,7 @@ function M.rename(src, new_name, opts, callback)
     return fail("callback is required when rename opts.apply is false", nil)
   end
 
-  attachment._resolve_async(src, opts, function(path, resolve_err)
+  attachment._resolve_async(src, { bufnr = opts.bufnr, filename = opts.filename }, function(path, resolve_err)
     if not path then
       return fail(resolve_err or "Failed to resolve attachment", callback)
     end
@@ -233,7 +232,7 @@ function M.rename(src, new_name, opts, callback)
 
     build_edit(old_path, new_path, function(edit, meta)
       if opts.apply ~= false then
-        vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+        vim.lsp.util.apply_workspace_edit(edit, "utf-8")
         vim.cmd "silent! wall"
       end
       if callback then

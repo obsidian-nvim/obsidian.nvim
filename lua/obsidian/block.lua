@@ -166,14 +166,12 @@ function M.create_reference(opts)
   require("obsidian.ui").update(opts.source_bufnr)
 end
 
----@class obsidian.block.RenameOpts : obsidian.rename.Opts
-
 --- Rewrite a block id in its definition and in every reference to it.
 ---@param bufnr integer Buffer of the note defining the block; 0 for the current one.
 ---@param old_id string Block id, with or without the leading `^`.
 ---@param new_id string
----@param opts obsidian.block.RenameOpts|obsidian.rename.Callback|?
----@param callback obsidian.rename.Callback|?
+---@param opts? obsidian.rename.Opts|obsidian.rename.Callback
+---@param callback? obsidian.rename.Callback
 M.rename = function(bufnr, old_id, new_id, opts, callback)
   local util = require "obsidian.util.rename"
   opts, callback = util.args(opts, callback)
@@ -212,16 +210,14 @@ M.rename = function(bufnr, old_id, new_id, opts, callback)
     util.add_edit(
       file_edits,
       util.path_key(vim.api.nvim_buf_get_name(bufnr)),
-      definition.row,
-      definition.start_col,
-      definition.end_col,
+      util.range(definition.row, definition.start_col, definition.end_col),
       new_id
     )
     for _, item in ipairs(collected) do
       if item.ref.block == old_id then
         for _, comp in ipairs(util.fragment_components(item.ref)) do
           if comp.text == "^" .. old_id then
-            util.add_edit(file_edits, item.path, item.row, comp.col + 1, comp.col + #comp.text, new_id)
+            util.add_edit(file_edits, item.path, util.range(item.row, comp.col + 1, comp.col + #comp.text), new_id)
           end
         end
       end

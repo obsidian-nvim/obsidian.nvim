@@ -58,15 +58,13 @@ local function restyle(component, old_text, new_text)
   return new_text
 end
 
----@class obsidian.header.RenameOpts : obsidian.rename.Opts
-
 --- Rewrite a heading's text and every link component that names it. Refused when
 --- the heading is not unique in its note, because a link cannot say which one it means.
 ---@param bufnr integer Buffer of the note; 0 for the current one.
 ---@param old string Heading text or anchor (`My heading`, `#my-heading`).
 ---@param new_name string
----@param opts obsidian.header.RenameOpts|obsidian.rename.Callback|?
----@param callback obsidian.rename.Callback|?
+---@param opts? obsidian.rename.Opts|obsidian.rename.Callback
+---@param callback? obsidian.rename.Callback
 M.rename = function(bufnr, old, new_name, opts, callback)
   opts, callback = util.args(opts, callback)
   if not opts then
@@ -110,9 +108,7 @@ M.rename = function(bufnr, old, new_name, opts, callback)
     util.add_edit(
       file_edits,
       util.path_key(vim.api.nvim_buf_get_name(bufnr)),
-      definition.row,
-      definition.start_col,
-      definition.end_col,
+      util.range(definition.row, definition.start_col, definition.end_col),
       new_text
     )
     for _, item in ipairs(collected) do
@@ -121,7 +117,7 @@ M.rename = function(bufnr, old, new_name, opts, callback)
           not vim.startswith(comp.text, "^") and parse_header.normalize_anchor(vim_uri.decode(comp.text)) == anchor
         then
           local replacement = restyle(comp.text, definition.text, new_text)
-          util.add_edit(file_edits, item.path, item.row, comp.col, comp.col + #comp.text, replacement)
+          util.add_edit(file_edits, item.path, util.range(item.row, comp.col, comp.col + #comp.text), replacement)
         end
       end
     end
