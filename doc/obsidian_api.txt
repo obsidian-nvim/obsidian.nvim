@@ -45,7 +45,7 @@ Fields ~
 {anchor_links} `(table<string, obsidian.note.HeaderAnchor>|)`?
 {blocks} `(table<string, obsidian.note.Block>?)`
 {block_candidates} `(obsidian.Section[]|? paragraphs)` that can receive block identifiers.
-{sections} `(obsidian.Section[]|? document)`-ordered sections, the first one is always the preamble. Notes built from the cache carry heading-only sections (header, anchor, level) reconstructed from the cached headings.
+{sections} `(obsidian.Section[]|? document)`-ordered sections, the first one is always the preamble.
 {alt_alias} `(string|)`?
 {bufnr} `(integer|)`?
 {template} `(string|? Template)` name carried by the note. Used as the default `template` for `note:write` when no explicit value is passed.
@@ -141,10 +141,8 @@ See `:help checktime` to learn more.
 ------------------------------------------------------------------------------
 Class ~
 {(exact)} obsidian.note.NoteWriteOpts
-Specify a path to save to. Defaults to `self.path`.
-Fields ~
-{path} `(optional)` `(string|obsidian.Path)`
 The name of a template to use if the note file doesn't already exist.
+Fields ~
 {template} `(optional)` `(string)`
 A function to update the contents of the note. This takes a list of lines representing the text to be written
 excluding frontmatter, and returns the lines that will actually be written (again excluding frontmatter).
@@ -156,11 +154,15 @@ See `:help checktime` to learn more.
 
 ------------------------------------------------------------------------------
 Class ~
-{(exact)} obsidian.note.InsertTextOpts: obsidian.note.NoteSaveOpts
+{(exact)} obsidian.note.InsertTextOpts
+Fields ~
+{path} `(optional)` `(string|obsidian.Path)` Destination passed to `save`. Defaults to `self.path`.
+{insert_frontmatter} `(optional)` `(boolean)` Whether to insert or update frontmatter. Defaults to true.
+{frontmatter} `(optional)` `(table)` Override the note's frontmatter.
+{check_buffers} `(optional)` `(boolean)` Whether to run |checktime| after saving. Defaults to true.
 Specifies the section to insert text under. When neither `header` nor `level` are provided, then the "preamble" will
 be targeted (i.e. everything from the beginning of the file up to, but not including, the first heading).
 Defaults to the preamble.
-Fields ~
 {section} `(optional)` `(obsidian.note.insert_text.SectionChoice)`
 Decides what to do when the specified section is not found in the note. Defaults to `create`.
 {on_section_missing} `(optional)` `(obsidian.note.insert_text.OnSectionMissing)`

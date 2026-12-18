@@ -78,7 +78,7 @@ end
 ---@field anchor_links table<string, obsidian.note.HeaderAnchor>|?
 ---@field blocks table<string, obsidian.note.Block>?
 ---@field block_candidates obsidian.Section[]|? paragraphs that can receive block identifiers.
----@field sections obsidian.Section[]|? document-ordered sections, the first one is always the preamble. Notes built from the cache carry heading-only sections (header, anchor, level) reconstructed from the cached headings.
+---@field sections obsidian.Section[]|? document-ordered sections, the first one is always the preamble.
 ---@field alt_alias string|?
 ---@field bufnr integer|?
 ---@field template string|? Template name carried by the note. Used as the default `template` for `note:write` when no explicit value is passed.
@@ -149,8 +149,6 @@ local Note = {}
 ---@field check_buffers? boolean
 
 ---@class (exact) obsidian.note.NoteWriteOpts
---- Specify a path to save to. Defaults to `self.path`.
----@field path? string|obsidian.Path
 --- The name of a template to use if the note file doesn't already exist.
 ---@field template? string
 --- A function to update the contents of the note. This takes a list of lines representing the text to be written
@@ -161,7 +159,11 @@ local Note = {}
 --- See `:help checktime` to learn more.
 ---@field check_buffers? boolean
 
----@class (exact) obsidian.note.InsertTextOpts: obsidian.note.NoteSaveOpts
+---@class (exact) obsidian.note.InsertTextOpts
+---@field path? string|obsidian.Path Destination passed to `save`. Defaults to `self.path`.
+---@field insert_frontmatter? boolean Whether to insert or update frontmatter. Defaults to true.
+---@field frontmatter? table Override the note's frontmatter.
+---@field check_buffers? boolean Whether to run |checktime| after saving. Defaults to true.
 --- Specifies the section to insert text under. When neither `header` nor `level` are provided, then the "preamble" will
 --- be targeted (i.e. everything from the beginning of the file up to, but not including, the first heading).
 --- Defaults to the preamble.
@@ -1000,20 +1002,13 @@ Note.from_cache = function(path, row)
   metadata.tags = metadata.tags or vim.deepcopy(row.tags or {})
   local note = Note.new(nil, nil, nil, path)
   note.metadata = metadata
-  if row.headings then
-    -- Reconstruct heading-only sections from the cached headings so the first
-    -- H1 is available without reading the note from disk. The other section
-    -- fields (ranges, parents) are not part of the cache rows.
-    local sections = {}
-    for _, heading in ipairs(row.headings) do
-      sections[#sections + 1] = {
-        header = heading.header,
-        anchor = heading.anchor,
-        level = heading.level,
-        heading_range = { start_row = heading.line - 1 },
-      }
+  -- Cache rows lack the ranges and relationships required by obsidian.Section.
+  -- Retain only the first H1 for previews without manufacturing partial sections.
+  for _, heading in ipairs(row.headings or {}) do
+    if heading.level == 1 and heading.header then
+      rawset(note, "__cached_h1", heading.header)
+      break
     end
-    note.sections = sections
   end
   return note
 end
@@ -1746,7 +1741,7 @@ end
 ---@return integer col 0-based byte column (nonzero for inline append).
 Note.insert_text = function(self, text, opts)
   opts = vim.tbl_extend("keep", opts or {}, { padding_top = self.has_frontmatter })
-  assert(opts.update_content == nil and opts.content == nil, "insert_text manages body content")
+  assert(rawget(opts, "update_content") == nil and rawget(opts, "content") == nil, "insert_text manages body content")
   local row, col, body_count = 0, 0, 0
   local written = self:save {
     path = opts.path,
