@@ -20,7 +20,6 @@ local parse_tasks = require "obsidian.parse.line.tasks"
 
 ---@class obsidian.link.FormatLinkOpts : obsidian.link.LinkCreationOpts
 ---@field path string
----@field dir? string|obsidian.Path Base directory for relative links.
 
 ---@alias obsidian.NoteCreationReference obsidian.api.NoteCreationReference
 ---@class obsidian.api.NoteCreationReference
@@ -105,7 +104,7 @@ end
 ---@param opts obsidian.link.FormatLinkOpts
 ---@return string
 M.format_link = function(opts)
-  opts.path = format_path(opts.path, opts.format, opts.dir)
+  opts = vim.tbl_extend("force", opts, { path = format_path(opts.path, opts.format, opts.dir) })
   if opts.style == "markdown" then
     return require("obsidian.builtin").markdown_link(opts)
   elseif opts.style == "wiki" or opts.style == nil then

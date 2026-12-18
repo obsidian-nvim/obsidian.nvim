@@ -10,7 +10,7 @@ local log = require "obsidian.log"
 local uri = require "obsidian.uri"
 local Note = require "obsidian.note"
 local Path = require "obsidian.path"
-local Link = require "obsidian.link"
+local Link = require "obsidian.link.operations"
 local Range = require "obsidian.range"
 local attachment = require "obsidian.attachment"
 local picker = require "obsidian.picker"
@@ -94,7 +94,7 @@ M.unlink = function(bufnr, position)
     return log.warn "No link found under cursor"
   end
   if ref.kind == "wiki" or ref.kind == "markdown" or ref.kind == "autolink" then
-    local display_text = Link.unlink { bufnr = bufnr, ref = ref }
+    local display_text = Link.unlink(bufnr, ref)
     if not display_text then
       return log.warn "Could not determine link display text"
     end
@@ -538,7 +538,7 @@ M.link = function(context, bufnr)
       local note = require("obsidian.note").from_file(path)
       local range = selection_range(viz, bufnr)
       if range then
-        Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = query, dir = source_dir } }
+        Link.replace(bufnr, range, note:format_link { label = query, dir = source_dir })
         require("obsidian.ui").update(bufnr)
       end
     end,
@@ -587,7 +587,7 @@ M.link_new = function(label, context, bufnr)
   end
   vim.api.nvim_buf_call(bufnr, function()
     local note = Note.create { id = label, source_path = vim.api.nvim_buf_get_name(bufnr) }
-    Link.replace { bufnr = bufnr, range = range, text = note:format_link { label = label } }
+    Link.replace(bufnr, range, note:format_link { label = label })
     require("obsidian.ui").update(bufnr)
     -- Save the source so backlinks search can find the new link.
     vim.cmd "silent! write"
@@ -627,7 +627,7 @@ M.extract_note = function(label)
   -- replace selection with link to new note
   local range = selection_range(viz, vim.api.nvim_get_current_buf())
   if range then
-    Link.replace { bufnr = vim.api.nvim_get_current_buf(), range = range, text = note:format_link() }
+    Link.replace(vim.api.nvim_get_current_buf(), range, note:format_link())
     require("obsidian.ui").update(0)
   end
 

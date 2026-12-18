@@ -14,11 +14,25 @@ local operations = require "obsidian.link.operations"
 local M = {
   parse = parser.parse,
   format = parser.format,
-  replace = operations.replace,
-  insert = operations.insert,
-  unlink = operations.unlink,
   _prepare_text = operations._prepare_text,
 }
+
+-- Keep the public table-based calls while internal edits use positional arguments.
+---@param opts { bufnr: integer, range: obsidian.Range, text: string }
+function M.replace(opts)
+  operations.replace(opts.bufnr, opts.range, opts.text)
+end
+
+---@param opts { bufnr: integer, pos: obsidian.Pos, text: string }
+function M.insert(opts)
+  operations.insert(opts.bufnr, opts.pos, opts.text)
+end
+
+---@param opts { bufnr: integer, ref: obsidian.parse.Ref }
+---@return string?
+function M.unlink(opts)
+  return operations.unlink(opts.bufnr, opts.ref)
+end
 
 ---@param path string|obsidian.Path
 ---@return obsidian.Path

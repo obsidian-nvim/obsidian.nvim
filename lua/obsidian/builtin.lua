@@ -3,7 +3,8 @@ local M = {}
 
 ---@class obsidian.link.LinkCreationOpts
 ---@field label? string
----@field path? string|?
+---@field path? string
+---@field dir? string|obsidian.Path Base directory for relative links.
 ---@field anchor? string|obsidian.note.HeaderAnchor
 ---@field block? string|obsidian.note.Block
 ---@field style? obsidian.link.LinkStyleOption
@@ -74,32 +75,24 @@ M.title_id = function(title, dir)
   return candidate
 end
 
----@param anchor obsidian.note.HeaderAnchor
----@return string
-local format_anchor_label = function(anchor)
-  return string.format(" ❯ %s", anchor.header)
+---@param opts obsidian.link.LinkCreationOpts
+---@return string fragment, string label_suffix
+local function link_suffix(opts)
+  if type(opts.anchor) == "table" then
+    return opts.anchor.anchor, " ❯ " .. opts.anchor.header
+  elseif opts.anchor then
+    return opts.anchor, ""
+  elseif type(opts.block) == "table" then
+    local fragment = "#" .. opts.block.id
+    return fragment, fragment
+  end
+  return opts.block or "", ""
 end
 
 ---@param opts obsidian.link.LinkCreationOpts
 ---@return string
 M.wiki_link = function(opts)
-  local anchor = ""
-  local header = ""
-  if opts.anchor then
-    if type(opts.anchor) == "table" then
-      anchor = opts.anchor.anchor
-      header = format_anchor_label(opts.anchor)
-    else
-      anchor = opts.anchor
-    end
-  elseif opts.block then
-    if type(opts.block) == "table" then
-      anchor = "#" .. opts.block.id
-      header = "#" .. opts.block.id
-    else
-      anchor = opts.block
-    end
-  end
+  local anchor, header = link_suffix(opts)
 
   local path = tostring(opts.path or "")
   local label = tostring(opts.label or "")
@@ -117,23 +110,7 @@ end
 ---@param opts obsidian.link.LinkCreationOpts
 ---@return string
 M.markdown_link = function(opts)
-  local anchor = ""
-  local header = ""
-  if opts.anchor then
-    if type(opts.anchor) == "table" then
-      anchor = opts.anchor.anchor
-      header = format_anchor_label(opts.anchor)
-    else
-      anchor = opts.anchor
-    end
-  elseif opts.block then
-    if type(opts.block) == "table" then
-      anchor = "#" .. opts.block.id
-      header = "#" .. opts.block.id
-    else
-      anchor = opts.block
-    end
-  end
+  local anchor, header = link_suffix(opts)
 
   local uri = require "obsidian.uri"
   local path = opts.path and uri.encode(tostring(opts.path), { keep_path_sep = true }) or ""
