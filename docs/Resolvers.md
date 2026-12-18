@@ -162,7 +162,7 @@ The built-in resolver returns link-suggestion hints for the requested range. In 
 ---@alias obsidian.resolver.NotePreviewResult string Markdown documentation.
 ```
 
-The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections when available or parsed from already-loaded contents. Notes served from the cache (see `cache.enabled`) use cached properties and heading-only sections reconstructed from cached headings, so resolving a preview never reads the note from disk.
+The built-in resolver shows the note's path, then a `**title:**` line resolved from the frontmatter `title` (if set) or the first H1, followed by the id, aliases, and tags. It also shows the resolved link and the linked anchor/block when present. The H1 is read from the note's sections or already-loaded contents, falling back to cached heading metadata. Preview resolution never reads the note from disk; `note.sections` is present only when full sections were collected.
 
 Documentation is resolved lazily: completion items carry an opaque `data` payload and the LSP `completionItem/resolve` request renders it through this resolver only for the item a client actually previews. When a custom resolver cancels or fails, the item falls back to the built-in rendering. As with all resolvers, `done` must eventually be called exactly once: the resolve response will never be sent otherwise, and clients that defer item acceptance until resolution (e.g. Neovim's built-in completion) will also not execute the item's command until then.
 

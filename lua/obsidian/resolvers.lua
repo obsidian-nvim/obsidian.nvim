@@ -201,10 +201,9 @@ end
 
 --- Extract a human-readable title for a note from already-loaded state.
 ---
---- Priority: frontmatter `title` metadata, then the first H1 heading, which is
---- read from the note's sections when available (notes built from the cache
---- reconstruct them from the cached headings) and otherwise parsed from
---- already-loaded contents. Returns `nil` when the note has no semantic title.
+--- Priority: frontmatter `title` metadata, then the first H1 heading from full
+--- sections, already-loaded contents, or cached heading metadata. Never loads a
+--- note from disk. Returns `nil` when the note has no semantic title.
 ---
 ---@param note obsidian.Note
 ---@return string|?
@@ -225,10 +224,9 @@ local function note_title(note)
     end
   end
 
-  -- Plain file-scan notes have loaded contents but no parsed sections. Reuse
-  -- the canonical parser for those lines; rawget avoids the lazy disk loader.
-  local contents = rawget(note, "contents")
-  if contents ~= nil then
+  -- Prefer loaded contents over cached metadata without triggering disk I/O.
+  local contents = rawget(note, "contents") or rawget(note, "__contents")
+  if type(contents) == "table" and contents ~= vim.NIL then
     local document = note:parsed_document()
     local sections = require("obsidian.section").parse(contents, {
       start_row = document:body_start_row(),
@@ -239,9 +237,10 @@ local function note_title(note)
         return truncate(section.header, MAX_TITLE_CHARS)
       end
     end
+    return nil
   end
 
-  return nil
+  return rawget(note, "__cached_h1")
 end
 
 --- Render the default note preview.
@@ -257,7 +256,7 @@ M.default_note_preview = function(ctx)
     label = ctx.label,
     anchor = ctx.anchor,
     block = ctx.block,
-    title = title,
+    title = title and truncate(title, MAX_TITLE_CHARS) or nil,
   }
 end
 

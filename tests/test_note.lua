@@ -89,18 +89,39 @@ T["from_cache"]["uses the filename stem when no ID is cached"] = function()
   eq("note", note.id)
 end
 
-T["from_cache"]["reconstructs heading-only sections from cached headings"] = function()
-  local note = M.from_cache(Obsidian.dir / "missing" / "note.md", {
+T["from_cache"]["does not expose incomplete sections from cached headings"] = function()
+  local row = {
     headings = {
       { header = "First H1", anchor = "#first-h1", level = 1, line = 3 },
       { header = "Nested", anchor = "#nested", level = 2, line = 5 },
     },
-  })
+  }
+  local original = vim.deepcopy(row)
+  local note = M.from_cache(Obsidian.dir / "missing" / "note.md", row)
 
-  eq(2, #note.sections)
-  eq("First H1", note.sections[1].header)
-  eq(1, note.sections[1].level)
+  eq(nil, note.sections)
   eq(nil, rawget(note, "contents"))
+  eq(nil, rawget(note, "__contents"))
+  eq(original, row)
+end
+
+T["from_cache"]["does not put partial sections into a buffer note"] = function()
+  local path = tostring(Obsidian.dir / "buffer.md")
+  local bufnr = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(bufnr, path)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "# Fresh heading", "Body" })
+  vim.b[bufnr].note = M.from_cache(path, { headings = { { header = "Old heading", level = 1, line = 1 } } })
+
+  local note = M.from_buffer(bufnr)
+  eq(nil, note.sections)
+  local out = require("obsidian.resolvers").default_note_preview { scope = "lsp.completion", note = note }
+  eq(true, out:find("**title:** Fresh heading", 1, true) ~= nil)
+
+  local parsed = M.from_buffer(bufnr, { collect_sections = true })
+  eq(nil, parsed.sections[1].header)
+  eq("Fresh heading", parsed.sections[2].header)
+  eq(true, parsed.sections[2].range ~= nil and parsed.sections[2].content_range ~= nil)
+  vim.api.nvim_buf_delete(bufnr, { force = true })
 end
 
 T["from_cache"]["serializes edited reserved fields without changing the cache row"] = function()
