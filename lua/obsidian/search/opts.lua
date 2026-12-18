@@ -1,13 +1,12 @@
---- TODO: a bit weird to have these two...
-
----@class obsidian.SearchOpts
+--- Workspace-level search preferences.
+---@class obsidian.search.Policy
 ---
 ---@field sort boolean|?
 ---@field include_templates boolean|?
 ---@field ignore_case boolean|?
----@field default function?
 
----@class obsidian.search.SearchOpts
+--- Concrete flags passed to the file finder or ripgrep.
+---@class obsidian.search.RunOpts
 ---
 ---@field sort_by obsidian.config.SortBy|false|?
 ---@field sort_reversed boolean|?
@@ -31,16 +30,16 @@ local as_tbl = function(self)
   return fields
 end
 
----@param one obsidian.search.SearchOpts|table
----@param other obsidian.search.SearchOpts|table
----@return obsidian.search.SearchOpts
+---@param one obsidian.search.RunOpts|table
+---@param other obsidian.search.RunOpts|table
+---@return obsidian.search.RunOpts
 local merge = function(one, other)
   return vim.tbl_extend("force", as_tbl(one), as_tbl(other))
 end
 
 M._merge = merge
 
----@param opts obsidian.search.SearchOpts
+---@param opts obsidian.search.RunOpts
 ---@param path string
 local add_exclude = function(opts, path)
   if opts.exclude == nil then
@@ -55,11 +54,11 @@ local search_defaults = {
   ignore_case = false,
 }
 
----@param opts obsidian.SearchOpts?
----@param additional_opts obsidian.search.SearchOpts|?
+---@param opts obsidian.search.Policy?
+---@param additional_opts obsidian.search.RunOpts?
 ---@param config obsidian.config.Internal?
 ---
----@return obsidian.search.SearchOpts
+---@return obsidian.search.RunOpts
 ---
 M._prepare = function(opts, additional_opts, config)
   opts = opts or search_defaults

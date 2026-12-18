@@ -1636,13 +1636,20 @@ Note.open = function(self, opts)
   end
 end
 
----@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, timeout: integer?, dir: string|obsidian.Path?, refs: string[]? }?
+---@class obsidian.search.BacklinkOpts
+---@field anchor? string Heading to match.
+---@field block? string Block identifier to match.
+---@field dir? string|obsidian.Path Vault directory to search.
+---@field refs? string[] Explicit references for an unresolved note.
+---@field timeout? integer Synchronous wait in milliseconds. Defaults to 1000.
+
+---@param opts? obsidian.search.BacklinkOpts
 ---@return obsidian.search.BacklinkMatch[]
 Note.backlinks = function(self, opts)
   return search.find_backlinks(self, opts)
 end
 
----@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, dir: string|obsidian.Path?, refs: string[]? }?
+---@param opts obsidian.search.BacklinkOpts?
 ---@param callback fun(matches: obsidian.search.BacklinkMatch[])
 Note.backlinks_async = function(self, opts, callback)
   return search.find_backlinks_async(self, callback, opts)
