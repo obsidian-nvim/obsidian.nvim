@@ -212,9 +212,6 @@ local Note = {}
 ---@field block string
 ---@field section? obsidian.Section the paragraph carrying the block identifier.
 
----@class obsidian.note.FormatLinkOpts : obsidian.link.LinkCreationOpts
----@field dir? string|obsidian.Path Base directory for relative links.
-
 ---@class obsidian.note.RenameMeta
 ---@field count integer Number of reference replacements.
 ---@field path_lookup table<string, boolean> Files with reference replacements.
@@ -1664,7 +1661,7 @@ Note.delete = require("obsidian.note.delete").delete
 
 --- Create a formatted markdown / wiki link for a note.
 ---
----@param opts obsidian.note.FormatLinkOpts?
+---@param opts obsidian.link.LinkCreationOpts?
 ---@return string
 Note.format_link = function(self, opts)
   opts = opts or {}

@@ -482,7 +482,7 @@ function M.apply(bufnr, suggestion, candidate)
     return log.warn "Link suggestion is no longer current"
   end
 
-  require("obsidian.link").replace { bufnr = bufnr, range = range, text = candidate.new_text }
+  require("obsidian.link.operations").replace(bufnr, range, candidate.new_text)
   require("obsidian.ui").update(bufnr)
 end
 

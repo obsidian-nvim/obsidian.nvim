@@ -216,12 +216,6 @@ Fields ~
 
 ------------------------------------------------------------------------------
 Class ~
-{obsidian.note.FormatLinkOpts} : obsidian.link.LinkCreationOpts
-Fields ~
-{dir} `(optional)` `(string|obsidian.Path)` Base directory for relative links.
-
-------------------------------------------------------------------------------
-Class ~
 {obsidian.note.RenameMeta}
 Fields ~
 {count} `(integer)` Number of reference replacements.
@@ -704,7 +698,7 @@ Return ~
 Create a formatted markdown / wiki link for a note.
 
 Parameters ~
-{opts} `(obsidian.note.FormatLinkOpts?)`
+{opts} `(obsidian.link.LinkCreationOpts?)`
 Return ~
 `(string)`
 
