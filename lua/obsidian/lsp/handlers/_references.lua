@@ -1,89 +1,29 @@
 local vim_uri = require("obsidian.compat").uri
-local BufferDocument = require "obsidian.document"
-local Document = require "obsidian.parse.document"
 local Range = require "obsidian.range"
 local api = require "obsidian.api"
 local Workspace = require "obsidian.workspace"
 local Note = require "obsidian.note"
 local search = require "obsidian.search"
-local parse_block_id = require "obsidian.parse.block_id"
-local parse_refs = require "obsidian.parse.refs"
-local header = require "obsidian.parse.header"
 
 ---@param match obsidian.search.BacklinkMatch
 ---@return lsp.Location
-local function backlink_to_lsp_location(match)
+local function backlink_location(match)
   local start_col = match.start or 0
-  local end_col = match["end"] or start_col
   return {
     uri = vim_uri.from_fname(tostring(match.path)),
     range = {
       start = { line = match.line - 1, character = start_col },
-      ["end"] = { line = match.line - 1, character = end_col },
+      ["end"] = { line = match.line - 1, character = match["end"] or start_col },
     },
   }
 end
 
----@param tag_loc obsidian.search.TagLocation
----@return lsp.Location
-local function tag_loc_to_lsp_location(tag_loc)
-  return {
-    uri = vim_uri.from_fname(tostring(tag_loc.path)),
-    range = {
-      start = { line = tag_loc.range.start_row, character = tag_loc.range.start_col },
-      ["end"] = { line = tag_loc.range.end_row, character = tag_loc.range.end_col },
-    },
-  }
-end
-
-local function handle_note_ref(link, callback, request_opts)
-  local ref = assert(parse_refs.parse(link), "failed to parse link")
-  local location = ref.target
-  local anchor_link = ref.anchor
-  local block_link = ref.block
-
-  local opts = { anchor = anchor_link, block = block_link, dir = request_opts.dir }
-
-  local function find_backlinks(note)
-    if note == nil then
-      opts.refs = { location }
-    end
-    search.find_backlinks_async(note, function(backlink_matches)
-      callback(vim.tbl_map(backlink_to_lsp_location, backlink_matches))
-    end, opts)
-  end
-
-  if location == "" and (anchor_link or block_link) then
-    local note = Note.from_buffer(request_opts.bufnr, {
-      collect_anchor_links = anchor_link ~= nil,
-      collect_blocks = block_link ~= nil,
-    })
-    find_backlinks(note)
-  elseif anchor_link or block_link then
-    search.resolve_note_async(location, function(notes)
-      find_backlinks(#notes == 1 and notes[1] or nil)
-    end, {
-      dir = request_opts.dir,
-      buf_dir = request_opts.buf_dir,
-      notes = {
-        collect_anchor_links = anchor_link ~= nil,
-        collect_blocks = block_link ~= nil,
-      },
-    })
-  else
-    find_backlinks(nil)
-  end
-end
-
-local handle_footnote = function(link, callback, opts)
-  local footnotes = require "obsidian.footnotes"
-  local parsed_ref = assert(parse_refs.parse(link), "failed to parse footnote")
-  local id = parsed_ref.target
-
-  local bufnr = opts.bufnr
+---@param bufnr integer
+---@param id string
+---@return lsp.Location[]
+local function footnote_locations(bufnr, id)
   local uri = vim_uri.from_fname(vim.api.nvim_buf_get_name(bufnr))
-
-  local locations = vim.tbl_map(function(ref)
+  return vim.tbl_map(function(ref)
     return {
       uri = uri,
       range = {
@@ -91,116 +31,75 @@ local handle_footnote = function(link, callback, opts)
         ["end"] = { line = ref.lnum - 1, character = ref.end_col },
       },
     }
-  end, footnotes.find_refs(bufnr, id))
-
-  callback(locations)
+  end, require("obsidian.footnotes").find_refs(bufnr, id))
 end
 
-local function handle_tag(tag, callback, opts)
-  search.find_tags_async(tag, function(tag_locs)
-    local lsp_locs = vim.tbl_map(tag_loc_to_lsp_location, tag_locs)
-    callback(lsp_locs)
-  end, { dir = opts.dir, match = "subtree" })
-end
-
-local function collect_current_note(link, link_type, callback, opts)
-  local anchor
-  local block
-
-  if link and link_type == "block_id" then
-    block = link
-  end
-
-  -- Check if cursor is on a header, if so and header parsing is enabled, use that anchor.
-  if Obsidian.opts.backlinks.parse_headers then
-    local line = vim.api.nvim_buf_get_lines(opts.bufnr, opts.position.line, opts.position.line + 1, false)[1] or ""
-    local header_match = header.parse(line)
-    local first_byte = line:find "%S"
-    if header_match and first_byte then
-      local marker = Range.new(opts.position.line, first_byte - 1, opts.position.line, first_byte)
-      if not BufferDocument.get(opts.bufnr):intersects(marker, Document.BODY_EXCLUSIONS) then
-        anchor = header_match.anchor
-      end
-    end
-  end
-
-  local note = Note.from_buffer(opts.bufnr, {
-    collect_anchor_links = anchor ~= nil,
-    collect_blocks = block ~= nil,
-  })
-
-  search.find_backlinks_async(note, function(backlink_matches)
-    callback(nil, vim.tbl_map(backlink_to_lsp_location, backlink_matches))
-  end, { anchor = anchor, block = block, dir = opts.dir })
-end
-
----@param include_tag boolean|?
----@return string|?
----@return obsidian.parse.RefKind|"tag"|"block_id"|?
-local function cursor_ref(include_tag, opts)
-  local link, link_type = api.cursor_link(opts.bufnr, opts.position)
-  if link and link_type then
-    return link, link_type
-  end
-
-  local line = vim.api.nvim_buf_get_lines(opts.bufnr, opts.position.line, opts.position.line + 1, false)[1] or ""
-  local cur_col = opts.position.character
-  local document = BufferDocument.get(opts.bufnr)
-  for _, block in ipairs(parse_block_id.extract(line, { row = opts.position.line, lexical = true })) do
-    if
-      block.range.start_col <= cur_col
-      and cur_col < block.range.end_col
-      and not document:intersects(block.range, Document.BODY_EXCLUSIONS)
-    then
-      return block.raw, "block_id"
-    end
-  end
-
-  if include_tag ~= false then
-    local tag = api.cursor_tag(opts.bufnr, opts.position)
-    if tag then
-      return tag, "tag"
-    end
-  end
-end
-
----@param link string|?
----@param opts { tag: boolean, bufnr: integer|?, position: lsp.Position|?, dir: string|obsidian.Path|?, buf_dir: string|obsidian.Path|? }
+---@param opts { tag?: boolean, bufnr?: integer, position?: lsp.Position }
 ---@param callback fun(_:any, locations: lsp.Location[])
-return function(link, opts, callback)
-  opts.bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
-  opts.position = opts.position
-    or (function()
-      local cursor = vim.api.nvim_win_get_cursor(0)
-      return { line = cursor[1] - 1, character = cursor[2] }
-    end)()
-  local source_path = vim.api.nvim_buf_get_name(opts.bufnr)
-  opts.dir = opts.dir or Workspace.dir(source_path)
-  opts.buf_dir = opts.buf_dir or (source_path ~= "" and vim.fs.dirname(source_path) or nil)
-
-  local link_type
-  if link then
-    local ref = parse_refs.parse(link)
-    link_type = ref and ref.kind or nil
-  else
-    link, link_type = cursor_ref(opts.tag, opts)
+return function(opts, callback)
+  local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
+  local position = opts.position
+  if not position then
+    local cursor = vim.api.nvim_win_get_cursor(0)
+    position = { line = cursor[1] - 1, character = cursor[2] }
+  end
+  local source = vim.api.nvim_buf_get_name(bufnr)
+  local dir = Workspace.dir(source)
+  local ref = api.cursor_ref(bufnr, position)
+  if ref and ref.kind == "footnote" then
+    return callback(nil, footnote_locations(bufnr, ref.target))
   end
 
-  local wrapped_callback = function(locations)
-    callback(nil, locations)
+  local function done(matches)
+    callback(nil, vim.tbl_map(backlink_location, matches))
   end
 
-  if not link then
-    return collect_current_note(nil, nil, callback, opts)
+  if ref and (ref.kind == "wiki" or ref.kind == "markdown") then
+    local query = { anchor = ref.anchor, block = ref.block, dir = dir }
+    local function backlinks(note)
+      if not note then
+        query.refs = { ref.target }
+      end
+      search.find_backlinks_async(note, done, query)
+    end
+
+    -- Only headings need an index for matching nested and standalone anchors.
+    -- Block backlinks match the ID directly, including unresolved references.
+    local load = { collect_anchor_links = ref.anchor ~= nil }
+    if not ref.anchor and not ref.block then
+      backlinks(nil)
+    elseif ref.target == "" then
+      backlinks(Note.from_buffer(bufnr, load))
+    else
+      search.resolve_note_async(ref.target, function(notes)
+        backlinks(#notes == 1 and notes[1] or nil)
+      end, { dir = dir, buf_dir = source ~= "" and vim.fs.dirname(source) or nil, notes = load })
+    end
+    return
   end
 
-  if link_type == "markdown" or link_type == "wiki" then
-    handle_note_ref(link, wrapped_callback, opts)
-  elseif link_type == "footnote" then
-    handle_footnote(link, wrapped_callback, opts)
-  elseif link_type == "tag" then
-    handle_tag(link, wrapped_callback, opts)
-  else -- block id is handled here
-    collect_current_note(link, link_type, callback, opts)
+  local block = not ref and api.cursor_block(bufnr, position) or nil
+  if not ref and not block and opts.tag ~= false then
+    local tag = api.cursor_tag(bufnr, position)
+    if tag then
+      search.find_tags_async(tag, function(locations)
+        callback(
+          nil,
+          vim.tbl_map(function(location)
+            return { uri = vim_uri.from_fname(tostring(location.path)), range = Range.to_lsp(location.range, "utf-8") }
+          end, locations)
+        )
+      end, { dir = dir, match = "subtree" })
+      return
+    end
   end
+
+  local heading = not block and Obsidian.opts.backlinks.parse_headers and api.cursor_heading(bufnr, position.line)
+    or nil
+  local note = Note.from_buffer(bufnr, { collect_anchor_links = heading ~= nil })
+  search.find_backlinks_async(
+    note,
+    done,
+    { anchor = heading and heading.anchor, block = block and block.raw, dir = dir }
+  )
 end

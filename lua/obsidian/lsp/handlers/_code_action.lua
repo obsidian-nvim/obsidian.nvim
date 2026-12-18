@@ -153,7 +153,8 @@ local default_actions = {
     title = "Remove link under cursor",
     cond = function(_, params)
       local bufnr, position = resolve_position(params)
-      local link_type = select(2, require("obsidian.api").cursor_link(bufnr, position))
+      local ref = require("obsidian.api").cursor_ref(bufnr, position)
+      local link_type = ref and ref.kind
       -- TODO: trigger for footnote refs, and prompt to delete footnote entry
       return link_type == "wiki" or link_type == "markdown" or link_type == "autolink"
     end,

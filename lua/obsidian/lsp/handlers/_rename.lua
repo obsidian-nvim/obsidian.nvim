@@ -1,9 +1,7 @@
 local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
-local Document = require "obsidian.parse.document"
 local api = require "obsidian.api"
 local header = require "obsidian.parse.header"
-local parse_block_id = require "obsidian.parse.block_id"
 local tags = require "obsidian.tag"
 local util = require "obsidian.util.rename"
 
@@ -91,10 +89,9 @@ end
 ---@return obsidian.lsp.RenameTarget|?
 M.target_at = function(bufnr, position)
   local row, cur_col = position.line, position.character
-  local line = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1] or ""
   local document = BufferDocument.get(bufnr)
 
-  local _, _, _, ref = api.cursor_link(bufnr, position)
+  local ref = api.cursor_ref(bufnr, position)
   if ref then
     return link_target(ref)
   end
@@ -112,19 +109,14 @@ M.target_at = function(bufnr, position)
     end
   end
 
-  for _, block in ipairs(parse_block_id.extract(line, { row = row, lexical = true })) do
-    if
-      block.range.start_col <= cur_col
-      and cur_col < block.range.end_col
-      and not document:intersects(block.range, Document.BODY_EXCLUSIONS)
-    then
-      return {
-        kind = "block",
-        value = block.raw:sub(2),
-        placeholder = block.raw:sub(2),
-        range = util.range(row, block.range.start_col + 1, block.range.end_col),
-      }
-    end
+  local block = api.cursor_block(bufnr, position)
+  if block then
+    return {
+      kind = "block",
+      value = block.raw:sub(2),
+      placeholder = block.raw:sub(2),
+      range = util.range(row, block.range.start_col + 1, block.range.end_col),
+    }
   end
 
   for _, heading in ipairs(require("obsidian.header").headings(bufnr)) do

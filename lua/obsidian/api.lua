@@ -154,14 +154,11 @@ M.get_active_window_cursor_location = function()
   return location
 end
 
----Return the full link under a cursor position.
----@param bufnr integer|?
----@param position lsp.Position|? 0-indexed; defaults to the active window cursor.
----@return string? link
----@return obsidian.parse.RefKind? link_type
----@return [integer, integer]? range
+---Return the parsed reference, including the embed marker and its source range.
+---@param bufnr? integer
+---@param position? lsp.Position
 ---@return obsidian.parse.Ref?
-M.cursor_link = function(bufnr, position)
+M.cursor_ref = function(bufnr, position)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
   local row, cur_col
   if position then
@@ -173,11 +170,41 @@ M.cursor_link = function(bufnr, position)
   local document = BufferDocument.get(bufnr)
   for _, ref in ipairs(parse_refs.on_row(document, row)) do
     if ref.range.start_col <= cur_col and cur_col < ref.range.end_col then
-      local link_type = ref.kind
-      local link = ref.embed and ref.raw:sub(2) or ref.raw
-      local start_col = ref.range.start_col + (ref.embed and 2 or 1)
-      return link, link_type, { start_col, ref.range.end_col }, ref
+      return ref
     end
+  end
+end
+
+---Return the link without the embed marker, with 1-based inclusive columns.
+---@param bufnr? integer
+---@param position? lsp.Position
+---@return string? link
+---@return obsidian.parse.RefKind? link_type
+---@return [integer, integer]? range
+---@return obsidian.parse.Ref?
+M.cursor_link = function(bufnr, position)
+  local ref = M.cursor_ref(bufnr, position)
+  if ref then
+    local link = ref.embed and ref.raw:sub(2) or ref.raw
+    local start_col = ref.range.start_col + (ref.embed and 2 or 1)
+    return link, ref.kind, { start_col, ref.range.end_col }, ref
+  end
+end
+
+---@param bufnr integer
+---@param position lsp.Position
+---@return obsidian.parse.line.Match?
+M.cursor_block = function(bufnr, position)
+  local document = BufferDocument.get(bufnr)
+  local line = document.lines[position.line + 1] or ""
+  local block = require("obsidian.parse.block_id").extract(line, { row = position.line, lexical = true })[1]
+  if
+    block
+    and block.range.start_col <= position.character
+    and position.character < block.range.end_col
+    and not document:intersects(block.range, Document.BODY_EXCLUSIONS)
+  then
+    return block
   end
 end
 
@@ -225,16 +252,19 @@ M.cursor_tag = function(bufnr, position)
 end
 
 --- Get the heading under the cursor, if there is one.
+---@param bufnr? integer
+---@param row? integer Zero-based row.
 ---@return { header: string, level: integer, anchor: string }|?
-M.cursor_heading = function()
-  local line = vim.api.nvim_get_current_line()
+M.cursor_heading = function(bufnr, row)
+  local document = BufferDocument.get(bufnr or 0)
+  row = row or vim.api.nvim_win_get_cursor(0)[1] - 1
+  local line = document.lines[row + 1] or ""
   local first_byte = line:find "%S"
   if first_byte == nil then
     return nil
   end
-  local row = vim.api.nvim_win_get_cursor(0)[1] - 1
   local marker = Range.new(row, first_byte - 1, row, first_byte)
-  if BufferDocument.get(0):intersects(marker, Document.BODY_EXCLUSIONS) then
+  if document:intersects(marker, Document.BODY_EXCLUSIONS) then
     return nil
   end
   return header.parse(line)
