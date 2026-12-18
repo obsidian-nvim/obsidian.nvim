@@ -142,7 +142,7 @@ M.validate = function(note, new_name, opts)
 end
 
 ---@param path_pairs { old_path: string, new_path: string }[]
----@param opts? { include_file_rename: boolean|?, include_stem_refs: boolean|?, dir: string|obsidian.Path|? }
+---@param opts? obsidian.note.RenameOpts
 ---@param callback fun(edit: lsp.WorkspaceEdit|nil, meta: obsidian.note.RenameMeta)
 M.build_edit_for_paths = function(path_pairs, opts, callback)
   opts = opts or {}
@@ -269,16 +269,7 @@ M.build_edit = function(note, new_name, opts, callback)
   local old_path = opts.old_path or tostring(assert(note.path, "note path is required"))
   local new_path = opts.new_path or (vim.fs.joinpath(vim.fs.dirname(old_path), new_name) .. ".md")
 
-  M.build_edit_for_paths({
-    {
-      old_path = old_path,
-      new_path = new_path,
-    },
-  }, {
-    include_file_rename = opts.include_file_rename,
-    include_stem_refs = opts.include_stem_refs,
-    dir = opts.dir,
-  }, callback)
+  M.build_edit_for_paths({ { old_path = old_path, new_path = new_path } }, opts, callback)
 end
 
 ---@param note obsidian.Note
@@ -360,7 +351,7 @@ M.rename = function(note, new_name, opts, callback)
 
   M.build_edit(note, new_name, opts, function(edit, meta)
     if opts.apply ~= false and edit then
-      vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+      vim.lsp.util.apply_workspace_edit(edit, "utf-8")
     end
 
     if callback then

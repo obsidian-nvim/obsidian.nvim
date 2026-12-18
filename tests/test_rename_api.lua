@@ -11,7 +11,7 @@ local function open(contents)
 end
 
 T["block.rename applies by default"] = function()
-  local files = open { ["a.md"] = "text ^old", ["b.md"] = "[[a#^old]]" }
+  local files = open { ["a.md"] = "é🙂 ^old", ["b.md"] = "é🙂 [[a#^old]]" }
 
   eq(
     true,
@@ -19,8 +19,8 @@ T["block.rename applies by default"] = function()
   )
   child.cmd "silent! wall"
 
-  eq({ "text ^new" }, h.read(files["a.md"]))
-  eq({ "[[a#^new]]" }, h.read(files["b.md"]))
+  eq({ "é🙂 ^new" }, h.read(files["a.md"]))
+  eq({ "é🙂 [[a#^new]]" }, h.read(files["b.md"]))
 end
 
 T["header.rename with apply false returns the edit only"] = function()
@@ -38,7 +38,7 @@ T["header.rename with apply false returns the edit only"] = function()
 end
 
 T["header.rename applies by default"] = function()
-  local files = open { ["a.md"] = "# Old\n\nsee [[#Old]]" }
+  local files = open { ["a.md"] = "# Old\n\nsee [[#Old]]", ["b.md"] = "é🙂 [[a#Old]]" }
 
   eq(
     true,
@@ -47,12 +47,13 @@ T["header.rename applies by default"] = function()
   child.cmd "silent! wall"
 
   eq({ "# New", "", "see [[#New]]" }, h.read(files["a.md"]))
+  eq({ "é🙂 [[a#New]]" }, h.read(files["b.md"]))
 end
 
 T["tag.rename applies across the vault"] = function()
   local files = open {
     ["a.md"] = "---\ntags:\n  - old\n---\n#old #old/sub",
-    ["b.md"] = "#old",
+    ["b.md"] = "é🙂 #old",
   }
 
   eq(
@@ -62,11 +63,11 @@ T["tag.rename applies across the vault"] = function()
   child.cmd "silent! wall"
 
   eq({ "---", "tags:", "  - fresh", "---", "#fresh #fresh/sub" }, h.read(files["a.md"]))
-  eq({ "#fresh" }, h.read(files["b.md"]))
+  eq({ "é🙂 #fresh" }, h.read(files["b.md"]))
 end
 
 T["footnotes.rename applies by default"] = function()
-  local files = open { ["a.md"] = "text[^1]\n\n[^1]: note" }
+  local files = open { ["a.md"] = "é🙂 [^1]\n\n[^1]: note" }
 
   eq(
     true,
@@ -74,7 +75,55 @@ T["footnotes.rename applies by default"] = function()
   )
   child.cmd "silent! wall"
 
-  eq({ "text[^src]", "", "[^src]: note" }, h.read(files["a.md"]))
+  eq({ "é🙂 [^src]", "", "[^src]: note" }, h.read(files["a.md"]))
+end
+
+T["returned rename edits use UTF-8 byte offsets"] = function()
+  open { ["a.md"] = "é🙂 [^old]" }
+  local result = h.child_await(
+    child,
+    [[
+    require("obsidian.footnotes").rename(0, "old", "new", { apply = false }, function(err, edit)
+      assert(not err and edit)
+      local change = edit.documentChanges[1].edits[1]
+      done({ start = change.range.start.character, finish = change.range["end"].character })
+    end)
+  ]]
+  )
+  eq({ start = #"é🙂 [^", finish = #"é🙂 [^old" }, result)
+  eq({ "é🙂 [^old]" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+end
+
+T["note and attachment renames update links after multibyte text"] = function()
+  local files = open { ["a.md"] = "é🙂 [[target]] and [[image.png]]", ["target.md"] = "target" }
+  h.write("image", child.Obsidian.dir / "image.png")
+
+  eq(
+    true,
+    h.child_await(
+      child,
+      [[
+    local note = require("obsidian.note").from_file(Obsidian.dir / "target.md")
+    note:rename("renamed", { update_buffers = false }, function(err) done(err or true) end)
+  ]]
+    )
+  )
+  child.cmd "silent! wall"
+  eq({ "é🙂 [[renamed]] and [[image.png]]" }, h.read(files["a.md"]))
+
+  eq(
+    true,
+    h.child_await(
+      child,
+      [[
+    require("obsidian.attachment").rename("image.png", "new.png", function(err)
+      done(err or true)
+    end)
+  ]]
+    )
+  )
+  child.cmd "silent! wall"
+  eq({ "é🙂 [[renamed]] and [[new.png]]" }, h.read(files["a.md"]))
 end
 
 T["rename without callback and apply false is refused"] = function()

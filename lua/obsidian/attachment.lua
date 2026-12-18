@@ -643,7 +643,7 @@ end
 --- Rename an attachment and update references that resolve to it.
 ---@param src string Attachment reference or path.
 ---@param new_name string New basename. The old extension is retained when omitted.
----@param opts obsidian.attachment.RenameOpts|?
+---@param opts? obsidian.attachment.RenameOpts
 ---@param callback? fun(err: string?, edit: lsp.WorkspaceEdit?, meta: obsidian.attachment.RenameMeta?)
 M.rename = function(src, new_name, opts, callback)
   return require("obsidian.attachment.rename").rename(src, new_name, opts, callback)

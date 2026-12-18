@@ -32,8 +32,8 @@ return function(params, handler, _)
     end)
   end
 
-  if target.kind == "note" and target.ref then
-    search.resolve_note_async(target.ref.target, function(notes)
+  if target.kind == "note" then
+    search.resolve_note_async(target.value, function(notes)
       -- TODO: pick note
       if vim.tbl_isempty(notes) then
         handler(nil, nil)
@@ -47,20 +47,15 @@ return function(params, handler, _)
     end
     local opts = { apply = false }
     if target.kind == "block" then
-      require("obsidian.block").rename(bufnr, target.id --[[@as string]], new_name, opts, done)
+      require("obsidian.block").rename(bufnr, target.value, new_name, opts, done)
     elseif target.kind == "heading" then
-      require("obsidian.header").rename(bufnr, target.anchor --[[@as string]], new_name, opts, done)
+      require("obsidian.header").rename(bufnr, target.value, new_name, opts, done)
     elseif target.kind == "footnote" then
-      require("obsidian.footnotes").rename(bufnr, target.id --[[@as string]], new_name, opts, done)
+      require("obsidian.footnotes").rename(bufnr, target.value, new_name, opts, done)
     elseif target.kind == "tag" then
-      require("obsidian.tag").rename(target.id --[[@as string]], new_name, { apply = false, dir = workspace_dir }, done)
+      require("obsidian.tag").rename(target.value, new_name, { apply = false, dir = workspace_dir }, done)
     elseif target.kind == "attachment" then
-      require("obsidian.attachment").rename(
-        target.ref and target.ref.target or "",
-        new_name,
-        { apply = false, filename = source_path },
-        done
-      )
+      require("obsidian.attachment").rename(target.value, new_name, { apply = false, filename = source_path }, done)
     end
   end
 end

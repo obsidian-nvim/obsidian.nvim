@@ -15,9 +15,9 @@ local search = require "obsidian.search"
 ---@field row integer
 ---@field ref obsidian.parse.Ref
 
----@class obsidian.rename.Opts
+---@class (exact) obsidian.rename.Opts
 ---@field apply? boolean Apply the workspace edit. Defaults to true.
----@field offset_encoding? "utf-8"|"utf-16"|"utf-32" Offset encoding used when applying. Defaults to `"utf-8"`.
+---@field dir? string|obsidian.Path Directory searched for tags. Defaults to the current workspace.
 
 ---@alias obsidian.rename.Callback fun(err: string|?, edit: lsp.WorkspaceEdit|?)
 
@@ -79,13 +79,11 @@ end
 
 ---@param file_edits obsidian.rename.FileEdits
 ---@param path string
----@param row integer
----@param start_col integer
----@param end_col integer
+---@param range lsp.Range
 ---@param text string
-M.add_edit = function(file_edits, path, row, start_col, end_col, text)
+M.add_edit = function(file_edits, path, range, text)
   file_edits[path] = file_edits[path] or {}
-  table.insert(file_edits[path], { range = M.range(row, start_col, end_col), newText = text })
+  table.insert(file_edits[path], { range = range, newText = text })
 end
 
 --- One `WorkspaceEdit`: identical ranges deduplicated, edits sorted last to first.
@@ -157,10 +155,10 @@ end
 
 --- `(opts, callback)` of a rename: `opts` may be the callback itself. Returns nil when
 --- `apply = false` comes without a callback, since the edit would be lost.
----@param opts obsidian.rename.Opts|obsidian.rename.Callback|?
----@param callback obsidian.rename.Callback|?
----@return any opts The rename opts; `any` so that callers can assign it to their own subclass of `obsidian.rename.Opts`.
----@return obsidian.rename.Callback|? callback
+---@param opts? obsidian.rename.Opts|obsidian.rename.Callback
+---@param callback? obsidian.rename.Callback
+---@return obsidian.rename.Opts? opts
+---@return obsidian.rename.Callback? callback
 M.args = function(opts, callback)
   if type(opts) == "function" then
     return {}, opts
@@ -188,7 +186,7 @@ end
 ---@param edit lsp.WorkspaceEdit|?
 M.finish = function(opts, callback, edit)
   if opts.apply ~= false and edit then
-    vim.lsp.util.apply_workspace_edit(edit, opts.offset_encoding or "utf-8")
+    vim.lsp.util.apply_workspace_edit(edit, "utf-8")
   end
   if callback then
     callback(nil, edit)

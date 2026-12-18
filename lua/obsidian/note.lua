@@ -229,7 +229,6 @@ local Note = {}
 ---@field apply? boolean Apply the workspace edit directly. Defaults to true.
 ---@field update_buffers? boolean Update the note object/frontmatter and reload buffers after applying. Defaults to true.
 ---@field check_unique? boolean Check whether `new_name` conflicts with existing note ids/stems. Defaults to true.
----@field offset_encoding? "utf-8"|"utf-16"|"utf-32" Offset encoding used when applying edits directly. Defaults to `"utf-8"`.
 
 local load_contents = function(note)
   local path = rawget(note, "path")

@@ -189,15 +189,13 @@ M.pick = function(bufnr)
   end)
 end
 
----@class obsidian.footnote.RenameOpts : obsidian.rename.Opts
-
 --- Rewrite a footnote name in its definition and every reference. Footnotes are
 --- scoped to their note, so only the buffer is touched.
 ---@param bufnr integer Buffer of the note; 0 for the current one.
 ---@param old_id string Footnote name, with or without `^`.
 ---@param new_id string
----@param opts obsidian.footnote.RenameOpts|obsidian.rename.Callback|?
----@param callback obsidian.rename.Callback|?
+---@param opts? obsidian.rename.Opts|obsidian.rename.Callback
+---@param callback? obsidian.rename.Callback
 M.rename = function(bufnr, old_id, new_id, opts, callback)
   local util = require "obsidian.util.rename"
   opts, callback = util.args(opts, callback)
@@ -225,7 +223,12 @@ M.rename = function(bufnr, old_id, new_id, opts, callback)
   local file_edits = {}
   local path = util.path_key(vim.api.nvim_buf_get_name(bufnr))
   for _, occurrence in ipairs(M.find_refs(bufnr, old_id)) do
-    util.add_edit(file_edits, path, occurrence.lnum - 1, occurrence.start_col + 2, occurrence.end_col - 1, new_id)
+    util.add_edit(
+      file_edits,
+      path,
+      util.range(occurrence.lnum - 1, occurrence.start_col + 2, occurrence.end_col - 1),
+      new_id
+    )
   end
   util.finish(opts, callback, util.to_workspace_edit(file_edits))
 end
