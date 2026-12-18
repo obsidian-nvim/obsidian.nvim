@@ -84,6 +84,18 @@ T["follow wiki links to block IDs on list items"] = function()
   eq({ 2, 0 }, child.api.nvim_win_get_cursor(0))
 end
 
+T["only the matching section is returned for ambiguous notes"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["target.md"] = "# Other",
+    ["sub/target.md"] = "# Parent\n## Child\ncontent",
+    ["sub/source.md"] = "[[target#Parent#Child]]",
+  })
+  child.cmd("edit " .. files["sub/source.md"])
+  child.lua "vim.lsp.buf.definition()"
+  h.child_wait_for_buf_name(child, files["sub/target.md"])
+  eq({ 2, 0 }, child.api.nvim_win_get_cursor(0))
+end
+
 T["follow CommonMark URI autolinks"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["referencer.md"] = "See <https://example.org/path>.",

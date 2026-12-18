@@ -66,23 +66,13 @@ local function bookmark_to_picker_entry(bookmark)
     entry.filename = path
   end
 
-  if bookmark.subpath and path and vim.uv.fs_stat(path) ~= nil then
-    local ok, note = pcall(Note.from_file, path)
+  if bookmark.subpath and vim.startswith(bookmark.subpath, "#") and path and vim.uv.fs_stat(path) ~= nil then
+    local ok, note = pcall(Note.from_file, path, Note._fragment_opts(bookmark.subpath))
     if ok and note then
       ---@cast note -string
-      ---@type obsidian.Section|?
-      local section
-      if vim.startswith(bookmark.subpath, "#^") then
-        local block = note:resolve_block(bookmark.subpath:sub(2))
-        section = block and block.section
-        entry.lnum = section and section.range.start_row + 1 or (block and block.line or nil)
-      elseif vim.startswith(bookmark.subpath, "#") then
-        local anchor = note:resolve_anchor_link(bookmark.subpath)
-        section = anchor and anchor.section
-        entry.lnum = section and section.range.start_row + 1 or (anchor and anchor.line or nil)
-      end
-
+      local section = note:resolve_section(bookmark.subpath)
       if section then
+        entry.lnum = section.range.start_row + 1
         entry.range = section.range
       end
     else

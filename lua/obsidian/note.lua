@@ -17,6 +17,7 @@ local util = require "obsidian.util"
 local uri = require "obsidian.uri"
 local header_parser = require "obsidian.parse.header"
 local block_ids = require "obsidian.parse.block_id"
+local link_parser = require "obsidian.link.parser"
 local fs = require "obsidian.fs"
 local text_insertion = require "obsidian.util.text_insertion"
 local api = require "obsidian.api"
@@ -773,52 +774,10 @@ Note.uri = function(self)
   return vim_uri.from_fname(tostring(self.path))
 end
 
----@param opts { block: string|?, anchor: string|?, range: lsp.Range|obsidian.Range|? }|?
+---@param range? obsidian.Range
 ---@return lsp.Location
-Note._location = function(self, opts)
-  opts = opts or {}
-
-  if (opts.range and opts.block) or (opts.range and opts.anchor) then
-    error "can not pass both range and an block/anhor link to Note:_location()"
-  end
-
-  -- The full section the link points at: jumps land at its start and the
-  -- whole range gets a blink highlight, like the Obsidian app.
-  ---@type obsidian.Section|?
-  local section
-  if opts.block then
-    local block_match = self:resolve_block(opts.block)
-    section = block_match and block_match.section
-  elseif opts.anchor then
-    local anchor_match = self:resolve_anchor_link(opts.anchor)
-    section = anchor_match and anchor_match.section
-  end
-
-  ---@type lsp.Range
-  local range
-  if opts.range then
-    if opts.range.start_row then
-      local obsidian_range = opts.range
-      ---@cast obsidian_range obsidian.Range
-      range = Range.to_lsp(obsidian_range, "utf-8")
-    else
-      local lsp_range = opts.range
-      ---@cast lsp_range lsp.Range
-      range = lsp_range
-    end
-  elseif section then
-    range = Range.to_lsp(section.range, "utf-8")
-  else
-    range = {
-      start = { line = 0, character = 0 },
-      ["end"] = { line = 0, character = 0 },
-    }
-  end
-
-  return {
-    uri = self:uri(),
-    range = range,
-  }
+Note._location = function(self, range)
+  return { uri = self:uri(), range = Range.to_lsp(range or Range.new(0, 0, 0, 0), "utf-8") }
 end
 
 --- Get a list of all of the different string that can identify this note via references,
@@ -1580,6 +1539,37 @@ Note.resolve_block = function(self, block_id)
   return blocks[block_id]
 end
 
+--- Load only the index needed by this destination, using the same snapshot as the note.
+---@param fragment? string
+---@return obsidian.note.LoadOpts
+Note._fragment_opts = function(fragment)
+  if not fragment then
+    return {}
+  elseif vim.startswith(fragment, "#^") then
+    return { collect_blocks = true }
+  end
+  return { collect_anchor_links = true }
+end
+
+---@param note obsidian.Note
+---@param fragment string
+---@return obsidian.note.HeaderAnchor|obsidian.note.Block|nil
+---@private
+local function resolve_fragment(note, fragment)
+  if vim.startswith(fragment, "#^") then
+    return note:resolve_block(fragment)
+  end
+  return note:resolve_anchor_link(fragment)
+end
+
+--- Resolve a `#Heading`, `#Parent#Child` or `#^block` fragment to its full extent.
+---@param fragment string
+---@return obsidian.Section?
+Note.resolve_section = function(self, fragment)
+  local target = resolve_fragment(self, fragment)
+  return target and target.section
+end
+
 --- Open a note in a buffer.
 ---
 ---@param opts { line: integer|?, col: integer|?, anchor: string|?, block: string|?, open_strategy: obsidian.config.OpenStrategy|?, sync: boolean|?, callback: fun(bufnr: integer)|? }|?
@@ -1591,23 +1581,21 @@ Note.open = function(self, opts)
     local opened_note = self
     if opts.anchor or opts.block then
       -- Resolve against the current source, not anchors cached before an edit.
+      local fragment = opts.block and link_parser.format("", nil, opts.block) or link_parser.format("", opts.anchor)
+      local load_opts = Note._fragment_opts(fragment)
       local current = self
       for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
         if vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_get_name(bufnr) == tostring(self.path) then
-          current = Note.from_buffer(bufnr, { collect_anchor_links = true, collect_blocks = true })
+          current = Note.from_buffer(bufnr, load_opts)
           break
         end
       end
       if current == self then
-        current = Note.from_file(self.path, { collect_anchor_links = true, collect_blocks = true })
+        current = Note.from_file(self.path, load_opts)
       end
       opened_note = current
-      local target
-      if opts.block then
-        target = current:resolve_block(opts.block)
-      else
-        target = current:resolve_anchor_link(opts.anchor)
-      end
+      -- Opening by ID lands on the marker, which may follow the paragraph.
+      local target = resolve_fragment(current, fragment)
       if target then
         line = target.line
       else

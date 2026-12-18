@@ -51,18 +51,22 @@ end
 ---@param link string?
 ---@param opts { open_strategy: obsidian.config.OpenStrategy |? } |?
 M.follow_link = function(link, opts)
-  opts = opts and opts or {}
-  local range
-  if not link then
-    local cursor_link = { api.cursor_link() }
-    link, range = cursor_link[1], cursor_link[3]
+  opts = opts or {}
+  local ref, source_bufnr
+  if link then
+    ref = require("obsidian.parse.refs").parse(link)
+  else
+    source_bufnr = vim.api.nvim_get_current_buf()
+    ref = api.cursor_ref(source_bufnr)
   end
-
-  if not link then
+  if not ref then
     return log.warn "No link found under cursor"
   end
 
-  require("obsidian.lsp.handlers._definition").follow_link(link, function(_, locations)
+  require("obsidian.lsp.handlers._definition").follow_link(ref, function(_, locations)
+    if #locations == 0 then
+      return
+    end
     local items = vim.lsp.util.locations_to_items(locations, "utf-8")
     local cmd = opts.open_strategy or api.get_open_strategy(Obsidian.opts.open_notes_in)
     if #items == 1 then
@@ -78,7 +82,7 @@ M.follow_link = function(link, opts)
         end
       end)
     end
-  end, { range = range })
+  end, source_bufnr)
 end
 
 ---Replace the wiki or Markdown link under the cursor with its display text.

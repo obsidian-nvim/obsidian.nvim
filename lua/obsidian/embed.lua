@@ -198,19 +198,15 @@ local function resolve_context(match, buf, source_dir)
     return nil
   end
 
-  local note_opts = { max_lines = MAX_NOTE_LINES }
-  if fragment then
-    if vim.startswith(fragment, "^") then
-      note_opts.collect_blocks = true
-    else
-      note_opts.collect_anchor_links = true
-    end
-  end
+  local Note = require "obsidian.note"
+  local subpath = fragment and "#" .. fragment or nil
+  local note_opts = Note._fragment_opts(subpath)
+  note_opts.max_lines = MAX_NOTE_LINES
 
   ---@type obsidian.Note|nil
   local note
   if target == "" then
-    local ok, result = pcall(require("obsidian.note").from_buffer, buf, note_opts)
+    local ok, result = pcall(Note.from_buffer, buf, note_opts)
     if not ok then
       return nil
     end
@@ -224,31 +220,18 @@ local function resolve_context(match, buf, source_dir)
   end
   ---@cast note -nil
 
-  ---@type obsidian.Range|nil
-  local range
+  local section = subpath and note:resolve_section(subpath) or nil
   ---@type "heading"|"block"|nil
   local missing_fragment
-  if fragment then
-    if vim.startswith(fragment, "^") then
-      local block = note:resolve_block(fragment)
-      range = block and block.section and block.section.range or nil
-      if not range then
-        missing_fragment = "block"
-      end
-    else
-      local anchor = note:resolve_anchor_link(fragment)
-      range = anchor and anchor.section and anchor.section.range or nil
-      if not range then
-        missing_fragment = "heading"
-      end
-    end
+  if fragment and not section then
+    missing_fragment = vim.startswith(fragment, "^") and "block" or "heading"
   end
 
   return {
     path = note.path and normalize(tostring(note.path)) or nil,
     note = note,
     fragment = fragment,
-    range = range,
+    range = section and section.range,
     missing_fragment = missing_fragment,
   }
 end
