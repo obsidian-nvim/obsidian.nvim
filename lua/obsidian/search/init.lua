@@ -121,7 +121,7 @@ end
 ---
 ---@param dir string|obsidian.Path?
 ---@param term string|string[]
----@param opts obsidian.search.SearchOpts|?
+---@param opts obsidian.search.RunOpts?
 ---@param on_match fun(match: obsidian.search.ripgrep.MatchData)
 ---@param on_exit fun(exit_code: integer)|?
 ---@return vim.SystemObj handle
@@ -145,7 +145,7 @@ end
 ---
 ---@param dir string|obsidian.Path?
 ---@param term string?
----@param opts obsidian.search.SearchOpts|?
+---@param opts obsidian.search.RunOpts?
 ---@param on_match fun(path: string)
 ---@param on_exit fun(exit_code: integer)|?
 ---@return fun() cancel
@@ -245,11 +245,10 @@ end
 
 ---@param term string
 ---@param dir string|obsidian.Path?
----@param search_opts obsidian.SearchOpts
+---@param search_opts obsidian.search.Policy?
 ---@param workspace_opts obsidian.config.Internal
----@param callback fun(path: obsidian.Path)
 ---@param exit_callback fun(paths: obsidian.Path[])
-local _search_async = function(term, dir, search_opts, workspace_opts, callback, exit_callback)
+local _search_async = function(term, dir, search_opts, workspace_opts, exit_callback)
   local found = {}
   local result = {}
   local cmds_done = 0
@@ -259,7 +258,6 @@ local _search_async = function(term, dir, search_opts, workspace_opts, callback,
     if not found[key] then
       found[key] = true
       result[#result + 1] = path
-      callback(path)
     end
   end
 
@@ -291,21 +289,24 @@ local _search_async = function(term, dir, search_opts, workspace_opts, callback,
   M.find_async(dir, term, Opts._prepare(nil, { ignore_case = true }, workspace_opts), on_find_match, on_exit)
 end
 
+---@class obsidian.search.FindNotesOpts
+---@field notes? obsidian.note.LoadOpts
+---@field search? obsidian.search.Policy
+---@field dir? string|obsidian.Path
+---@field timeout? integer Synchronous wait in milliseconds.
+
 --- An async version of `find_notes()` using coroutines.
 ---
 ---@param term string The term to search for
 ---@param callback fun(notes: obsidian.Note[])
----@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|? }|?
+---@param opts? obsidian.search.FindNotesOpts
 M.find_notes_async = function(term, callback, opts)
   callback = vim.schedule_wrap(callback)
   async.run(function()
     opts = opts or {}
-    opts.notes = opts.notes or {}
     local dir = opts.dir or Workspace.dir()
     local workspace_opts = Workspace.options(Workspace.find(dir))
-    if not opts.notes.max_lines then
-      opts.notes.max_lines = workspace_opts.search.max_lines
-    end
+    local load_opts = vim.tbl_extend("keep", opts.notes or {}, { max_lines = workspace_opts.search.max_lines })
 
     local Note = require "obsidian.note"
 
@@ -317,9 +318,9 @@ M.find_notes_async = function(term, callback, opts)
     local notes = {}
 
     -- Awaitable wrapper for loading a single note from path
-    ---@param path string
+    ---@param path obsidian.Path
     local function load_note_async(path)
-      local ok, res = pcall(Note.from_file, path, opts.notes)
+      local ok, res = pcall(Note.from_file, path, load_opts)
       if ok then
         num_results = num_results + 1
         paths[tostring(path)] = num_results
@@ -333,10 +334,7 @@ M.find_notes_async = function(term, callback, opts)
       end
     end
 
-    local paths_found = {} ---@type string[]
-    async.await(6, _search_async, term, dir, opts.search, workspace_opts, function(path)
-      paths_found[#paths_found + 1] = path
-    end)
+    local paths_found = async.await(5, _search_async, term, dir, opts.search, workspace_opts)
 
     async.join(
       10,
@@ -372,14 +370,13 @@ end
 --- (`includeexpr`, command-completion `customlist` functions).
 ---
 ---@param term string The term to search for
----@param opts { search: obsidian.SearchOpts|?, notes: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|?, timeout: integer|? }
+---@param opts? obsidian.search.FindNotesOpts
 ---@return obsidian.Note[] notes always returns a list (empty on timeout)
 M.find_notes = function(term, opts)
   opts = opts or {}
-  opts.timeout = opts.timeout or 1000
   local result = async.block_on(function(cb)
-    M.find_notes_async(term, cb, { search = opts.search, notes = opts.notes, dir = opts.dir })
-  end, opts.timeout)
+    M.find_notes_async(term, cb, opts)
+  end, opts.timeout or 1000)
   ---@cast result obsidian.Note[]?
   return result or {}
 end
@@ -456,27 +453,28 @@ M.find_blocks_async = function(term, callback, opts)
   })
 end
 
--- TODO: filter blocks and anchors in here, see _definition, but how does it interact with the shortcut stuff?
+---@class obsidian.search.ResolveOpts
+---@field notes? obsidian.note.LoadOpts
+---@field dir? string|obsidian.Path
+---@field buf_dir? string|obsidian.Path
+---@field timeout? integer Synchronous wait in milliseconds.
 
 ---@param query string
 ---@param callback fun(notes: obsidian.Note[])
----@param opts { notes: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|?, buf_dir: string|obsidian.Path|? }|?
+---@param opts? obsidian.search.ResolveOpts
 M.resolve_note_async = function(query, callback, opts)
   callback = vim.schedule_wrap(callback)
   opts = opts or {}
-  opts.notes = opts.notes or {}
   local workspace_dir = Path.new(opts.dir or Workspace.dir(opts.buf_dir))
   local workspace_opts = Workspace.options(Workspace.find(opts.buf_dir or workspace_dir))
-  if not opts.notes.max_lines then
-    opts.notes.max_lines = workspace_opts.search.max_lines
-  end
+  local load_opts = vim.tbl_extend("keep", opts.notes or {}, { max_lines = workspace_opts.search.max_lines })
   local Note = require "obsidian.note"
 
   -- Autocompletion for command args will have this format.
   local note_path, count = string.gsub(query, "^.*  ", "")
   if count > 0 then
     local full_path = workspace_dir / note_path
-    callback { Note.from_file(full_path, opts.notes) }
+    callback { Note.from_file(full_path, load_opts) }
     return
   end
 
@@ -518,7 +516,7 @@ M.resolve_note_async = function(query, callback, opts)
 
   for path in pairs(paths_lookup) do
     if Path.new(path):is_file() then
-      paths_found[#paths_found + 1] = Note.from_file(path, opts.notes)
+      paths_found[#paths_found + 1] = Note.from_file(path, load_opts)
     end
   end
 
@@ -569,18 +567,17 @@ M.resolve_note_async = function(query, callback, opts)
     else
       callback(fuzzy_matches)
     end
-  end, { dir = workspace_dir, search = { ignore_case = true }, notes = opts.notes })
+  end, { dir = workspace_dir, search = { ignore_case = true }, notes = load_opts })
 end
 
 ---@param query string
----@param opts { notes: obsidian.note.LoadOpts|?, timeout: integer|?, dir: string|obsidian.Path|?, buf_dir: string|obsidian.Path|? }|?
+---@param opts? obsidian.search.ResolveOpts
 ---@return obsidian.Note[]
 M.resolve_note = function(query, opts)
   opts = opts or {}
-  opts.timeout = opts.timeout or 1000
   local result = async.block_on(function(cb)
-    M.resolve_note_async(query, cb, { notes = opts.notes, dir = opts.dir, buf_dir = opts.buf_dir })
-  end, opts.timeout)
+    M.resolve_note_async(query, cb, opts)
+  end, opts.timeout or 1000)
   ---@cast result obsidian.Note[]?
   return result or {}
 end
@@ -736,7 +733,7 @@ end
 
 ---@param note obsidian.Note|?
 ---@param callback fun(matches: obsidian.search.BacklinkMatch[])
----@param opts { search: obsidian.SearchOpts|?, anchor: string|?, block: string|?, dir: string|obsidian.Path|?, refs: string[]|? }|?
+---@param opts? obsidian.search.BacklinkOpts
 ---@return vim.SystemObj handle
 M.find_backlinks_async = function(note, callback, opts)
   -- vim.validate("note", note, "table")
@@ -861,18 +858,13 @@ M.find_backlinks_async = function(note, callback, opts)
 end
 
 ---@param note obsidian.Note
----@param opts { search: obsidian.SearchOpts?, anchor: string?, block: string?, timeout: integer?, dir: string|obsidian.Path?, refs: string[]? }?
+---@param opts? obsidian.search.BacklinkOpts
 ---@return obsidian.search.BacklinkMatch[] matches always returns a list (empty on timeout)
 M.find_backlinks = function(note, opts)
   opts = opts or {}
-  opts.timeout = opts.timeout or 1000
   local result = async.block_on(function(cb)
-    return M.find_backlinks_async(
-      note,
-      cb,
-      { search = opts.search, anchor = opts.anchor, block = opts.block, dir = opts.dir, refs = opts.refs }
-    )
-  end, opts.timeout)
+    return M.find_backlinks_async(note, cb, opts)
+  end, opts.timeout or 1000)
   ---@cast result obsidian.search.BacklinkMatch[]?
   return result or {}
 end
@@ -980,17 +972,22 @@ M.find_backlinks_suggestions_async = function(note, opts, callback)
   callback(results)
 end
 
+---@class obsidian.search.FindTagsOpts
+---@field search? obsidian.search.Policy
+---@field dir? string|obsidian.Path
+---@field match? "exact"|"subtree"|"prefix"
+---@field timeout? integer Synchronous wait in milliseconds.
+
 --- Find all tags starting with the given search term(s).
 ---
 ---@param term string|string[] The search term.
----@param opts { search: obsidian.SearchOpts|?, timeout: integer|?, dir: string|obsidian.Path|?, match: "exact"|"subtree"|"prefix"|? }|?
+---@param opts? obsidian.search.FindTagsOpts
 ---@return obsidian.search.TagLocation[] tags always returns a list (empty on timeout)
 M.find_tags = function(term, opts)
   opts = opts or {}
-  opts.timeout = opts.timeout or 1000
   local result = async.block_on(function(cb)
-    M.find_tags_async(term, cb, { search = opts.search, dir = opts.dir, match = opts.match })
-  end, opts.timeout)
+    M.find_tags_async(term, cb, opts)
+  end, opts.timeout or 1000)
   ---@cast result obsidian.search.TagLocation[]?
   return result or {}
 end
@@ -1049,7 +1046,7 @@ end
 ---Scan the vault for all tag occurrences. Ripgrep only identifies candidate
 ---files; source-aware parsing decides what is actually a tag.
 ---@param callback fun(tags: obsidian.search.TagLocation[], err: any?)
----@param opts { search: obsidian.SearchOpts|?, dir: obsidian.Path|string, config: obsidian.config.Internal }
+---@param opts { search: obsidian.search.Policy?, dir: obsidian.Path|string, config: obsidian.config.Internal }
 local function scan_tags_async(callback, opts)
   local path_to_tag_loc = {}
   local processed_paths = {}
@@ -1143,7 +1140,7 @@ end
 --- An async version of 'find_tags()'.
 ---@param term string|string[] The search term.
 ---@param callback fun(tags: obsidian.search.TagLocation[])
----@param opts { search: obsidian.SearchOpts|?, dir: string|obsidian.Path|?, match: "exact"|"subtree"|"prefix"|? }|?
+---@param opts? obsidian.search.FindTagsOpts
 M.find_tags_async = function(term, callback, opts)
   callback = vim.schedule_wrap(callback)
   opts = opts or {}

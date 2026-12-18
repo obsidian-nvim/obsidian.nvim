@@ -49,6 +49,22 @@ _G.res = search.find_links(note)
   }, child.lua_get [[res]])
 end
 
+T["search defaults do not mutate reusable options"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, { ["Topic.md"] = "# Topic" })
+  child.lua [[
+    local search = require "obsidian.search"
+    local opts = { notes = { collect_sections = true } }
+    local before = vim.deepcopy(opts)
+    local note = assert(search.resolve_note("Topic", opts)[1])
+    assert(note.sections and vim.deep_equal(before, opts))
+    assert(search.find_notes("Topic", opts)[1].sections and vim.deep_equal(before, opts))
+    local other = {}
+    search.find_tags("topic", other)
+    note:backlinks(other)
+    assert(vim.tbl_isempty(other))
+  ]]
+end
+
 T["resolve_note"] = new_set()
 
 T["resolve_note"]["looks beside the source only with an explicit buf_dir"] = function()

@@ -668,10 +668,20 @@ Parameters ~
 {opts} `({ line: integer|?, col: integer|?, anchor: string|?, block: string|?, open_strategy: obsidian.config.OpenStrategy|?, sync: boolean|?, callback: fun(bufnr: integer)|? }|)`?
 
 ------------------------------------------------------------------------------
+Class ~
+{obsidian.search.BacklinkOpts}
+Fields ~
+{anchor} `(optional)` `(string)` Heading to match.
+{block} `(optional)` `(string)` Block identifier to match.
+{dir} `(optional)` `(string|obsidian.Path)` Vault directory to search.
+{refs} `(optional)` `(string[])` Explicit references for an unresolved note.
+{timeout} `(optional)` `(integer)` Synchronous wait in milliseconds. Defaults to 1000.
+
+------------------------------------------------------------------------------
                                                               *Note.backlinks()*
                         `Note.backlinks`({self}, {opts})
 Parameters ~
-{opts} `({ search: obsidian.SearchOpts?, anchor: string?, block: string?, timeout: integer?, dir: string|obsidian.Path?, refs: string[]? }?)`
+{opts} `(optional)` `(obsidian.search.BacklinkOpts)`
 Return ~
 `(obsidian.search.BacklinkMatch[])`
 
@@ -679,7 +689,7 @@ Return ~
                                                         *Note.backlinks_async()*
                `Note.backlinks_async`({self}, {opts}, {callback})
 Parameters ~
-{opts} `({ search: obsidian.SearchOpts?, anchor: string?, block: string?, dir: string|obsidian.Path?, refs: string[]? }?)`
+{opts} `(obsidian.search.BacklinkOpts?)`
 {callback} `(fun(matches: obsidian.search.BacklinkMatch[]))`
 
 ------------------------------------------------------------------------------
