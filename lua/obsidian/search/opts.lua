@@ -1,6 +1,3 @@
----@alias obsidian.SearchOpts obsidian.search.Policy
----@alias obsidian.search.SearchOpts obsidian.search.RunOpts
-
 --- Workspace-level search preferences.
 ---@class obsidian.search.Policy
 ---
