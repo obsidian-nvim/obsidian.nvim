@@ -289,16 +289,21 @@ end
 ---@return fun(relative_path: string): boolean
 function M.file_ignore_checker(root)
   local ignored = ignore_checker(root, {})
+  -- Like the parsed .gitignore files, these results live only as long as
+  -- the checker. A rule change discards the entire checker.
+  local directories = {}
   return function(relative_path)
-    if ignored(relative_path, "file") then
-      return true
-    end
-    for directory in vim.fs.parents(relative_path) do
-      if directory ~= "." and ignored(directory, "directory") then
-        return true
+    local parent = vim.fs.dirname(relative_path)
+    if parent and parent ~= "." and directories[parent] == nil then
+      directories[parent] = false
+      for directory in vim.fs.parents(relative_path) do
+        if directory ~= "." and ignored(directory, "directory") then
+          directories[parent] = true
+          break
+        end
       end
     end
-    return false
+    return directories[parent] or ignored(relative_path, "file")
   end
 end
 

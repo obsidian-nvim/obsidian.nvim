@@ -220,6 +220,56 @@ return {
   eq("markdown", result.existing_preview_filetype)
 end
 
+T["quick switch"]["reuses predictions without caching the query or selection callback"] = function()
+  h.child_mock_vault_contents(child, { ["Source.md"] = "[[Missing]]", ["Other.md"] = "# Other" })
+  h.child_setup_cache(child)
+  local result = child.lua [[
+    local calls, choices = 0, {}
+    Obsidian.opts.note_id_func = function(title)
+      calls = calls + 1
+      return title
+    end
+    local picker = require "obsidian.picker"
+    picker.select = function(items, _, choose)
+      assert(#items == 1)
+      choose(items)
+    end
+    local function open(query)
+      picker.find_notes {
+        query = query,
+        show_existing_only = false,
+        callback = function(paths) choices[query] = vim.fs.basename(paths[1]) end,
+      }
+    end
+    open("missing")
+    open("other")
+    require("obsidian.cache").notes.update(tostring(Obsidian.dir / "Other.md"), { aliases = { "New" } })
+    open("MISSING")
+    Obsidian.opts.note_id_func = function(title) return "new-" .. title end
+    open("Missing")
+    return { calls, choices }
+  ]]
+  eq({ 1, { missing = "Missing.md", other = "Other.md", MISSING = "Missing.md", Missing = "new-Missing.md" } }, result)
+end
+
+T["quick switch"]["existing attachments work without parsing notes or enabling the cache"] = function()
+  h.child_mock_vault_contents(child, { ["Note.md"] = "[[Missing]]", ["photo.jpg"] = "", ["skip.txt"] = "" })
+  h.child_setup_cache(child, { enabled = false })
+  local result = h.child_await(
+    child,
+    [[
+    local picker = require "obsidian.picker"
+    picker.select = function(entries)
+      local labels = {}
+      for _, entry in ipairs(entries) do labels[entry.text] = entry.user_data.attachment end
+      done(labels)
+    end
+    picker.find_notes { show_existing_only = true, show_attachments = true }
+  ]]
+  )
+  eq({ Note = false, ["photo.jpg"] = true }, result)
+end
+
 T["quick switch"]["resolves explicit relative links from their source note"] = function()
   h.child_mock_vault_contents(child, {
     ["Existing.md"] = "# Existing",

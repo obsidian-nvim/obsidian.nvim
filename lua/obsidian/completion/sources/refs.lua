@@ -4,7 +4,7 @@ local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
 local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
-local api = require "obsidian.api"
+local targets = require "obsidian.completion.targets"
 local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local search = require "obsidian.search"
@@ -557,13 +557,14 @@ end
 
 ---@param cc obsidian.completion.sources.refs.Context
 ---@param results obsidian.Note[]
-local function process_search_results(cc, results)
+local function process_search_results(cc, results, extras)
   if not cc.search then
     return
   end
   ---@cast cc.insert_start -nil
   ---@cast cc.insert_end -nil
   local completion_items = {}
+  local link_opts = Workspace.options(Workspace.find(cc.source_dir)).link
   ---@type table<string, obsidian.completion.sources.refs.Candidate>
   local candidates = {}
   local ambiguous = {}
@@ -591,9 +592,11 @@ local function process_search_results(cc, results)
       ---@param label string
       ---@param alt_label? string
       ---@param anchor? obsidian.note.HeaderAnchor
-      local function add(label, alt_label, anchor)
+      local function add(label, alt_label, anchor, dynamic)
         local formatted = anchor and wiki_completion_anchor(anchor)
-        local text = note:format_link { label = label, anchor = formatted, dir = cc.source_dir }
+        local text = (formatted or dynamic)
+            and note:format_link { label = label, anchor = formatted, dir = cc.source_dir }
+          or targets.format(note, label, cc.source_dir, link_opts)
         local name = alt_label or label
         local display = name
         if anchor and formatted then
@@ -621,13 +624,13 @@ local function process_search_results(cc, results)
         end
       end
 
-      local function add_alias(label, alt_label)
+      local function add_alias(label, alt_label, dynamic)
         if anchors then
           for _, anchor in ipairs(anchors) do
-            add(label, alt_label, anchor)
+            add(label, alt_label, anchor, dynamic)
           end
         else
-          add(label, alt_label)
+          add(label, alt_label, nil, dynamic)
         end
       end
 
@@ -649,7 +652,7 @@ local function process_search_results(cc, results)
           and not vim.list_contains(note.aliases, alias_case_matched)
           and Obsidian.opts.completion.match_case
         then
-          add_alias(alias_case_matched)
+          add_alias(alias_case_matched, nil, true)
         end
       end
 
@@ -709,50 +712,26 @@ local function process_search_results(cc, results)
     completion_items[#completion_items + 1] = item
   end
 
+  vim.list_extend(completion_items, extras or {})
   cc.completion_resolve_callback {
     isIncomplete = true,
     items = completion_items,
   }
 end
 
----Use cached metadata to return the complete ordinary note-reference candidate set.
----Completion clients can then apply their own fuzzy matcher without a filesystem search.
----@param cc obsidian.completion.sources.refs.Context
----@return boolean handled
-local function process_cached_search(cc)
-  if not cache.is_ready() or cc.anchor_link ~= nil then
-    return false
-  end
-
-  local source_path = vim.api.nvim_buf_get_name(cc.request.bufnr)
-  local dir = Workspace.dir(source_path ~= "" and source_path or nil)
-  if not cache.is_enabled(dir) then
-    return false
-  end
-  local workspace = Workspace.find(dir)
-  local templates_dir = api.templates_dir(workspace)
-  local rows = cache.notes.all()
-  local paths = {}
-
-  for path in pairs(rows) do
-    if
-      fs_util.is_subpath(path, dir)
-      and (not templates_dir or not fs_util.is_subpath(path, tostring(templates_dir)))
-    then
-      paths[#paths + 1] = path
-    end
-  end
-  table.sort(paths)
-
-  local Note = require "obsidian.note"
-  ---@type obsidian.Note[]
-  local notes = {}
-  for _, path in ipairs(paths) do
-    notes[#notes + 1] = Note.from_cache(path, rows[path])
-  end
-
-  process_search_results(cc, include_loaded_notes(notes, dir, {}, true))
-  return true
+---While the graph warms, keep the existing query-based note search. A ready
+---metadata store or fully parsed index can serve the whole fuzzy candidate set.
+local function ordinary_references(cc, root)
+  local opts = Workspace.options(Workspace.find(root))
+  local config = opts.completion
+  local index = require "obsidian.search.reference_index"
+  index.get(root, {
+    query = cc.search,
+    attachments = config.show_attachments,
+    unresolved = config.show_unresolved and "background" or false,
+  }, function(view)
+    process_search_results(cc, targets.notes(view, root), targets.extras(view, cc, opts))
+  end)
 end
 
 ---@param completion_resolve_callback function
@@ -783,6 +762,10 @@ function M.process_completion(completion_resolve_callback, request)
   end
 
   -- All block syntax, including #^id, was routed to process_block_search above.
+  if not cc.search:find "[#^|]" then
+    ordinary_references(cc, Workspace.dir(source_path ~= "" and source_path or nil))
+    return
+  end
   local anchor
   cc.search, anchor = link_parser.parse(cc.search)
   cc.anchor_link = anchor and header_parser.normalize_anchor(anchor)
@@ -791,10 +774,6 @@ function M.process_completion(completion_resolve_callback, request)
     local note = require("obsidian.note").from_buffer(cc.request.bufnr, { collect_anchor_links = true })
     process_search_results(cc, { note })
   else
-    if process_cached_search(cc) then
-      return
-    end
-
     local search_opts = {
       sort = false,
       include_templates = false,

@@ -17,7 +17,7 @@ require("obsidian").setup {
 
 The default backend is `json`. It writes a cache file under Neovim's cache directory and reuses it between sessions. You do not need to set `backend = "json"` unless you want to be explicit.
 
-The cache is used for `:Obsidian quick_switch`, ordinary note-reference completion (`[[query`), and vault-wide heading completion (`[[##query`). When enabled, these features query cached metadata instead of scanning and parsing the vault for each request. Quick switch reads note names, aliases, attachments, and missing-link targets from the cache; ordinary reference completion sends cached note candidates to your completion engine for filtering.
+The metadata cache supplies the shared reference index used by `:Obsidian quick_switch` and ordinary reference completion (`[[query`). It also accelerates vault-wide heading completion (`[[##query`). You do not need to enable it to complete attachments or find unresolved links.
 
 ## What Gets Cached
 
@@ -45,7 +45,7 @@ is first used:
 
 - vault-wide block candidates
 - source-aware tag occurrences and completion counts
-- unresolved link targets and their source locations, shared by quick switch and reference completion
+- the reference index: note identifiers, attachment paths, unresolved targets and their source locations
 - per-buffer parsed documents and inlay-hint responses
 - note-name and alias lookup symbols used by link suggestions
 
@@ -73,7 +73,15 @@ require("obsidian").setup {
 }
 ```
 
-Unresolved links do not require the persistent cache. The index uses cached metadata when available and otherwise scans the vault on first use. In ordinary `[[query` completion, missing notes appear as **Unresolved link** suggestions independently of quick switch settings. Accepting one inserts the reference without creating the note.
+With `show_attachments = true`, existing attachments appear even when `show_existing_only = true`. If you also enable missing targets, selecting a missing attachment lets you supply the file; selecting a missing note lets you inspect its references or create the note.
+
+### First use and later updates
+
+Without cached metadata, the index discovers paths with ripgrep or the filesystem walker. Listing existing files doesn't require parsing their contents. The reference index excludes hidden files, the vault configuration directory, `.gitignore` matches and `file.ignore_filters` matches.
+
+Finding unresolved links requires knowing both what exists and what other notes link to. The first quick switch requesting those links waits for the complete index. Without metadata this reads notes in small batches and can take noticeably longer than subsequent opens. [[Completion]] can warm the same index in the background without delaying its first response for the full scan.
+
+After that, edits replace the affected rows and update dependent references. Prepared picker entries and completion links are reused in memory. Neither picker entries nor LSP responses are written to the metadata store.
 
 ## Enable the Cache
 

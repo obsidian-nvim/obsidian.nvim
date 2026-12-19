@@ -138,10 +138,14 @@ return {
   ---@field min_chars? integer
   ---@field match_case? boolean
   ---@field create_new? boolean
+  ---@field show_attachments? boolean Include attachment links and embeds.
+  ---@field show_unresolved? boolean Include unresolved targets once the reference index is warm.
   completion = {
     min_chars = 2,
     match_case = true,
     create_new = true,
+    show_attachments = true,
+    show_unresolved = true,
   },
 
   ---@class obsidian.config.PickerNoteMappingOpts
@@ -282,7 +286,7 @@ return {
   ---Whether quick switch only shows files that already exist. When false, links to missing notes are included.
   ---@field show_existing_only? boolean
   ---
-  ---Whether quick switch includes attachments when using the metadata cache or showing missing links.
+  ---Whether quick switch includes attachments.
   ---@field show_attachments? boolean
   quick_switch = {
     show_existing_only = true,

@@ -1,6 +1,5 @@
 local vim_uri = require("obsidian.compat").uri
 local Ref = require "obsidian.completion.sources.refs"
-local Unresolved = require "obsidian.completion.sources.unresolved"
 local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
 local Footnote = require "obsidian.completion.sources.footnotes"
@@ -101,7 +100,7 @@ return function(params, callback, _)
 
   local request = build_request(params)
 
-  local sources = { Ref, Unresolved, Tag, Footnote }
+  local sources = { Ref, Tag, Footnote }
   if Obsidian.opts.completion.create_new then
     sources[#sources + 1] = NewNote
   end

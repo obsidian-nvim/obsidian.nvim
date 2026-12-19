@@ -1,38 +1,20 @@
 local vim_uri = require("obsidian.compat").uri
 local Workspace = require "obsidian.workspace"
 local filetypes = require "obsidian.filetypes"
-local fs = require "obsidian.fs"
 local fs_util = require "obsidian.util.fs"
 local volatile = require "obsidian.cache.volatile"
-local cache_note = require "obsidian.cache.note"
 local link_parser = require "obsidian.link.parser"
 
-local M = {}
+local files = require "obsidian.search.reference_files"
+local M = { did_save = files.did_save }
 
--- Only aliases and outgoing links are needed when the metadata cache isn't ready.
-local function parse(path, lines)
-  if not lines then
-    return
-  end
-  local document = require("obsidian.parse.document").parse(lines)
-  local ok, note = pcall(require("obsidian.note").from_lines, lines, path, { document = document, max_lines = #lines })
-  if ok then
-    return { aliases = note.aliases, id = note.id, links_out = cache_note.outgoing_links(lines, document) }
-  end
-end
-
-local function in_scope(path, context)
-  local rel = vim.fs.relpath(context.root, path)
-  return rel ~= nil and rel:match "^[^/]+" ~= context.config_dir and not context.ignored(rel)
-end
-
-local function read_row(path, kind)
-  if kind == "note" then
-    return parse(path, fs.read_lines(path))
-  end
-  local stat = vim.uv.fs_stat(path)
-  return stat and stat.type == "file" or nil
-end
+---@class obsidian.search.ReferenceView
+---@field root string
+---@field cached boolean
+---@field revision integer
+---@field notes table<string, table> Path to metadata, or an empty row until parsed.
+---@field attachments table<string, table>
+---@field unresolved? obsidian.search.UnresolvedLink[] Absent until the graph is ready.
 
 local function lookup_keys(path, row, root)
   local keys = {}
@@ -121,16 +103,13 @@ local function candidate(ref, source, source_dir, root)
   }
 end
 
-local function new_value(context)
+local function new_value(inventory)
   return {
-    root = context.root,
-    cached = context.cached,
-    ignored = context.ignored,
-    disk_notes = {},
+    root = inventory.root,
+    cached = inventory.cached,
+    revision = inventory.revision,
     notes = {},
     attachments = {},
-    overlays = {},
-    dirty_paths = {},
     lookup = {},
     sources = {},
     dependents = {},
@@ -264,12 +243,13 @@ end
 -- Both parsing and building the initial reference lookup run in short slices.
 -- The build publishes a complete view, and cancellation also stops queued slices.
 local function build(context, done)
-  context.ignored = fs.file_ignore_checker(context.root)
-  local value = new_value(context)
-  local cancelled, cancel_scan
+  local inventory = context.inventory
+  local value = new_value(inventory)
+  inventory.changed = {}
+  local cancelled
   local function batches(items, apply, finish)
     -- Cache-backed callers can already have their entire inventory in memory.
-    if context.cached then
+    if inventory.cached and not context.background then
       for _, item in ipairs(items) do
         apply(item)
       end
@@ -310,134 +290,34 @@ local function build(context, done)
     end)
   end
 
-  if context.cached then
-    local cache = require "obsidian.cache"
-    value.disk_notes = cache.notes.all()
-    for path, row in pairs(value.disk_notes) do
-      value.notes[path] = row
-      update_lookup(value, path, nil, row)
-    end
-    for path in pairs(cache.attachments.all()) do
-      value.attachments[path] = true
-      update_lookup(value, path, nil, true)
-    end
-    build_groups()
-    return
-  else
-    cancel_scan = fs.find_files_async(context.root, {
-      sort_by = false,
-      predicate = function(path)
-        return filetypes.kind(path) ~= nil
-      end,
-    }, function(paths)
-      batches(paths, function(path)
-        local kind = filetypes.kind(path)
-        if in_scope(path, context) then
-          local row = read_row(path, kind)
-          if kind == "note" then
-            value.disk_notes[path], value.notes[path] = row, row
-          else
-            value.attachments[path] = row
-          end
-          update_lookup(value, path, nil, row)
-        end
-      end, build_groups)
-    end)
+  for path, row in pairs(inventory.attachments) do
+    value.attachments[path] = row
+    update_lookup(value, path, nil, row)
   end
+  batches(vim.tbl_keys(inventory.notes), function(path)
+    local row = files.note_row(inventory, path)
+    value.notes[path] = row
+    update_lookup(value, path, nil, row)
+  end, build_groups)
 
   return function()
     cancelled = true
-    if cancel_scan then
-      cancel_scan()
-    end
   end
 end
 
-local function event_paths(event)
-  local deleted = event.type == "deleted" or event.type == vim.lsp.protocol.FileChangeType.Deleted
-  return event.old_path or (deleted and event.path) or nil, event.new_path or (not deleted and event.path) or nil
-end
-
+-- The graph has its own waiters. File-only callers never join a graph build.
 local index = volatile.vault_index {
   version = function(context)
-    return context.version
+    return { context.inventory.serial, context.folder }
   end,
   build = build,
-  matches = function(root, events, context)
-    -- The metadata store has its own watcher and generation counter.
-    if not context.cached then
-      for _, event in ipairs(events) do
-        for _, path in pairs { event.path, event.old_path, event.new_path } do
-          if (filetypes.kind(path) or vim.fs.basename(path) == ".gitignore") and fs_util.is_subpath(path, root) then
-            return true
-          end
-        end
-      end
-    end
-    return false
-  end,
-  update = function(value, events, context)
-    context.ignored = value.ignored
-    for _, event in ipairs(events) do
-      local removed, changed = event_paths(event)
-      for _, path in pairs { removed, changed } do
-        if fs_util.is_subpath(path, context.root) then
-          if vim.fs.basename(path) == ".gitignore" then
-            return false
-          end
-          local kind = filetypes.kind(path)
-          if kind then
-            local row = path == changed and in_scope(path, context) and read_row(path, kind) or nil
-            if kind == "note" then
-              value.disk_notes[path] = row
-              value.dirty_paths[path] = "note"
-            else
-              value.dirty_paths[path] = row or false
-            end
-          end
-        end
-      end
-    end
-    return true
-  end,
 }
 
-local buffers = volatile.buffer_values {}
-
-local function overlays(context)
-  local rows = {}
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified then
-      local path = vim.fs.normalize(vim.api.nvim_buf_get_name(buf))
-      if filetypes.kind(path) == "note" and in_scope(path, context) then
-        local version = { epoch = path, revision = vim.api.nvim_buf_get_changedtick(buf) }
-        local row = buffers:get(buf, "links", version)
-        if not row then
-          row = parse(path, vim.api.nvim_buf_get_lines(buf, 0, -1, false)) or {}
-          buffers:set(buf, "links", version, row)
-        end
-        rows[path] = row
-      end
-    end
-  end
-  return rows
-end
-
-local function apply_changes(value, active)
+local function apply_changes(value, inventory)
   local sources, presence, dirty_groups = {}, {}, {}
-  for path in pairs(value.overlays) do
-    if not active[path] then
-      value.dirty_paths[path] = "note"
-    end
-  end
-  for path, row in pairs(active) do
-    if value.overlays[path] ~= row then
-      value.dirty_paths[path] = "note"
-    end
-  end
-  for path, change in pairs(value.dirty_paths) do
-    if change == "note" then
-      local before, after = value.notes[path], active[path] or value.disk_notes[path]
+  for path, kind in pairs(inventory.changed) do
+    if kind == "note" then
+      local before, after = value.notes[path], files.note_row(inventory, path)
       if before ~= after then
         value.notes[path] = after
         if not before or not after or before.id ~= after.id or not vim.deep_equal(before.aliases, after.aliases) then
@@ -447,8 +327,9 @@ local function apply_changes(value, active)
         sources[path] = true
       end
     else
-      update_lookup(value, path, value.attachments[path], change, presence)
-      value.attachments[path] = change or nil
+      local row = inventory.attachments[path]
+      update_lookup(value, path, value.attachments[path], row, presence)
+      value.attachments[path] = row
     end
   end
   for key, was_present in pairs(presence) do
@@ -464,40 +345,55 @@ local function apply_changes(value, active)
   for key in pairs(dirty_groups) do
     refresh_group(value, key)
   end
-  value.overlays = active
-  value.dirty_paths = {}
+  value.revision = inventory.revision
+  inventory.changed = {}
 end
 
----Refresh an uncached disk row as a saved buffer loses its modified overlay.
----@param path string
-function M.did_save(path)
-  index:handle { { path = vim.fs.normalize(path), type = "changed" } }
-end
-
---- Get a vault's inventory and unresolved references. The view is owned by the
---- index and must be consumed synchronously by the callback.
+---Get a borrowed view, valid for the duration of the callback. `true` waits
+---for complete results; `background` returns file candidates while warming.
 ---@param root string
----@param callback fun(view: { notes: table, attachments: table, unresolved: obsidian.search.UnresolvedLink[], cached: boolean? })
-function M.get(root, callback)
-  local cache = require "obsidian.cache"
-  local workspace = Workspace.find(root)
-  local opts = Workspace.options(workspace)
-  local cached = cache.is_ready() and root == tostring(Obsidian.dir)
-  local filters = opts.file.ignore_filters or {}
-  local context = {
-    root = root,
-    cached = cached,
-    config_dir = opts.sync and opts.sync.config_dir or ".obsidian",
-    version = { cached and cache.generation(), filters, opts.attachments.folder, opts.sync.config_dir },
-  }
-  index:get(root, context, function(value)
-    if not value then
-      callback { notes = {}, attachments = {}, unresolved = {} }
+---@param opts { query?: string, attachments?: boolean, unresolved?: boolean|"background" }
+---@param callback fun(view: obsidian.search.ReferenceView)
+function M.get(root, opts, callback)
+  local attachments = opts.attachments or opts.unresolved == true or opts.unresolved == "background"
+  files.get(root, attachments, function(inventory)
+    if not inventory then
+      callback { root = root, cached = false, revision = 0, notes = {}, attachments = {} }
       return
     end
-    context.ignored = value.ignored
-    apply_changes(value, overlays(context))
-    callback(value)
+    local function base_view()
+      if opts.query and not inventory.cached then
+        files.match(inventory, opts.query, callback)
+      else
+        callback(inventory)
+      end
+    end
+    if not opts.unresolved then
+      base_view()
+      return
+    end
+    local context = {
+      inventory = inventory,
+      folder = Workspace.options(Workspace.find(root)).attachments.folder,
+      background = opts.unresolved == "background",
+    }
+    local delivered = false
+    index:get(root, context, function(value)
+      if delivered then
+        return
+      end
+      delivered = true
+      if value then
+        apply_changes(value, inventory)
+        callback(value)
+      else
+        base_view()
+      end
+    end)
+    if context.background and not delivered then
+      delivered = true
+      base_view()
+    end
   end)
 end
 

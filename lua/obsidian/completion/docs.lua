@@ -76,7 +76,7 @@ M.resolve_item = function(item, done)
   ---@type obsidian.resolver.NotePreviewCtx
   local ctx = {
     scope = "lsp.completion",
-    note = record.entry.note,
+    note = require("obsidian.completion.targets").preview_note(record.entry.note),
     label = record.entry.label,
     anchor = record.entry.anchor,
     block = record.entry.block,

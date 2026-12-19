@@ -17,7 +17,7 @@ return function(params, dispatchers)
       require("obsidian.lsp.watchfiles").handle { { uri = uri, type = vim.lsp.protocol.FileChangeType.Changed } }
     else
       require("obsidian.cache").notes.refresh(path)
-      require("obsidian.search.unresolved_index").did_save(path)
+      require("obsidian.search.reference_index").did_save(path)
     end
   end
   require("obsidian.lsp.inlay_hint_cache").invalidate(vim_uri.to_buf(uri))

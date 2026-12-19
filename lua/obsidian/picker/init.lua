@@ -159,7 +159,7 @@ M.pick = pick
 local find_files = function(opts)
   opts = opts or {}
 
-  if require("obsidian.cache").find_files(opts) then
+  if require("obsidian.picker.references").find_files(opts) then
     return
   end
 

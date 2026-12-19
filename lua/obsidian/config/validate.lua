@@ -356,6 +356,8 @@ function M.validate(opts, skip_workspace_overrides)
     { "min_chars", integer, "integer" },
     { "match_case", "boolean" },
     { "create_new", "boolean" },
+    { "show_attachments", "boolean" },
+    { "show_unresolved", "boolean" },
   })
 
   if type(opts.picker) == "table" then

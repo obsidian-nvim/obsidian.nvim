@@ -399,7 +399,61 @@ Cached note content
   )
 end
 
+local function warm_references()
+  h.child_await(
+    child,
+    [[
+    require("obsidian.search.reference_index").get(tostring(Obsidian.dir), { unresolved = true }, function()
+      done(true)
+    end)
+  ]]
+  )
+end
+
 for _, backend in ipairs { "disabled", "memory" } do
+  T["completion"]["attachment links and embeds use the same inventory (cache " .. backend .. ")"] = function()
+    h.child_mock_vault_contents(child, {
+      ["source.md"] = "![[pi]]",
+      ["media/pic.PNG"] = "",
+      ["links.md"] = "![[pic-missing.jpg]]",
+    })
+    h.child_setup_cache(child, { enabled = backend == "memory", backend = "memory" })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+    child.lua [[
+      Obsidian.opts.link.format = "shortest"
+      Obsidian.opts.completion.show_attachments = true
+      Obsidian.opts.completion.show_unresolved = true
+    ]]
+    local function find(result, detail)
+      return vim.iter(result.items):find(function(item)
+        return item.detail == detail
+      end)
+    end
+    local first = run_completion(0, 5)
+    eq(true, first.isIncomplete)
+    eq(nil, find(first, "Unresolved attachment"))
+    local image = assert(find(first, "Attachment"))
+    eq(nil, image.command)
+    accept_completion(image)
+    eq({ "![[pic.PNG]]" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+    warm_references()
+    child.api.nvim_buf_set_lines(0, 0, -1, false, { "[[pi]]" })
+    local missing = assert(find(run_completion(0, 4), "Unresolved attachment"))
+    eq("[[pic-missing.jpg]]", missing.textEdit.newText)
+    eq(nil, missing.command)
+    child.lua [[Obsidian.opts.completion.show_unresolved = false]]
+    local existing = run_completion(0, 4)
+    eq("[[pic.PNG]]", find(existing, "Attachment").textEdit.newText)
+    eq(nil, find(existing, "Unresolved attachment"))
+    child.lua [[
+      Obsidian.opts.completion.show_unresolved = true
+      Obsidian.opts.completion.show_attachments = false
+    ]]
+    local disabled = run_completion(0, 4)
+    eq(nil, find(disabled, "Attachment"))
+    eq(nil, find(disabled, "Unresolved attachment"))
+  end
+
   T["completion"]["shares unresolved note targets with quick switch (cache " .. backend .. ")"] = function()
     h.child_mock_vault_contents(child, {
       ["source.md"] = "[[mi]]",
@@ -415,6 +469,7 @@ for _, backend in ipairs { "disabled", "memory" } do
       end, run_completion(0, 4).items)
     end
 
+    warm_references()
     local items = missing_items()
     eq(1, #items)
     eq("[[./sub/Missing Note]]", items[1].textEdit.newText)
@@ -464,6 +519,41 @@ for _, backend in ipairs { "disabled", "memory" } do
   end
 end
 
+T["completion"]["qualifies duplicate attachments and updates cached links and ranges"] = function()
+  h.child_mock_vault_contents(child, {
+    ["notes/source.md"] = "[[pi]]",
+    ["a/pic.png"] = "",
+    ["b/pic.png"] = "",
+    [".hidden/pic.png"] = "",
+    ["ignored.png"] = "",
+    [".gitignore"] = "ignored.png",
+  })
+  h.child_setup_cache(child)
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "notes/source.md"))
+  child.lua [[
+    Obsidian.opts.completion.show_unresolved = false
+    Obsidian.opts.link.format = "shortest"
+  ]]
+  local function links(pos)
+    local out = {}
+    for _, item in ipairs(run_completion(0, pos).items) do
+      if item.detail == "Attachment" then
+        eq(pos + 2, item.textEdit.range["end"].character)
+        out[#out + 1] = item.textEdit.newText
+      end
+    end
+    table.sort(out)
+    return out
+  end
+  eq({ "[[a/pic.png]]", "[[b/pic.png]]" }, links(4))
+  child.lua [[
+    Obsidian.opts.link.format = "relative"
+    Obsidian.opts.link.style = "markdown"
+  ]]
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "![[pic]]" })
+  eq({ "[pic.png](../a/pic.png)", "[pic.png](../b/pic.png)" }, links(6))
+end
+
 T["completion"]["preserves delimiters in unresolved destinations"] = function()
   h.child_mock_vault_contents(child, {
     ["source.md"] = "[[na]]",
@@ -473,6 +563,7 @@ T["completion"]["preserves delimiters in unresolved destinations"] = function()
   child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
   child.lua [[Obsidian.opts.completion.create_new = false]]
 
+  warm_references()
   local function unresolved_text()
     for _, item in ipairs(run_completion(0, 4).items) do
       if item.detail == "Unresolved link" then

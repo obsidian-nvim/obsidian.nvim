@@ -355,26 +355,6 @@ function M.is_enabled(path)
   return (not canonical or is_in_vault(canonical)) and Workspace.dir(path) == state.vault
 end
 
----@param opts obsidian.picker.FindOpts?
----@return boolean handled
-function M.find_files(opts)
-  if opts and opts.include_non_markdown then
-    return false
-  end
-  opts = opts or {}
-  local dir = canonical_path(opts.dir or Workspace.dir())
-  if state and M.is_enabled(dir) then
-    return require("obsidian.cache.api").find_files(opts, state.vault, dir)
-  elseif opts.show_existing_only ~= false then
-    return false
-  end
-  local vault = canonical_path(Workspace.dir(dir))
-  if not fs_util.is_subpath(dir, vault) then
-    return false
-  end
-  return require("obsidian.cache.api").find_files(opts, vault, dir)
-end
-
 ---Return a version that changes whenever cached rows are mutated.
 ---@return integer
 function M.generation()
@@ -644,10 +624,9 @@ function M.notes.update(path, patch)
   if not is_note_row(row) then
     error("cache: no note at " .. path)
   end
+  -- Published rows are snapshots: derived indexes compare their identity.
   ---@cast row obsidian.cache.NoteRow
-  for k, v in pairs(patch) do
-    row[k] = v
-  end
+  row = vim.tbl_extend("force", row, patch)
   row.kind = "note"
   state.backend:put(path, row)
   schedule_flush()
