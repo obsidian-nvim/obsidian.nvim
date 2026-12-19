@@ -97,30 +97,57 @@ M.find_files = function(opts, vault, dir)
       return entry
     end
 
-    for path, note in pairs(notes) do
+    local paths = {}
+    for path in pairs(notes) do
       if fs_util.is_subpath(path, dir) then
+        paths[#paths + 1] = path
+      end
+    end
+    if show_attachments then
+      for path in pairs(attachments) do
+        if fs_util.is_subpath(path, dir) then
+          paths[#paths + 1] = path
+        end
+      end
+    end
+    if inventory.cached == false then
+      paths = require("obsidian.fs").sort_paths(paths, {
+        sort_by = Obsidian.opts.search.sort_by,
+        sort_reversed = Obsidian.opts.search.sort_reversed,
+      })
+    end
+
+    for _, path in ipairs(paths) do
+      local note = notes[path]
+      if note then
         local rel_path = assert(vim.fs.relpath(vault, path)):gsub("%.md$", "")
         local user_data = entry_user_data(false, false)
         add_entry(rel_path, path, user_data)
         for _, alias in ipairs(note.aliases or {}) do
           add_entry(rel_path .. " | " .. alias, path, user_data)
         end
-      end
-    end
-    if show_attachments then
-      for path in pairs(attachments) do
-        if fs_util.is_subpath(path, dir) then
-          add_entry(assert(vim.fs.relpath(vault, path)), path, entry_user_data(true, false))
-        end
+      else
+        add_entry(assert(vim.fs.relpath(vault, path)), path, entry_user_data(true, false))
       end
     end
 
     for _, missing in ipairs(inventory.unresolved or {}) do
       if show_attachments or not missing.attachment then
-        local path = missing.attachment_path
-          or link.missing_link_path(missing.raw_target, missing.references[1].filename)
-        if path and fs_util.is_subpath(path, dir) then
-          add_entry(missing.text, path, entry_user_data(missing.attachment, true, missing.references, missing.target))
+        local path, target
+        local references = {}
+        local predictions = {}
+        for _, reference in ipairs(missing.references) do
+          local destination = missing.attachment_path
+            or link.missing_destination_path(reference.target, reference.filename, predictions)
+          if destination and not path and fs_util.is_subpath(destination, dir) then
+            path, target = destination, reference.target
+          end
+          if path and destination == path then
+            references[#references + 1] = reference
+          end
+        end
+        if path then
+          add_entry(missing.text, path, entry_user_data(missing.attachment, true, references, target))
         end
       end
     end
@@ -144,7 +171,7 @@ M.find_files = function(opts, vault, dir)
         return preview_picker_entry(entry, vault)
       end,
     }, function(items)
-      local paths = vim.tbl_filter(
+      local selected_paths = vim.tbl_filter(
         function(path)
           return path ~= nil
         end,
@@ -153,7 +180,7 @@ M.find_files = function(opts, vault, dir)
         end, items)
       )
       if opts.callback then
-        opts.callback(paths)
+        opts.callback(selected_paths)
         return
       end
 

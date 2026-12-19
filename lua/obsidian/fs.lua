@@ -260,30 +260,16 @@ local function sort_value(entry, sort_by)
   end
 end
 
----@param root string|obsidian.Path?
----@param opts obsidian.fs.WalkOpts?
----@return fun(): obsidian.fs.WalkEntry?, boolean
----@return obsidian.config.SortBy|false
-local function scanner(root, opts)
-  opts = opts or {}
-  ---@cast opts obsidian.fs.WalkOpts
-  root = vim.fs.normalize(vim.fs.abspath(tostring(root or Workspace.dir())))
-  local is_gitignored = opts.gitignore == false and nil or gitignore_checker(root)
+---@param root string
+---@param opts obsidian.fs.WalkOpts
+---@return fun(relative_path: string, kind: string): boolean
+local function ignore_checker(root, opts)
+  local is_gitignored = opts.gitignore ~= false and gitignore_checker(root)
   local ws = opts.ignore ~= false and Workspace.find(root)
   local checker = ws and ignore._build_ignore_checker(Workspace.options(ws).file.ignore_filters or {})
   local subdir = ws and vim.fs.relpath(tostring(ws.root), vim.uv.fs_realpath(root) or root)
   local prefix = subdir and subdir ~= "." and subdir .. "/" or ""
-  local entry_type = opts.type or "file"
-  local sort_by = opts.sort_by
-  if sort_by == nil then
-    sort_by = "path"
-  end
-  local needs_stat = opts.stat or sort_by == "modified" or sort_by == "accessed" or sort_by == "created"
-
-  ---@param relative_path string
-  ---@param kind string
-  ---@return boolean
-  local function ignored(relative_path, kind)
+  return function(relative_path, kind)
     if not opts.hidden and is_hidden(relative_path) then
       return true
     end
@@ -295,6 +281,42 @@ local function scanner(root, opts)
     end
     return checker and checker:check(prefix .. relative_path) or false
   end
+end
+
+--- Apply the walker's ignore rules to individual files, including ancestors
+--- that the walker would have pruned.
+---@param root string
+---@return fun(relative_path: string): boolean
+function M.file_ignore_checker(root)
+  local ignored = ignore_checker(root, {})
+  return function(relative_path)
+    if ignored(relative_path, "file") then
+      return true
+    end
+    for directory in vim.fs.parents(relative_path) do
+      if directory ~= "." and ignored(directory, "directory") then
+        return true
+      end
+    end
+    return false
+  end
+end
+
+---@param root string|obsidian.Path?
+---@param opts obsidian.fs.WalkOpts?
+---@return fun(): obsidian.fs.WalkEntry?, boolean
+---@return obsidian.config.SortBy|false
+local function scanner(root, opts)
+  opts = opts or {}
+  ---@cast opts obsidian.fs.WalkOpts
+  root = vim.fs.normalize(vim.fs.abspath(tostring(root or Workspace.dir())))
+  local ignored = ignore_checker(root, opts)
+  local entry_type = opts.type or "file"
+  local sort_by = opts.sort_by
+  if sort_by == nil then
+    sort_by = "path"
+  end
+  local needs_stat = opts.stat or sort_by == "modified" or sort_by == "accessed" or sort_by == "created"
 
   local iterator = vim.fs.dir(root, {
     depth = opts.depth or 2147483647,
@@ -346,6 +368,25 @@ local function sort_entries(entries, opts, sort_by)
       end
     end)
   end
+end
+
+--- Sort known file paths using the same keys as the filesystem walker.
+---@param paths string[]
+---@param opts obsidian.fs.WalkOpts
+---@return string[]
+function M.sort_paths(paths, opts)
+  if opts.sort_by == false then
+    return paths
+  end
+  local sort_by = opts.sort_by or "path"
+  local needs_stat = sort_by ~= "path"
+  local entries = vim.tbl_map(function(path)
+    return { path = path, relative_path = path, type = "file", stat = needs_stat and vim.uv.fs_stat(path) or nil }
+  end, paths)
+  sort_entries(entries, opts, sort_by)
+  return vim.tbl_map(function(entry)
+    return entry.path
+  end, entries)
 end
 
 ---@param root string|obsidian.Path?

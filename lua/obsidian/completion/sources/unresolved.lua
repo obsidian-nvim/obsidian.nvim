@@ -44,9 +44,15 @@ function M.process_completion(callback, request)
         local style = Obsidian.opts.link.style
         local text
         if style == "wiki" then
-          text = "[[" .. target .. "]]"
+          local escaped = target:gsub("[%[%]|%%]", function(char)
+            return ("%%%02X"):format(char:byte())
+          end)
+          text = "[[" .. escaped .. "]]"
         elseif style == "markdown" then
-          text = require("obsidian.builtin").markdown_link { path = target, label = missing.text }
+          text = require("obsidian.builtin").markdown_link {
+            path = target:gsub("%%", "%%25"),
+            label = missing.text:gsub("([\\%[%]])", "\\%1"),
+          }
         elseif type(style) == "function" then
           text = style { path = target, label = missing.text }
         else

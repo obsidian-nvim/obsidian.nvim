@@ -464,6 +464,28 @@ for _, backend in ipairs { "disabled", "memory" } do
   end
 end
 
+T["completion"]["preserves delimiters in unresolved destinations"] = function()
+  h.child_mock_vault_contents(child, {
+    ["source.md"] = "[[na]]",
+    ["links.md"] = "[name](Name%5D%5DSuffix%25AB.md)",
+  })
+  h.child_setup_cache(child, { enabled = false })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[Obsidian.opts.completion.create_new = false]]
+
+  local function unresolved_text()
+    for _, item in ipairs(run_completion(0, 4).items) do
+      if item.detail == "Unresolved link" then
+        return item.textEdit.newText
+      end
+    end
+  end
+
+  eq("[[Name%5D%5DSuffix%25AB.md]]", unresolved_text())
+  child.lua [[Obsidian.opts.link.style = "markdown"]]
+  eq("[Name\\]\\]Suffix%AB.md](Name%5D%5DSuffix%25AB.md)", unresolved_text())
+end
+
 T["completion"]["cached note references use unsaved loaded metadata"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[ua",

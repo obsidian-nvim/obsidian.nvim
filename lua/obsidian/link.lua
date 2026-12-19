@@ -49,18 +49,16 @@ end
 ---@param target string
 ---@return string
 local function normalize_link_target(target)
-  target = decode_link_target(target)
   while vim.startswith(target, "./") do
     target = target:sub(3)
   end
   return (target:gsub("^/+", ""))
 end
 
----@param location string
+---@param target string
 ---@param source_file string|?
 ---@return string|?
-local function missing_attachment_path(location, source_file)
-  local target = decode_link_target(location)
+local function missing_attachment_path(target, source_file)
   if target == "" then
     return nil
   end
@@ -87,11 +85,11 @@ local function missing_attachment_path(location, source_file)
   end
 end
 
----@param location string
+---@param target string
 ---@param source_file string|?
+---@param predictions? table
 ---@return string|?
-local function missing_note_path(location, source_file)
-  local target = decode_link_target(location)
+local function missing_note_path(target, source_file, predictions)
   if target == "" or vim.endswith(target, "/") then
     return nil
   end
@@ -107,31 +105,34 @@ local function missing_note_path(location, source_file)
   end
 
   local Note = require "obsidian.note"
-  local _, path = Note._resolve_id_path(opts)
+  local _, path = Note._resolve_id_path(opts, nil, predictions)
   return vim.fs.normalize(tostring(path))
 end
 
---- Expected absolute path for a link target that does not exist yet.
----
----@param location string
+--- Expected absolute path for a decoded destination with its fragment removed.
+---@param target string
 ---@param source_file string|? Absolute path to the note containing the link.
+---@param predictions? table
 ---@return string|?
-M.missing_link_path = function(location, source_file)
-  if uri.is_uri(location) then
+function M.missing_destination_path(target, source_file, predictions)
+  if target == "" or uri.is_uri(target) then
     return nil
   end
 
-  location = parser.parse(location)
-
-  if location == "" then
-    return
+  if attachment.is_attachment_path(target) then
+    return missing_attachment_path(target, source_file)
   end
 
-  if attachment.is_attachment_path(location) then
-    return missing_attachment_path(location, source_file)
-  end
+  return missing_note_path(target, source_file, predictions)
+end
 
-  return missing_note_path(location, source_file)
+--- Expected absolute path for a link target that does not exist yet.
+---@param location string
+---@param source_file string|? Absolute path to the note containing the link.
+---@return string|?
+function M.missing_link_path(location, source_file)
+  local target = parser.parse(decode_link_target(location))
+  return M.missing_destination_path(target, source_file)
 end
 
 --- TODO: use in definition handler later,

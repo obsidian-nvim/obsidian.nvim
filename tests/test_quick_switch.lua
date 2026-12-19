@@ -371,4 +371,50 @@ return {
   eq(true, vim.endswith(result.uppercase_attachment.filename, "PHOTO.PNG"))
 end
 
+T["quick switch"]["scopes unresolved references and preserves uncached sort order"] = function()
+  h.child_mock_vault_contents(child, {
+    ["a/Index.md"] = "[[Missing]]",
+    ["z/Index.md"] = "[[Missing]]\n[photo](photo%2Epng)",
+    ["z/Other.md"] = "[[Missing]]",
+  })
+  h.child_setup_cache(child, { enabled = false })
+
+  local result = h.child_await(
+    child,
+    [[
+    local root = tostring(Obsidian.dir)
+    assert(vim.uv.fs_utime(root .. "/z/Index.md", 100, 100))
+    assert(vim.uv.fs_utime(root .. "/z/Other.md", 200, 200))
+    Obsidian.opts.search.sort_by = "modified"
+    Obsidian.opts.search.sort_reversed = true
+    Obsidian.opts.new_notes_location = "current_dir"
+    Obsidian.opts.attachments.folder = "./"
+    require("obsidian.picker").select = function(entries)
+      local paths, references, attachment = {}, {}, nil
+      for _, entry in ipairs(entries) do
+        if not entry.user_data.missing then
+          paths[#paths + 1] = entry.text
+        elseif entry.user_data.attachment then
+          attachment = vim.fs.relpath(root, entry.filename)
+        else
+          references = vim.tbl_map(function(reference)
+            return vim.fs.relpath(root, reference.filename)
+          end, entry.user_data.references)
+        end
+      end
+      done { paths = paths, references = references, attachment = attachment }
+    end
+    require("obsidian.cache").find_files {
+      dir = root .. "/z",
+      show_existing_only = false,
+      show_attachments = true,
+    }
+  ]]
+  )
+
+  eq({ "z/Other", "z/Index" }, result.paths)
+  eq({ "z/Index.md", "z/Other.md" }, result.references)
+  eq("z/photo.png", result.attachment)
+end
+
 return T
