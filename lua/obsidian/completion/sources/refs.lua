@@ -723,12 +723,11 @@ end
 ---metadata store or fully parsed index can serve the whole fuzzy candidate set.
 local function ordinary_references(cc, root)
   local opts = Workspace.options(Workspace.find(root))
-  local config = opts.completion
   local index = require "obsidian.search.reference_index"
   index.get(root, {
     query = cc.search,
-    attachments = config.show_attachments,
-    unresolved = config.show_unresolved and "background" or false,
+    attachments = true,
+    unresolved = "background",
   }, function(view)
     process_search_results(cc, targets.notes(view, root), targets.extras(view, cc, opts))
   end)

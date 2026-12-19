@@ -93,6 +93,26 @@ T["metadata mutations update only affected unresolved groups"] = function()
   eq({ true, true, true, true }, result)
 end
 
+T["attachments and bases require explicit extensions to resolve links"] = function()
+  h.child_mock_vault_contents(child, {
+    ["Source.md"] = "[[Picture]] [[Picture.png]] [[Plan]] [[Plan.base]] [[Note]] [[Draft]]",
+    ["Picture.png"] = "",
+    ["Plan.base"] = "",
+    ["Note.md"] = "",
+    ["Draft.qmd"] = "",
+  })
+  h.child_setup_cache(child)
+  local targets = child.lua [[
+    local targets = {}
+    require("obsidian.search.reference_index").get(tostring(Obsidian.dir), { unresolved = true }, function(view)
+      for _, entry in ipairs(view.unresolved) do targets[#targets + 1] = entry.target end
+    end)
+    table.sort(targets)
+    return targets
+  ]]
+  eq({ "Picture", "Plan" }, targets)
+end
+
 T["uncached links resolve source-relative paths and encoded fragments"] = function()
   h.child_mock_vault_contents(child, {
     ["Projects/Index.md"] = "[local](sub/Present.md) [fragment](Topic%23Section) [[Missing]]",
@@ -209,9 +229,13 @@ T["cold uncached parsing yields while notes remain"] = function()
       if vim.endswith(tostring(path), ".md") then
         if not started then
           started = true
-          vim.schedule(function() yielded = true end)
-          -- Deterministically exhaust the first slice's parsing budget.
-          vim.uv.sleep(10)
+          -- Exhaust the first slice's parsing budget without sleeping.
+          local hrtime = vim.uv.hrtime
+          vim.uv.hrtime = function() return hrtime() + 10e6 end
+          vim.schedule(function()
+            vim.uv.hrtime = hrtime
+            yielded = true
+          end)
         else
           yielded_before_next_read = yielded == true
         end

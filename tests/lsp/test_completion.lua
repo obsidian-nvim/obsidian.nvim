@@ -410,6 +410,30 @@ local function warm_references()
   )
 end
 
+T["completion"]["includes attachments and unresolved targets independently of quick switch"] = function()
+  h.child_mock_vault_contents(child, {
+    ["source.md"] = "[[pi]]",
+    ["links.md"] = "[[Picture]] ![[pic-missing.jpg]]",
+    ["pic.png"] = "",
+  })
+  h.child_setup_cache(child)
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[
+    Obsidian.opts.quick_switch.show_existing_only = true
+    Obsidian.opts.quick_switch.show_attachments = false
+  ]]
+  warm_references()
+  local seen = {}
+  for _, item in ipairs(run_completion(0, 4).items) do
+    if item.detail then
+      seen[item.detail] = true
+    end
+  end
+  eq(true, seen["Attachment"])
+  eq(true, seen["Unresolved link"])
+  eq(true, seen["Unresolved attachment"])
+end
+
 for _, backend in ipairs { "disabled", "memory" } do
   T["completion"]["attachment links and embeds use the same inventory (cache " .. backend .. ")"] = function()
     h.child_mock_vault_contents(child, {
@@ -419,11 +443,7 @@ for _, backend in ipairs { "disabled", "memory" } do
     })
     h.child_setup_cache(child, { enabled = backend == "memory", backend = "memory" })
     child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
-    child.lua [[
-      Obsidian.opts.link.format = "shortest"
-      Obsidian.opts.completion.show_attachments = true
-      Obsidian.opts.completion.show_unresolved = true
-    ]]
+    child.lua [[Obsidian.opts.link.format = "shortest"]]
     local function find(result, detail)
       return vim.iter(result.items):find(function(item)
         return item.detail == detail
@@ -438,20 +458,13 @@ for _, backend in ipairs { "disabled", "memory" } do
     eq({ "![[pic.PNG]]" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
     warm_references()
     child.api.nvim_buf_set_lines(0, 0, -1, false, { "[[pi]]" })
-    local missing = assert(find(run_completion(0, 4), "Unresolved attachment"))
+    local warm = run_completion(0, 4)
+    eq("[[pic.PNG]]", find(warm, "Attachment").textEdit.newText)
+    local missing = assert(find(warm, "Unresolved attachment"))
     eq("[[pic-missing.jpg]]", missing.textEdit.newText)
     eq(nil, missing.command)
-    child.lua [[Obsidian.opts.completion.show_unresolved = false]]
-    local existing = run_completion(0, 4)
-    eq("[[pic.PNG]]", find(existing, "Attachment").textEdit.newText)
-    eq(nil, find(existing, "Unresolved attachment"))
-    child.lua [[
-      Obsidian.opts.completion.show_unresolved = true
-      Obsidian.opts.completion.show_attachments = false
-    ]]
-    local disabled = run_completion(0, 4)
-    eq(nil, find(disabled, "Attachment"))
-    eq(nil, find(disabled, "Unresolved attachment"))
+    eq(nil, missing.documentation)
+    eq("links.md:1:1\n\n```markdown\n![[pic-missing.jpg]]\n```", run_resolve(missing).documentation.value)
   end
 
   T["completion"]["shares unresolved note targets with quick switch (cache " .. backend .. ")"] = function()
@@ -478,21 +491,27 @@ for _, backend in ipairs { "disabled", "memory" } do
 
     -- Both consumers use the same warm index. The current, auto-paired link
     -- is visible in the picker, but isn't a completion for itself.
-    local count = child.lua [[
+    eq(nil, items[1].documentation)
+    local preview = child.lua [[
       local search = require "obsidian.search"
       local original = search.find_async
       search.find_async = function() error "unexpected rescan" end
-      local count
-      require("obsidian.picker").select = function(entries)
+      local preview
+      require("obsidian.picker").select = function(entries, opts)
         for _, entry in ipairs(entries) do
-          if entry.text == "Missing Note" then count = #entry.user_data.references end
+          if entry.text == "Missing Note" then
+            local buf = opts.preview_item(entry).buf
+            preview = { count = #entry.user_data.references, value = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") }
+            vim.api.nvim_buf_delete(buf, { force = true })
+          end
         end
       end
-      require("obsidian.cache").find_files { show_existing_only = false }
+      require("obsidian.picker").find_notes { show_existing_only = false }
       search.find_async = original
-      return count
+      return preview
     ]]
-    eq(2, count)
+    eq(2, preview.count)
+    eq({ kind = "markdown", value = preview.value }, run_resolve(items[1]).documentation)
 
     child.lua [[
       local path = tostring(Obsidian.dir / "sub/Missing Note.md")
@@ -519,6 +538,27 @@ for _, backend in ipairs { "disabled", "memory" } do
   end
 end
 
+T["completion"]["keeps missing attachment destinations distinct across directories"] = function()
+  h.child_mock_vault_contents(child, {
+    ["a/Index.md"] = "![[media/pic.png]] ![[photo.jpg]]",
+    ["b/Index.md"] = "![[media/pic.png]] ![[photo.jpg]]",
+    ["c/Index.md"] = "![[pi]]",
+  })
+  h.child_setup_cache(child, { enabled = false })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "c/Index.md"))
+  child.lua [[Obsidian.opts.attachments.folder = "./"]]
+  warm_references()
+
+  local links = {}
+  for _, item in ipairs(run_completion(0, 5).items) do
+    if item.detail == "Unresolved attachment" then
+      links[#links + 1] = item.textEdit.newText
+    end
+  end
+  table.sort(links)
+  eq({ "[[../a/media/pic.png]]", "[[../a/photo.jpg]]", "[[../b/media/pic.png]]", "[[../b/photo.jpg]]" }, links)
+end
+
 T["completion"]["qualifies duplicate attachments and updates cached links and ranges"] = function()
   h.child_mock_vault_contents(child, {
     ["notes/source.md"] = "[[pi]]",
@@ -530,10 +570,7 @@ T["completion"]["qualifies duplicate attachments and updates cached links and ra
   })
   h.child_setup_cache(child)
   child.cmd("edit " .. tostring(child.Obsidian.dir / "notes/source.md"))
-  child.lua [[
-    Obsidian.opts.completion.show_unresolved = false
-    Obsidian.opts.link.format = "shortest"
-  ]]
+  child.lua [[Obsidian.opts.link.format = "shortest"]]
   local function links(pos)
     local out = {}
     for _, item in ipairs(run_completion(0, pos).items) do

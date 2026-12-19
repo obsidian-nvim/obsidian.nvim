@@ -138,14 +138,10 @@ return {
   ---@field min_chars? integer
   ---@field match_case? boolean
   ---@field create_new? boolean
-  ---@field show_attachments? boolean Include attachment links and embeds.
-  ---@field show_unresolved? boolean Include unresolved targets once the reference index is warm.
   completion = {
     min_chars = 2,
     match_case = true,
     create_new = true,
-    show_attachments = true,
-    show_unresolved = true,
   },
 
   ---@class obsidian.config.PickerNoteMappingOpts

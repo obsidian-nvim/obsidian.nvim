@@ -16,21 +16,11 @@ Reference completion supports Obsidian's vault-wide searches:
 
 ## Link targets
 
-Ordinary `[[query` completion shares a reference index with quick switch. In addition to note IDs, filenames and aliases, it can suggest attachments and targets already referenced by other notes. These settings are independent of `quick_switch` and work with or without the [[Cache]]:
-
-```lua
-require("obsidian").setup {
-  completion = {
-    min_chars = 2,
-    show_attachments = true,
-    show_unresolved = true,
-  },
-}
-```
+Ordinary `[[query` completion includes notes, aliases, attachments and unresolved targets by default, with or without the [[Cache]]. It shares a reference index with quick switch, but `quick_switch` settings only affect the picker.
 
 - Type `[[pic` to link an attachment or `![[pic` to embed it. The inserted link respects your link style and path format. Duplicate filenames are qualified when using `shortest`.
-- **Unresolved link** and **Unresolved attachment** insert a reference only. They don't create a note or copy a file. Missing attachments require both options above. The separate create-note suggestion is controlled by `completion.create_new`.
-- On first use, completion returns available matches while the index builds unresolved targets in the background. Those targets appear on subsequent requests. Set `show_unresolved = false` to avoid starting this work from completion.
+- **Unresolved link** and **Unresolved attachment** show the same reference preview as quick switch: source paths, line and column numbers, and the original links. Accepting one only inserts a reference. The separate create-note suggestion is controlled by `completion.create_new`.
+- On first use, completion returns available matches while the index builds unresolved targets in the background. Those targets appear on subsequent requests.
 
 When metadata or a complete reference index is available, the completion engine receives the full candidate set for client-side fuzzy matching. Otherwise, the plugin searches for matching notes and reads their identifiers on demand. `completion.min_chars` controls when candidates first appear.
 

@@ -23,18 +23,21 @@ local function lookup_keys(path, row, root)
   end
   local rel = assert(vim.fs.relpath(root, path))
   local basename = vim.fs.basename(path)
-  for _, key in ipairs { path, rel, basename, (basename:gsub("%.[^.]*$", "")) } do
+  for _, key in ipairs { path, rel, basename } do
     key = key:lower()
     keys[key] = true
     keys[key:gsub("%.md$", "")] = true
   end
-  if type(row) == "table" then
-    if row.id then
-      keys[tostring(row.id):lower()] = true
-    end
-    for _, alias in ipairs(row.aliases or {}) do
-      keys[alias:lower()] = true
-    end
+  -- Only ordinary notes can resolve by stem, ID or alias.
+  if filetypes.is_attachment(path) or vim.endswith(path, ".base") then
+    return keys
+  end
+  keys[basename:gsub("%.[^.]*$", ""):lower()] = true
+  if row.id then
+    keys[tostring(row.id):lower()] = true
+  end
+  for _, alias in ipairs(row.aliases or {}) do
+    keys[alias:lower()] = true
   end
   return keys
 end

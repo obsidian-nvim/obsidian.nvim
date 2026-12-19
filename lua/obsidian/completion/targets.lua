@@ -4,6 +4,7 @@
 local api = require "obsidian.api"
 local attachment = require "obsidian.attachment"
 local builtin = require "obsidian.builtin"
+local docs = require "obsidian.completion.docs"
 local refs = require "obsidian.completion.refs"
 local fs_util = require "obsidian.util.fs"
 local Note = require "obsidian.note"
@@ -112,8 +113,12 @@ function M.extras(view, cc, opts)
     start = { line = request.line, character = cc.insert_start },
     ["end"] = { line = request.line, character = cc.insert_end },
   }
-  local function add(target, text, detail)
+  local vault = view.root
+  local function add(target, text, detail, references)
     items[#items + 1] = {
+      data = references and docs.register(function()
+        return table.concat(require "obsidian.reference_preview"(vault, references), "\n")
+      end),
       label = text,
       detail = detail,
       filterText = refs.get_filter_text(target),
@@ -122,34 +127,34 @@ function M.extras(view, cc, opts)
       textEdit = { newText = text, range = range },
     }
   end
-  if opts.completion.show_attachments then
-    local counts = {}
-    for path in pairs(view.attachments) do
-      local name = vim.fs.basename(path):lower()
-      counts[name] = (counts[name] or 0) + 1
-    end
-    for path, row in pairs(view.attachments) do
-      local name = vim.fs.basename(path)
-      local format = opts.link.format
-      if format == "shortest" and counts[name:lower()] > 1 then
-        format = "absolute"
-      end
-      local style = opts.link.style
-      local memo = attachment_links[row]
-      if not memo or memo.path ~= path or memo.dir ~= cc.source_dir or memo.style ~= style or memo.format ~= format then
-        local text = attachment.format_reference(path, {
-          filename = source,
-          format = format,
-          label = style == "markdown" and name or nil,
-        })
-        memo = { path = path, dir = cc.source_dir, style = style, format = format, text = text }
-        if type(style) ~= "function" then
-          attachment_links[row] = memo
-        end
-      end
-      add(name, memo.text, "Attachment")
-    end
+
+  local counts = {}
+  for path in pairs(view.attachments) do
+    local name = vim.fs.basename(path):lower()
+    counts[name] = (counts[name] or 0) + 1
   end
+  for path, row in pairs(view.attachments) do
+    local name = vim.fs.basename(path)
+    local format = opts.link.format
+    if format == "shortest" and counts[name:lower()] > 1 then
+      format = "absolute"
+    end
+    local style = opts.link.style
+    local memo = attachment_links[row]
+    if not memo or memo.path ~= path or memo.dir ~= cc.source_dir or memo.style ~= style or memo.format ~= format then
+      local text = attachment.format_reference(path, {
+        filename = source,
+        format = format,
+        label = style == "markdown" and name or nil,
+      })
+      memo = { path = path, dir = cc.source_dir, style = style, format = format, text = text }
+      if type(style) ~= "function" then
+        attachment_links[row] = memo
+      end
+    end
+    add(name, memo.text, "Attachment")
+  end
+
   for _, missing in ipairs(view.unresolved or {}) do
     local first = missing.references[1]
     -- Don't suggest the auto-paired link currently being typed as its own target.
@@ -157,10 +162,20 @@ function M.extras(view, cc, opts)
       and first.filename == source
       and first.lnum == request.line + 1
       and first.col == cc.insert_start + (vim.startswith(first.raw, "!") and 0 or 1)
-    if not only_self and (not missing.attachment or opts.completion.show_attachments) then
+    if not only_self then
       local target = missing.target
-      if missing.relative_path then
-        target = assert(fs_util.relpath(cc.source_dir, missing.relative_path))
+      local relative_path = missing.relative_path
+      -- Attachment subpaths and note-local attachment folders move with the source.
+      if
+        missing.attachment_path
+        and vim.fs.dirname(first.filename) ~= cc.source_dir
+        and not vim.startswith(target, "/")
+        and (target:find("/", 1, true) or vim.startswith(opts.attachments.folder, "."))
+      then
+        relative_path = missing.attachment_path
+      end
+      if relative_path then
+        target = assert(fs_util.relpath(cc.source_dir, relative_path))
         if not vim.startswith(target, "../") then
           target = "./" .. target
         end
@@ -168,7 +183,8 @@ function M.extras(view, cc, opts)
       add(
         target,
         unresolved_text(target, missing.text, opts.link.style),
-        missing.attachment and "Unresolved attachment" or "Unresolved link"
+        missing.attachment and "Unresolved attachment" or "Unresolved link",
+        missing.references
       )
     end
   end

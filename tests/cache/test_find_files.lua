@@ -30,7 +30,7 @@ T["find_files applies initial query case-insensitively"] = function()
 
   eq(
     true,
-    cache.find_files {
+    require("obsidian.picker.references").find_files {
       query = "agenda",
       selection_mappings = {
         ["<C-l>"] = {

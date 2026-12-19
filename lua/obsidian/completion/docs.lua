@@ -11,10 +11,12 @@ local M = {}
 ---@field anchor obsidian.note.HeaderAnchor|?
 ---@field block obsidian.note.Block|?
 
+---@alias obsidian.completion.docs.Preview obsidian.completion.docs.Entry | fun(): string
+
 --- A registered preview context.
 ---
 ---@class obsidian.completion.docs.Record
----@field entry obsidian.completion.docs.Entry
+---@field entry obsidian.completion.docs.Preview
 
 --- Registered preview contexts, keyed by an opaque id that is round-tripped
 --- through `CompletionItem.data` by completion clients.
@@ -40,12 +42,12 @@ M.begin_request = function()
   end
 end
 
---- Register a note preview context for a completion item.
+--- Register a note preview context or lazy Markdown renderer for a completion item.
 ---
 --- Returns the value to assign to the item's `data` field. Documentation is
 --- resolved later, per item, when the client sends `completionItem/resolve`.
 ---
----@param entry obsidian.completion.docs.Entry
+---@param entry obsidian.completion.docs.Preview
 ---@return table data
 M.register = function(entry)
   next_key = next_key + 1
@@ -56,7 +58,7 @@ M.register = function(entry)
   return { obsidian_note_preview = key }
 end
 
---- Resolve documentation for a completion item through the `note_preview` resolver.
+--- Resolve documentation for a completion item. Existing notes use `note_preview`.
 ---
 --- Items registered by `M.register` get their documentation filled in; all other
 --- items are passed through unchanged. When a custom resolver cancels or fails,
@@ -73,13 +75,20 @@ M.resolve_item = function(item, done)
     return
   end
 
+  local entry = record.entry
+  if type(entry) == "function" then
+    item.documentation = { kind = "markdown", value = entry() }
+    done(item)
+    return
+  end
+
   ---@type obsidian.resolver.NotePreviewCtx
   local ctx = {
     scope = "lsp.completion",
-    note = require("obsidian.completion.targets").preview_note(record.entry.note),
-    label = record.entry.label,
-    anchor = record.entry.anchor,
-    block = record.entry.block,
+    note = require("obsidian.completion.targets").preview_note(entry.note),
+    label = entry.label,
+    anchor = entry.anchor,
+    block = entry.block,
   }
   resolvers.resolve("note_preview", ctx, function(result, err)
     -- Cancellation needs no warning, and resolver errors are already logged by
