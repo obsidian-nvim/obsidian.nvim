@@ -288,7 +288,7 @@ end
 
 T["quick switch"]["creating a missing note updates its cached references"] = function()
   h.child_mock_vault_contents(child, {
-    ["Note.md"] = "[[Missing]]\nA [[Missing|label]]\n![[PHOTO.PNG]]",
+    ["Note.md"] = "[[Missing]]\nA [[Missing|label]]\n![[PHOTO.PNG]]\n![[Missing#Parent#Child|alias]]\n[block](Missing#^id)",
   })
 
   child.lua [[
@@ -363,6 +363,8 @@ return {
     "[[generated-Missing|Missing]]",
     "A [[generated-Missing|label]]",
     "![[PHOTO.PNG]]",
+    "![[generated-Missing#Parent#Child|alias]]",
+    "[block](generated-Missing.md#^id)",
   }, result.source_lines)
   eq(true, result.uppercase_attachment.user_data.attachment)
   eq(true, result.uppercase_attachment.user_data.missing)

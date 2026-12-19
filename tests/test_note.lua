@@ -693,7 +693,10 @@ T["from_lines"]["should resolve anchor locations to full section ranges"] = func
   local note = from_str(note_with_headers, "anchors.md", {
     collect_anchor_links = true,
   })
-  local location = note:_location { anchor = "#header-2" }
+  local section = assert(note:resolve_section "#header-2")
+  eq(note.anchor_links["#header-2#sub-header-3-a"].section, note:resolve_section "#Header 2#Sub Header 3 A")
+  eq(nil, note:resolve_section "#missing")
+  local location = note:_location(section.range)
   eq({
     start = { line = 8, character = 0 },
     ["end"] = { line = 13, character = 0 },
@@ -714,7 +717,7 @@ T["from_lines"]["should collect setext header anchors"] = function()
   eq({
     start = { line = 0, character = 0 },
     ["end"] = { line = 4, character = 0 },
-  }, note:_location({ anchor = "#title" }).range)
+  }, note:_location(note:resolve_section("#title").range).range)
 end
 
 local note_with_blocks = [[---
@@ -759,6 +762,8 @@ T["from_lines"]["should map block ids to the referenced paragraph"] = function()
   eq({ start_row = 0, start_col = 0, end_row = 3, end_col = 0 }, note.blocks["^123"].section.range)
 
   note = from_str("text\ntext2\n\n^123", "block-standalone.md", { collect_blocks = true })
+  eq(note.blocks["^123"].section, note:resolve_section "#^123")
+  eq(nil, note:resolve_section "#^missing")
   eq({ start_row = 0, start_col = 0, end_row = 2, end_col = 0 }, note.blocks["^123"].section.range)
 end
 

@@ -115,4 +115,30 @@ T["follow link with anchor to non-existing note and create it"] = function()
   assert(current_buf_name:match "fixed%-id%-new note%.md$", "New note should be opened, but got " .. current_buf_name)
 end
 
+T["creation rewrites only the source reference, preserving embeds and block IDs"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, { ["source.md"] = "🙂 ![[new#^id|alias]] after" })
+  child.cmd("edit " .. files["source.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.lua [[
+    Obsidian.opts.note_id_func = function() return "created" end
+    M.confirm = function() return "Yes" end
+    vim.api.nvim_win_set_cursor(0, { 1, 7 })
+    M.follow_link()
+  ]]
+  h.child_wait_for_line(child, buf, 0, "🙂 ![[created#^id|alias]] after")
+end
+
+T["explicit links have no source range to rewrite"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, { ["source.md"] = "leave this line unchanged" })
+  child.cmd("edit " .. files["source.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.lua [=[
+    Obsidian.opts.note_id_func = function() return "created" end
+    M.confirm = function() return "Yes" end
+    M.follow_link("[[new#^id]]")
+  ]=]
+  h.child_wait_for_buf_name(child, tostring(child.Obsidian.dir / "created.md"))
+  eq({ "leave this line unchanged" }, child.api.nvim_buf_get_lines(buf, 0, -1, false))
+end
+
 return T

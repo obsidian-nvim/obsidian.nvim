@@ -5,14 +5,9 @@ local api = require("obsidian").api
 ---@param handler fun(_:any, locations: lsp.Location[])
 return function(params, handler)
   local bufnr = vim_uri.to_buf(params.textDocument.uri)
-  local link, _, range = api.cursor_link(bufnr, params.position)
-
-  if not link then
+  local ref = api.cursor_ref(bufnr, params.position)
+  if not ref then
     return handler(nil, {})
   end
-  require("obsidian.lsp.handlers._definition").follow_link(link, handler, {
-    range = range,
-    bufnr = bufnr,
-    cursor_row = params.position.line + 1,
-  })
+  require("obsidian.lsp.handlers._definition").follow_link(ref, handler, bufnr)
 end

@@ -15,6 +15,7 @@ local Workspace = require "obsidian.workspace"
 local attachment = require "obsidian.attachment"
 local Range = require "obsidian.range"
 local parse_refs = require "obsidian.parse.refs"
+local link_parser = require "obsidian.link.parser"
 local parse_tags = require "obsidian.parse.tags"
 local parse_tasks = require "obsidian.parse.line.tasks"
 
@@ -454,8 +455,8 @@ M.create_new_note = function(location, callback, opts)
     local ok, new_link = pcall(note.format_link, note, {
       dir = vim.fs.dirname(reference.filename),
       label = parsed.label or location,
-      anchor = parsed.anchor,
-      block = parsed.block,
+      anchor = parsed.anchor and link_parser.format("", parsed.anchor),
+      block = parsed.block and link_parser.format("", nil, parsed.block),
       style = parsed.kind,
     })
     if not ok then

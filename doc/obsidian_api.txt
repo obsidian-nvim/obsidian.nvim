@@ -397,9 +397,9 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                               *Note._location()*
-                        `Note._location`({self}, {opts})
+                       `Note._location`({self}, {range})
 Parameters ~
-{opts} `({ block: string|?, anchor: string|?, range: lsp.Range|obsidian.Range|? }|)`?
+{range} `(optional)` `(obsidian.Range)`
 Return ~
 `(lsp.Location)`
 
@@ -652,6 +652,24 @@ Parameters ~
 
 Return ~
 `(obsidian.note.Block| `(optional))``
+
+------------------------------------------------------------------------------
+                                                         *Note._fragment_opts()*
+                       `Note._fragment_opts`({fragment})
+Load only the index needed by this destination, using the same snapshot as the note.
+Parameters ~
+{fragment} `(optional)` `(string)`
+Return ~
+`(obsidian.note.LoadOpts)`
+
+------------------------------------------------------------------------------
+                                                        *Note.resolve_section()*
+                   `Note.resolve_section`({self}, {fragment})
+Resolve a `#Heading`, `#Parent#Child` or `#^block` fragment to its full extent.
+Parameters ~
+{fragment} `(string)`
+Return ~
+`(obsidian.Section)` `(optional)`
 
 ------------------------------------------------------------------------------
                                                                    *Note.open()*
