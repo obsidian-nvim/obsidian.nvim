@@ -726,6 +726,29 @@ T["completion"]["disambiguates duplicate note basenames"] = function()
   }, links)
 end
 
+T["completion"]["disambiguates every named-note heading without duplicating its label"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["source.md"] = "[[target#sh",
+    ["one/target.md"] = "# Shared",
+    ["two/target.md"] = "# Shared",
+    ["three/target.md"] = "# Shared",
+  })
+  child.cmd("edit " .. files["source.md"])
+  child.api.nvim_win_set_cursor(0, { 1, 11 })
+  local links = {}
+  for _, item in ipairs(run_completion(0, 11).items) do
+    if item.label == "[[target#Shared]]" then
+      links[#links + 1] = item.textEdit.newText
+    end
+  end
+  table.sort(links)
+  eq({
+    "[[one/target#Shared|target ❯ Shared]]",
+    "[[three/target#Shared|target ❯ Shared]]",
+    "[[two/target#Shared|target ❯ Shared]]",
+  }, links)
+end
+
 T["completion"]["lists vault headings with an empty query"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[##",

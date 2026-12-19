@@ -1,5 +1,4 @@
 local util = require "obsidian.util"
-local block_ids = require "obsidian.parse.block_id"
 local completion_util = require "obsidian.completion.util"
 
 local M = {}
@@ -87,31 +86,6 @@ end
 ---@return string
 M.get_filter_text = function(label)
   return "[[" .. label
-end
-
----Collect matching block links.
----@param note obsidian.Note
----@param block_link string?
----@return obsidian.note.Block[]|?
-function M.collect_matching_blocks(note, block_link)
-  ---@type obsidian.note.Block[]|?
-  local matching_blocks
-  if block_link then
-    assert(note.blocks, "no block")
-    matching_blocks = {}
-    for block_id, block_data in pairs(note.blocks) do
-      if vim.startswith("#" .. block_id, block_link) then
-        table.insert(matching_blocks, block_data)
-      end
-    end
-
-    if #matching_blocks == 0 then
-      -- Unmatched, create a mock one.
-      table.insert(matching_blocks, { id = block_ids.normalize(block_link), line = 1 })
-    end
-  end
-
-  return matching_blocks
 end
 
 ---Collect matching anchor links.

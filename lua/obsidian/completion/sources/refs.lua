@@ -1,27 +1,23 @@
---- TODO: make more declarative
 local completion = require "obsidian.completion.refs"
 local docs = require "obsidian.completion.docs"
 local util = require "obsidian.util"
 local fs_util = require "obsidian.util.fs"
 local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
-local block_ids = require "obsidian.parse.block_id"
 local api = require "obsidian.api"
 local Workspace = require "obsidian.workspace"
 local is_note = require("obsidian.filetypes").is_note
 local search = require "obsidian.search"
 local cache = require "obsidian.cache"
 
----@class obsidian.completion.sources.refs.Options
----@field label string|?
----@field display_label string|?
+---@class obsidian.completion.sources.refs.Candidate
+---@field label string
+---@field display_label string
 ---@field new_text string
----@field sort_text string|?
 ---@field documentation table|?
 ---@field note obsidian.Note|?
 ---@field anchor obsidian.note.HeaderAnchor|?
----@field block obsidian.note.Block|?
----@field disambiguated boolean|?
+---@field link_label? string Original alias used when reformatting ambiguous paths.
 
 ---Used to track variables that are used between reusable method calls. This is required, because each
 ---call to the sources's completion hook won't create a new source object, but will reuse the same one.
@@ -29,13 +25,10 @@ local cache = require "obsidian.cache"
 ---@field completion_resolve_callback fun(resp: lsp.CompletionList)
 ---@field request obsidian.completion.Request
 ---@field source_dir string Base for relative links from the requesting buffer.
----@field in_buffer_only boolean
 ---@field search string|?
 ---@field insert_start integer|?
 ---@field insert_end integer|?
----@field block_link string|?
 ---@field anchor_link string|?
----@field new_text_to_option table<string, obsidian.completion.sources.refs.Options>
 
 local M = {}
 
@@ -116,10 +109,10 @@ end
 
 ---Use the headings' original spelling in wiki-link completion while retaining
 ---nested anchor paths when the selected anchor includes them.
----@param anchor obsidian.note.HeaderAnchor|?
----@return obsidian.note.HeaderAnchor|?
+---@param anchor obsidian.note.HeaderAnchor
+---@return obsidian.note.HeaderAnchor
 local function wiki_completion_anchor(anchor)
-  if not anchor or Obsidian.opts.link.style ~= "wiki" then
+  if Obsidian.opts.link.style ~= "wiki" then
     return anchor
   end
 
@@ -420,24 +413,6 @@ local function cached_heading_notes(query)
   return notes
 end
 
----@param anchor obsidian.note.HeaderAnchor
----@return obsidian.note.HeaderAnchor
-local function heading_completion_anchor(anchor)
-  if Obsidian.opts.link.style ~= "wiki" then
-    return anchor
-  end
-
-  -- Obsidian-style wiki heading links use the original heading text, but some
-  -- characters would instead be parsed as link syntax by our wiki-link parser.
-  if anchor.header:find "[|%[%]]" or vim.startswith(anchor.header, "^") then
-    return anchor
-  end
-
-  local result = vim.tbl_extend("force", anchor, { anchor = "#" .. anchor.header })
-  ---@cast result obsidian.note.HeaderAnchor
-  return result
-end
-
 ---@param note obsidian.Note
 ---@return obsidian.note.HeaderAnchor[]
 local function note_headings(note)
@@ -510,7 +485,7 @@ local function process_heading_search_results(cc, query, results)
       local link_format = paths and vim.tbl_count(paths) > 1 and "absolute" or nil
       local link = note:format_link {
         label = note:display_name(),
-        anchor = heading_completion_anchor(anchor),
+        anchor = wiki_completion_anchor(anchor),
         dir = cc.source_dir,
         format = link_format,
       }
@@ -557,175 +532,27 @@ local function process_heading_search(cc, query)
   end
 end
 
---- Determines whatever the in_buffer_only should be enabled
----@param cc obsidian.completion.sources.refs.Context
-local function determine_buffer_only_search_scope(cc)
-  if not cc.search then
-    return
-  end
-  if (cc.anchor_link or cc.block_link) and string.len(cc.search) == 0 then
-    -- Search over headers/blocks in current buffer only.
-    cc.in_buffer_only = true
-  end
-end
-
---- Strips block and anchor links from the current search string
----@param cc obsidian.completion.sources.refs.Context
-local function strip_links(cc)
-  if not cc.search then
-    return
-  end
-  local anchor, block
-  cc.search, anchor, block = link_parser.parse(cc.search)
-  cc.block_link = block ~= nil and "#" .. block_ids.normalize(block) or nil
-  cc.anchor_link = anchor ~= nil and header_parser.normalize_anchor(anchor) or nil
-end
-
----@param cc obsidian.completion.sources.refs.Context
----@param label string|?
----@param alt_label string|?
----@param note obsidian.Note
-local function update_completion_options(cc, label, alt_label, matching_anchors, matching_blocks, note)
-  ---@type { label: string|?, alt_label: string|?, anchor: obsidian.note.HeaderAnchor|?, block: obsidian.note.Block|? }[]
-  local new_options = {}
-  if matching_anchors ~= nil then
-    for _, anchor in ipairs(matching_anchors) do
-      table.insert(new_options, { label = label, alt_label = alt_label, anchor = anchor })
-    end
-  elseif matching_blocks ~= nil then
-    for _, block in ipairs(matching_blocks) do
-      table.insert(new_options, { label = label, alt_label = alt_label, block = block })
-    end
+---@param anchor obsidian.note.HeaderAnchor
+---@return obsidian.completion.sources.refs.Candidate
+local function current_heading(anchor)
+  local style = Obsidian.opts.link.style
+  local label = "#" .. anchor.header
+  local text
+  if style == "wiki" then
+    text = "[[" .. label .. "]]"
+  elseif style == "markdown" then
+    text = "[" .. label .. "](" .. anchor.anchor .. ")"
+  elseif type(style) == "function" then
+    text = style { label = "", path = "", anchor = anchor }
   else
-    if label then
-      table.insert(new_options, { label = label, alt_label = alt_label })
-    end
-
-    -- Add all blocks and anchors, let cmp sort it out.
-    for _, anchor_data in pairs(note.anchor_links or {}) do
-      table.insert(new_options, { label = label, alt_label = alt_label, anchor = anchor_data })
-    end
-    for _, block_data in pairs(note.blocks or {}) do
-      table.insert(new_options, { label = label, alt_label = alt_label, block = block_data })
-    end
+    error "unsupported link style"
   end
-
-  -- De-duplicate options relative to their `new_text`.
-  for _, option in ipairs(new_options) do
-    local final_label, display_label, sort_text, new_text, documentation
-    local formatted_anchor = wiki_completion_anchor(option.anchor)
-    if option.label then
-      new_text =
-        note:format_link { label = option.label, anchor = formatted_anchor, block = option.block, dir = cc.source_dir }
-
-      final_label = option.alt_label or option.label
-      display_label = final_label
-      if option.anchor then
-        final_label = final_label .. option.anchor.anchor
-        local display_anchor = assert(formatted_anchor, "formatted heading anchor is required")
-        display_label = display_label
-          .. (Obsidian.opts.link.style == "wiki" and display_anchor.anchor or "#" .. option.anchor.header)
-      elseif option.block then
-        final_label = final_label .. "#" .. option.block.id
-        display_label = final_label
-      end
-      sort_text = final_label
-    elseif option.anchor then
-      -- In buffer anchor link.
-      if Obsidian.opts.link.style == "wiki" then
-        new_text = "[[#" .. option.anchor.header .. "]]"
-      elseif Obsidian.opts.link.style == "markdown" then
-        new_text = "[#" .. option.anchor.header .. "](" .. option.anchor.anchor .. ")"
-      elseif type(Obsidian.opts.link.style) == "function" then
-        new_text = Obsidian.opts.link.style { label = option.label or "", path = "", anchor = option.anchor }
-      else
-        error "not implemented"
-      end
-
-      final_label = option.anchor.anchor
-      display_label = "#" .. option.anchor.header
-      sort_text = final_label
-
-      documentation = {
-        kind = "markdown",
-        value = string.format("`%s`", new_text),
-      }
-    elseif option.block then
-      -- In buffer block link.
-      new_text = format_current_block_link(option.block)
-
-      final_label = "#" .. option.block.id
-      display_label = final_label
-      sort_text = final_label
-
-      documentation = {
-        kind = "markdown",
-        value = string.format("`%s`", new_text),
-      }
-    else
-      error "should not happen"
-    end
-
-    -- use absolute unless relative
-    local resolve_link_format = Obsidian.opts.link.format == "relative" and "relative" or "absolute"
-
-    if cc.new_text_to_option[new_text] then
-      local existing = cc.new_text_to_option[new_text]
-      if
-        option.label
-        and existing.note
-        and existing.note.path
-        and tostring(existing.note.path) ~= tostring(note.path)
-      then
-        -- Different notes produced the same link text: disambiguate using vault-relative paths.
-        if not existing.disambiguated then
-          cc.new_text_to_option[new_text] = nil
-          local ex_new_text = existing.note:format_link {
-            label = existing.label,
-            dir = cc.source_dir,
-            format = resolve_link_format,
-            anchor = existing.anchor,
-            block = existing.block,
-          }
-          existing.new_text = ex_new_text
-          existing.disambiguated = true
-          cc.new_text_to_option[ex_new_text] = existing
-        end
-
-        local cur_new_text = note:format_link {
-          label = final_label,
-          dir = cc.source_dir,
-          format = resolve_link_format,
-          anchor = formatted_anchor,
-          block = option.block,
-        }
-        if not cc.new_text_to_option[cur_new_text] then
-          cc.new_text_to_option[cur_new_text] = {
-            label = final_label,
-            display_label = display_label,
-            new_text = cur_new_text,
-            sort_text = sort_text,
-            documentation = documentation,
-            note = note,
-            anchor = formatted_anchor,
-            block = option.block,
-            disambiguated = true,
-          }
-        end
-      end
-    else
-      cc.new_text_to_option[new_text] = {
-        label = final_label,
-        display_label = display_label,
-        new_text = new_text,
-        sort_text = sort_text,
-        documentation = documentation,
-        note = option.label and note or nil,
-        anchor = formatted_anchor,
-        block = option.block,
-      }
-    end
-  end
+  return {
+    label = anchor.anchor,
+    display_label = label,
+    new_text = text,
+    documentation = { kind = "markdown", value = string.format("`%s`", text) },
+  }
 end
 
 ---@param cc obsidian.completion.sources.refs.Context
@@ -737,16 +564,73 @@ local function process_search_results(cc, results)
   ---@cast cc.insert_start -nil
   ---@cast cc.insert_end -nil
   local completion_items = {}
+  ---@type table<string, obsidian.completion.sources.refs.Candidate>
+  local candidates = {}
+  local ambiguous = {}
+
+  ---@param candidate obsidian.completion.sources.refs.Candidate
+  local function disambiguate(candidate)
+    local note = assert(candidate.note, "only named notes can have ambiguous paths")
+    candidate.new_text = note:format_link {
+      label = candidate.link_label,
+      dir = cc.source_dir,
+      format = Obsidian.opts.link.format == "relative" and "relative" or "absolute",
+      anchor = candidate.anchor,
+    }
+    candidates[candidate.new_text] = candidate
+  end
 
   for _, note in ipairs(results) do
-    ---@cast note obsidian.Note
-
-    local matching_blocks = completion.collect_matching_blocks(note, cc.block_link)
-    local matching_anchors = completion.collect_matching_anchors(note, cc.anchor_link)
-
-    if cc.in_buffer_only then
-      update_completion_options(cc, nil, nil, matching_anchors, matching_blocks, note)
+    local anchors = completion.collect_matching_anchors(note, cc.anchor_link)
+    if cc.search == "" and anchors then
+      for _, anchor in ipairs(anchors) do
+        local candidate = current_heading(anchor)
+        candidates[candidate.new_text] = candidate
+      end
     else
+      ---@param label string
+      ---@param alt_label? string
+      ---@param anchor? obsidian.note.HeaderAnchor
+      local function add(label, alt_label, anchor)
+        local formatted = anchor and wiki_completion_anchor(anchor)
+        local text = note:format_link { label = label, anchor = formatted, dir = cc.source_dir }
+        local name = alt_label or label
+        local display = name
+        if anchor and formatted then
+          display = display .. (Obsidian.opts.link.style == "wiki" and formatted.anchor or "#" .. anchor.header)
+          name = name .. anchor.anchor
+        end
+        local candidate = {
+          label = name,
+          link_label = label,
+          display_label = display,
+          new_text = text,
+          note = note,
+          anchor = formatted,
+        }
+        local existing = candidates[text]
+        if ambiguous[text] then
+          disambiguate(candidate)
+        elseif not existing then
+          candidates[text] = candidate
+        elseif existing.note and tostring(existing.note.path) ~= tostring(note.path) then
+          ambiguous[text] = true
+          candidates[text] = nil
+          disambiguate(existing)
+          disambiguate(candidate)
+        end
+      end
+
+      local function add_alias(label, alt_label)
+        if anchors then
+          for _, anchor in ipairs(anchors) do
+            add(label, alt_label, anchor)
+          end
+        else
+          add(label, alt_label)
+        end
+      end
+
       -- Collect all valid aliases for the note, including ID, title, aliases, and filename stem.
       local aliases = { tostring(note.id), note:display_name() }
       if note.path then
@@ -756,7 +640,7 @@ local function process_search_results(cc, results)
       vim.list.unique(aliases)
 
       for _, alias in ipairs(aliases) do
-        update_completion_options(cc, alias, nil, matching_anchors, matching_blocks, note)
+        add_alias(alias)
         local alias_case_matched = util.match_case(cc.search, alias)
 
         if
@@ -765,19 +649,18 @@ local function process_search_results(cc, results)
           and not vim.list_contains(note.aliases, alias_case_matched)
           and Obsidian.opts.completion.match_case
         then
-          update_completion_options(cc, alias_case_matched, nil, matching_anchors, matching_blocks, note)
+          add_alias(alias_case_matched)
         end
       end
 
       if note.alt_alias ~= nil then
-        update_completion_options(cc, note:display_name(), note.alt_alias, matching_anchors, matching_blocks, note)
+        add_alias(note:display_name(), note.alt_alias)
       end
     end
   end
 
-  for _, option in pairs(cc.new_text_to_option) do
-    local option_label = option.display_label or option.label or ""
-    local filter_label = option.label or option_label
+  for _, option in pairs(candidates) do
+    local option_label = option.display_label
     ---@type string
     local label
     if Obsidian.opts.link.style == "wiki" then
@@ -805,8 +688,8 @@ local function process_search_results(cc, results)
     ---@type lsp.CompletionItem
     local item = {
       documentation = option.documentation,
-      sortText = option.sort_text,
-      filterText = completion.get_filter_text(filter_label),
+      sortText = option.label,
+      filterText = completion.get_filter_text(option.label),
       label = label,
       kind = vim.lsp.protocol.CompletionItemKind.Reference,
       textEdit = {
@@ -820,7 +703,6 @@ local function process_search_results(cc, results)
         note = option.note,
         label = option.new_text,
         anchor = option.anchor,
-        block = option.block,
       }
     end
 
@@ -838,7 +720,7 @@ end
 ---@param cc obsidian.completion.sources.refs.Context
 ---@return boolean handled
 local function process_cached_search(cc)
-  if not cache.is_ready() or cc.anchor_link ~= nil or cc.block_link ~= nil then
+  if not cache.is_ready() or cc.anchor_link ~= nil then
     return false
   end
 
@@ -881,8 +763,6 @@ function M.process_completion(completion_resolve_callback, request)
     completion_resolve_callback = completion_resolve_callback,
     request = request,
     source_dir = source_path ~= "" and vim.fs.dirname(source_path) or Workspace.dir(),
-    in_buffer_only = false,
-    new_text_to_option = {},
   }
 
   if not can_complete_request(cc) or not cc.search then
@@ -902,14 +782,13 @@ function M.process_completion(completion_resolve_callback, request)
     return
   end
 
-  strip_links(cc)
-  determine_buffer_only_search_scope(cc)
+  -- All block syntax, including #^id, was routed to process_block_search above.
+  local anchor
+  cc.search, anchor = link_parser.parse(cc.search)
+  cc.anchor_link = anchor and header_parser.normalize_anchor(anchor)
 
-  if cc.in_buffer_only then
-    local note = require("obsidian.note").from_buffer(cc.request.bufnr, {
-      collect_anchor_links = true,
-      collect_blocks = true,
-    })
+  if cc.search == "" and cc.anchor_link then
+    local note = require("obsidian.note").from_buffer(cc.request.bufnr, { collect_anchor_links = true })
     process_search_results(cc, { note })
   else
     if process_cached_search(cc) then
@@ -927,7 +806,7 @@ function M.process_completion(completion_resolve_callback, request)
     end, {
       dir = Workspace.dir(source_path),
       search = search_opts,
-      notes = { collect_anchor_links = cc.anchor_link ~= nil, collect_blocks = cc.block_link ~= nil },
+      notes = { collect_anchor_links = cc.anchor_link ~= nil },
     })
   end
 end
