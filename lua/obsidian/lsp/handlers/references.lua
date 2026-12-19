@@ -3,8 +3,7 @@ local vim_uri = require("obsidian.compat").uri
 ---@param handler fun(_:any, locations: lsp.Location[])
 return function(params, handler)
   local bufnr = vim_uri.to_buf(params.textDocument.uri)
-  require "obsidian.lsp.handlers._references"(nil, {
-    tag = true,
+  require "obsidian.lsp.handlers._references"({
     bufnr = bufnr,
     position = params.position,
   }, handler)

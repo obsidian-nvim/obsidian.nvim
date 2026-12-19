@@ -7,7 +7,7 @@ local function get_refs()
   return h.child_await(
     child,
     [[
-      require("obsidian.lsp.handlers._references")(nil, {}, function(_, locations)
+      require("obsidian.lsp.handlers._references")({}, function(_, locations)
         local refs = {}
         for _, loc in ipairs(locations or {}) do
           local path = require("obsidian.compat").uri.to_fname(loc.uri)

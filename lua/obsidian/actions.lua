@@ -89,7 +89,7 @@ end
 M.unlink = function(bufnr, position)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
 
-  local _, _, _, ref = api.cursor_link(bufnr, position)
+  local ref = api.cursor_ref(bufnr, position)
   if not ref then
     return log.warn "No link found under cursor"
   end
@@ -187,7 +187,7 @@ M.smart_action = function()
     and not vim.tbl_isempty(require("obsidian.inlay_hints").get_actionable_obsidian())
   then
     return "<cmd>lua require('obsidian.inlay_hints').accept()<cr>"
-  elseif api.cursor_link() then
+  elseif api.cursor_ref() then
     return legacy and "<cmd>ObsidianFollowLink<cr>" or "<cmd>Obsidian follow_link<cr>"
   elseif api.cursor_tag() then
     return legacy and "<cmd>ObsidianTags<cr>" or "<cmd>Obsidian tags<cr>"
