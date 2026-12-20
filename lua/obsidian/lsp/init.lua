@@ -8,13 +8,15 @@ local Workspace = require "obsidian.workspace"
 ---@param buf integer
 ---@return integer?
 lsp.start = function(buf)
+  local workspace = Workspace.find(vim.api.nvim_buf_get_name(buf)) or Workspace.current()
+  local opts = Workspace.options(workspace)
   local capabilities = vim.lsp.protocol.make_client_capabilities()
   capabilities.workspace = capabilities.workspace or {}
   capabilities.workspace.fileOperations =
     vim.tbl_extend("force", capabilities.workspace.fileOperations or {}, { didRename = true })
   -- manually enable dynamic registration for file watching, since neovim turns off this capability by default on linux and BSD
   capabilities.workspace.didChangeWatchedFiles = {
-    dynamicRegistration = true,
+    dynamicRegistration = opts.file.watch ~= false,
     relativePatternSupport = true,
   }
 
@@ -24,7 +26,7 @@ lsp.start = function(buf)
     offset_encoding = "utf-8",
     cmd = require "obsidian.lsp.server",
     init_options = {},
-    root_dir = Workspace.dir(vim.api.nvim_buf_get_name(buf)),
+    root_dir = tostring(workspace.root),
   }
 
   local warning = lsp_util.check_completion_availability()
