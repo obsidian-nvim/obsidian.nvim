@@ -71,18 +71,18 @@ T["search uses the selection while note actions use the source"] = function()
 end
 
 T["embeds resolve in the source workspace even when the selected vault has a match"] = function()
-  local result = child.lua [=[
+  child.lua [=[
     local a = vim.g.test_vaults[1]
     vim.fn.mkdir(a .. "/notes")
     vim.fn.writefile({ "source body" }, a .. "/notes/Target.md")
     vim.api.nvim_set_current_line("![[Target]]")
     local buf = vim.api.nvim_get_current_buf()
     require("obsidian.embed").refresh(buf)
-    local ns = vim.api.nvim_create_namespace("obsidian-nvim-embeds")
-    local marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
-    return marks[1][4].virt_lines[1][2][1]
   ]=]
-  eq("source body", result)
+  local marks =
+    [[vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace("obsidian-nvim-embeds"), 0, -1, { details = true })]]
+  h.child_wait(child, "return #" .. marks .. " > 0", { desc = "embed preview" })
+  eq("source body", child.lua("return " .. marks .. "[1][4].virt_lines[1][2][1]"))
 end
 
 T["writing and attaching to the open note use its own overrides"] = function()

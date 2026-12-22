@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve Unicode and punctuation in YAML frontmatter keys when saving notes (#1051).
 - Fix picker previews for binary attachments containing NUL bytes.
 - Typo in `WorkspaceSet` auto evant name.
+- Resolve note embeds asynchronously, so saving a note no longer blocks while embedded notes are looked up (#1069).
 
 ### Changed
 

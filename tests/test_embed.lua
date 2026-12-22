@@ -4,6 +4,7 @@ local Note = require "obsidian.note"
 local Path = require "obsidian.path"
 local search = require "obsidian.search"
 local watchfiles = require "obsidian.lsp.watchfiles"
+local h = dofile "tests/helpers.lua"
 
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 local T = new_set {
@@ -34,13 +35,20 @@ local function virt_text(lines)
   return table.concat(text)
 end
 
+---@param resolve fun(note_id: string, opts: table): obsidian.Note[]
+local function mock_resolve_note(resolve)
+  search.resolve_note_async = function(note_id, callback, opts)
+    callback(resolve(note_id, opts))
+  end
+end
+
 T["attach renders the note body below an embed"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local ok, err = pcall(function()
-    search.resolve_note = function(note_id)
+    mock_resolve_note(function(note_id)
       eq(note_id, "target")
       return { Note.from_lines { "---", "title: Target", "---", "**body**" } }
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "![[target|alias]]" })
@@ -53,23 +61,23 @@ T["attach renders the note body below an embed"] = function()
       },
     })
 
-    search.resolve_note = function()
+    mock_resolve_note(function()
       return {}
-    end
+    end)
     embed.refresh(buf)
     eq(virt_lines(buf), nil)
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
 end
 
 T["long previews are truncated and scroll under the cursor"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local original_buf = vim.api.nvim_get_current_buf()
   local ok, err = pcall(function()
-    search.resolve_note = function()
+    mock_resolve_note(function()
       return {
         Note.from_lines {
           "one",
@@ -86,7 +94,7 @@ T["long previews are truncated and scroll under the cursor"] = function()
           "twelve",
         },
       }
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_set_current_buf(buf)
@@ -106,7 +114,7 @@ T["long previews are truncated and scroll under the cursor"] = function()
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
     eq("<C-x>", actions.decrement())
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if vim.api.nvim_buf_is_valid(original_buf) then
     vim.api.nvim_set_current_buf(original_buf)
   end
@@ -142,9 +150,9 @@ T["increment and decrement pass native keys and counts through"] = function()
 end
 
 T["heading embeds render the full section without truncation"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local ok, err = pcall(function()
-    search.resolve_note = function(note_id, opts)
+    mock_resolve_note(function(note_id, opts)
       eq("target", note_id)
       eq(true, opts.notes.collect_anchor_links)
       return {
@@ -167,7 +175,7 @@ T["heading embeds render the full section without truncation"] = function()
           "ignore",
         }, nil, opts.notes),
       }
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "![[target#Selected]]" })
@@ -177,16 +185,16 @@ T["heading embeds render the full section without truncation"] = function()
     eq(12, #lines)
     eq("▏# Selected▏one▏two▏three▏four▏five▏six▏seven▏eight▏nine▏ten▏eleven", virt_text(lines))
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
 end
 
 T["block embeds render the full block without truncation"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local ok, err = pcall(function()
-    search.resolve_note = function(note_id, opts)
+    mock_resolve_note(function(note_id, opts)
       eq("target", note_id)
       eq(true, opts.notes.collect_blocks)
       return {
@@ -205,7 +213,7 @@ T["block embeds render the full block without truncation"] = function()
           "twelve ^block",
         }, nil, opts.notes),
       }
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "![[target#^block]]" })
@@ -218,21 +226,21 @@ T["block embeds render the full block without truncation"] = function()
       virt_text(lines)
     )
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
 end
 
 T["missing heading and block embeds render fallback text"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local ok, err = pcall(function()
-    search.resolve_note = function(_, opts)
+    mock_resolve_note(function(_, opts)
       if opts.notes.collect_blocks then
         return { Note.from_lines({ "text ^other" }, nil, opts.notes) }
       end
       return { Note.from_lines({ "# Other", "text" }, nil, opts.notes) }
-    end
+    end)
 
     local heading_buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(heading_buf, 0, -1, false, { "![[target#Missing]]" })
@@ -244,20 +252,20 @@ T["missing heading and block embeds render fallback text"] = function()
     embed.attach(block_buf)
     eq("▏Block not found: ^missing", virt_text(virt_lines(block_buf)))
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
 end
 
 T["non-Markdown embeds are ignored"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local resolve_count = 0
   local ok, err = pcall(function()
-    search.resolve_note = function()
+    mock_resolve_note(function()
       resolve_count = resolve_count + 1
       return {}
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "![[board.canvas]]", "![](picture.png)" })
@@ -266,23 +274,94 @@ T["non-Markdown embeds are ignored"] = function()
     eq(virt_lines(buf), nil)
     eq(resolve_count, 0)
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
 end
 
+---@param lines string[]
+---@param test fun(buf: integer, callbacks: function[])
+local function with_pending_lookups(lines, test)
+  local original_resolve_note = search.resolve_note_async
+  local callbacks = {}
+  search.resolve_note_async = function(_, callback)
+    callbacks[#callbacks + 1] = callback
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local ok, err = pcall(function()
+    embed.attach(buf)
+    test(buf, callbacks)
+  end)
+  search.resolve_note_async = original_resolve_note
+  if not ok then
+    error(err)
+  end
+end
+
+T["saving keeps the preview until the lookup finishes"] = function()
+  with_pending_lookups({ "![[target]]" }, function(buf, callbacks)
+    callbacks[1] { Note.from_lines { "old" } }
+    eq("▏old", virt_text(virt_lines(buf)))
+
+    vim.api.nvim_exec_autocmds("BufWritePost", { buffer = buf })
+    eq(2, #callbacks)
+    eq("▏old", virt_text(virt_lines(buf)))
+
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "inserted" })
+    callbacks[2] { Note.from_lines { "new" } }
+    local marks = vim.api.nvim_buf_get_extmarks(buf, namespace, 0, -1, { details = true })
+    eq(1, #marks)
+    eq(1, marks[1][2])
+    eq("▏new", virt_text(marks[1][4].virt_lines))
+  end)
+end
+
+T["superseded lookups are ignored"] = function()
+  with_pending_lookups({ "![[target]]" }, function(buf, callbacks)
+    embed.refresh(buf)
+    callbacks[2] { Note.from_lines { "new" } }
+    callbacks[1] { Note.from_lines { "old" } }
+    eq("▏new", virt_text(virt_lines(buf)))
+  end)
+end
+
+T["lookups finishing after the buffer is deleted are ignored"] = function()
+  with_pending_lookups({ "![[one]]", "![[two]]", "![[three]]", "![[four]]", "![[five]]" }, function(buf, callbacks)
+    eq(4, #callbacks)
+    vim.api.nvim_buf_delete(buf, { force = true })
+    callbacks[1] { Note.from_lines { "body" } }
+    eq(4, #callbacks)
+  end)
+end
+
+T["a target changed during its lookup is resolved again"] = function()
+  local target_path = tostring(Path.new(vim.fn.tempname() .. ".md"):resolve())
+  with_pending_lookups({ "![[target]]" }, function(buf, callbacks)
+    watchfiles.handle { { path = target_path, type = vim.lsp.protocol.FileChangeType.Changed } }
+    callbacks[1] { Note.from_lines({ "old" }, target_path) }
+    eq(nil, virt_lines(buf))
+
+    h.wait(function()
+      return #callbacks == 2
+    end, { desc = "second lookup" })
+    callbacks[2] { Note.from_lines({ "new" }, target_path) }
+    eq("▏new", virt_text(virt_lines(buf)))
+  end)
+end
+
 T["watched target changes invalidate cached note previews"] = function()
-  local original_resolve_note = search.resolve_note
+  local original_resolve_note = search.resolve_note_async
   local target_path = tostring(Path.new(vim.fn.tempname() .. ".md"):resolve())
   local body = "old"
   local resolve_count = 0
 
   local ok, err = pcall(function()
-    search.resolve_note = function()
+    mock_resolve_note(function()
       resolve_count = resolve_count + 1
       return { Note.from_lines({ "**" .. body .. "**" }, target_path) }
-    end
+    end)
 
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "![[target]]" })
@@ -307,7 +386,7 @@ T["watched target changes invalidate cached note previews"] = function()
     eq(refreshed, true)
     eq(resolve_count, 3)
   end)
-  search.resolve_note = original_resolve_note
+  search.resolve_note_async = original_resolve_note
   if not ok then
     error(err)
   end
