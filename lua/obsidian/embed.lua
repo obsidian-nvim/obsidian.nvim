@@ -1,3 +1,4 @@
+local async = require "obsidian.async"
 local vim_uri = require("obsidian.compat").uri
 local search = require "obsidian.search"
 local ts = require "obsidian.ts"
@@ -9,6 +10,7 @@ local ns_id = vim.api.nvim_create_namespace "obsidian-nvim-embeds"
 local LEFT_SEP = "▏"
 local MAX_PREVIEW_LINES = 10
 local MAX_NOTE_LINES = 2147483647
+local MAX_LOOKUPS = 4
 
 ---@class obsidian.embed.Context
 ---@field path string|nil
@@ -16,6 +18,7 @@ local MAX_NOTE_LINES = 2147483647
 ---@field fragment string|nil
 ---@field range obsidian.Range|nil
 ---@field missing_fragment "heading"|"block"|nil
+---@field lines table[]|nil rendered virtual lines
 
 ---@class obsidian.embed.State
 ---@field buf integer
@@ -23,6 +26,9 @@ local MAX_NOTE_LINES = 2147483647
 ---@field dependencies table<string, boolean>
 ---@field source_path string|nil
 ---@field previews table<string, obsidian.embed.Preview>
+---@field contexts table<string, obsidian.embed.Context> resolved embeds by target
+---@field pending table<string, true> targets still being looked up
+---@field generation integer identifies the latest refresh
 
 ---@class obsidian.embed.Match
 ---@field col integer 0-indexed
@@ -188,16 +194,13 @@ local function slice(lines, offset, limit)
   return result
 end
 
+---@async
 ---@param match obsidian.embed.Match
 ---@param buf integer
 ---@param source_dir string|nil
 ---@return obsidian.embed.Context|nil
 local function resolve_context(match, buf, source_dir)
   local target, fragment = target_parts(match.target)
-  if not is_markdown(target) then
-    return nil
-  end
-
   local Note = require "obsidian.note"
   local subpath = fragment and "#" .. fragment or nil
   local note_opts = Note._fragment_opts(subpath)
@@ -212,8 +215,8 @@ local function resolve_context(match, buf, source_dir)
     end
     note = result
   else
-    local ok, notes = pcall(search.resolve_note, target, { notes = note_opts, buf_dir = source_dir })
-    if not ok or not notes or not notes[1] then
+    local notes = async.await(2, search.resolve_note_async, target, nil, { notes = note_opts, buf_dir = source_dir })
+    if not notes[1] then
       return nil
     end
     note = notes[1]
@@ -265,6 +268,8 @@ end
 
 ---@param buf integer
 local function queue_watch_refresh(buf)
+  -- Running lookups may have read the old file.
+  states[buf].generation = states[buf].generation + 1
   if watch_refresh_pending[buf] then
     return
   end
@@ -297,7 +302,9 @@ local function on_watchfiles(events)
   end
 
   for buf, state in pairs(states) do
-    local affected = refresh_all or (state.source_path and changed_paths[state.source_path])
+    local affected = refresh_all
+      or next(state.pending) ~= nil
+      or (state.source_path and changed_paths[state.source_path])
     if not affected then
       for path in pairs(changed_paths) do
         if state.dependencies[path] then
@@ -318,17 +325,16 @@ local function ensure_watchfiles_handler()
   end
 end
 
----@param buf integer
-M.refresh = function(buf)
-  local state = states[buf]
-  if not state or not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
-    return
-  end
-
-  state.source_path = vim.api.nvim_buf_get_name(buf)
-  state.source_path = state.source_path ~= "" and normalize(state.source_path) or nil
-  local source_dir = state.source_path and vim.fs.dirname(state.source_path)
+---Draw the resolved embeds at their current positions.
+---@param state obsidian.embed.State
+local function render(state)
+  local buf = state.buf
   state.dependencies = {}
+  for _, context in pairs(state.contexts) do
+    if context.path then
+      state.dependencies[context.path] = true
+    end
+  end
   local previous_previews = state.previews
   state.previews = {}
   vim.api.nvim_buf_clear_namespace(buf, ns_id, 0, -1)
@@ -337,21 +343,16 @@ M.refresh = function(buf)
   for line_num, line in ipairs(lines) do
     local rendered = {}
     for _, match in ipairs(find_embeds(line)) do
-      local context = resolve_context(match, buf, source_dir)
-      if context then
-        if context.path then
-          state.dependencies[normalize(context.path)] = true
-        end
-        local ok, virt_lines = pcall(render_note, context)
-        if ok and virt_lines then
-          local key = preview_key(line_num - 1, match)
-          local previous = previous_previews[key]
-          local limit = context.range and #virt_lines or MAX_PREVIEW_LINES
-          local max_offset = math.max(0, #virt_lines - limit)
-          local offset = math.min(previous and previous.offset or 0, max_offset)
-          state.previews[key] = { offset = offset, total = #virt_lines, limit = limit }
-          vim.list_extend(rendered, slice(virt_lines, offset, limit))
-        end
+      local context = state.contexts[match.target]
+      local virt_lines = context and context.lines
+      if context and virt_lines then
+        local key = preview_key(line_num - 1, match)
+        local previous = previous_previews[key]
+        local limit = context.range and #virt_lines or MAX_PREVIEW_LINES
+        local max_offset = math.max(0, #virt_lines - limit)
+        local offset = math.min(previous and previous.offset or 0, max_offset)
+        state.previews[key] = { offset = offset, total = #virt_lines, limit = limit }
+        vim.list_extend(rendered, slice(virt_lines, offset, limit))
       end
     end
 
@@ -362,6 +363,62 @@ M.refresh = function(buf)
     end
   end
   prune_cache()
+end
+
+---Resolve embeds in the background, keeping the current previews until each lookup finishes.
+---@param buf integer
+M.refresh = function(buf)
+  local state = states[buf]
+  if not state or not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
+    return
+  end
+
+  state.source_path = vim.api.nvim_buf_get_name(buf)
+  state.source_path = state.source_path ~= "" and normalize(state.source_path) or nil
+  local source_dir = state.source_path and vim.fs.dirname(state.source_path)
+  state.generation = state.generation + 1
+  local generation = state.generation
+
+  local function is_current()
+    return states[buf] == state and state.generation == generation and vim.api.nvim_buf_is_loaded(buf)
+  end
+
+  local contexts = {}
+  local pending = {}
+  local jobs = {}
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    for _, match in ipairs(find_embeds(line)) do
+      local target = match.target
+      if not pending[target] and is_markdown((target_parts(target))) then
+        contexts[target] = state.contexts[target]
+        pending[target] = true
+        ---@async
+        jobs[#jobs + 1] = function()
+          if not is_current() then
+            return
+          end
+          local context = resolve_context(match, buf, source_dir)
+          if not is_current() then
+            return
+          end
+          if context then
+            local ok, virt_lines = pcall(render_note, context)
+            context.lines = ok and virt_lines or nil
+          end
+          state.contexts[target] = context
+          state.pending[target] = nil
+          render(state)
+        end
+      end
+    end
+  end
+  state.contexts = contexts
+  state.pending = pending
+  render(state)
+
+  async.run(function()
+    async.join(MAX_LOOKUPS, jobs)
+  end)
 end
 
 ---Scroll the note embed under the cursor by virtual lines.
@@ -387,9 +444,8 @@ M.scroll_under_cursor = function(delta)
       local key = preview_key(row, match)
       local preview = state.previews[key]
       if not preview then
-        M.refresh(buf)
-        state = states[buf]
-        preview = state and state.previews[key] or nil
+        render(state)
+        preview = state.previews[key]
       end
       if not preview then
         return nil
@@ -401,7 +457,7 @@ M.scroll_under_cursor = function(delta)
       end
 
       preview.offset = next_offset
-      M.refresh(buf)
+      render(state)
       return true
     end
   end
@@ -426,6 +482,9 @@ M.attach = function(buf)
     dependencies = {},
     source_path = nil,
     previews = {},
+    contexts = {},
+    pending = {},
+    generation = 0,
   }
   states[buf] = state
   ensure_watchfiles_handler()
