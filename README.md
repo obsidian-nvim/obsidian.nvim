@@ -380,6 +380,7 @@ Please read the [CONTRIBUTING](https://github.com/obsidian-nvim/obsidian.nvim/bl
       <td align="center" valign="top" width="14.28%"><a href="https://savethefrogs.com/"><img src="https://avatars.githubusercontent.com/u/129575317?v=4&size=100" width="100px" height="100px" alt="Nathan"/><br /><sub><b>Nathan</b></sub></a><br /><a href="#code-barthollomew" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/lyn1dev"><img src="https://avatars.githubusercontent.com/u/78355114?v=4&size=100" width="100px" height="100px" alt="lyn1"/><br /><sub><b>lyn1</b></sub></a><br /><a href="#code-lyn1dev" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/frisitano"><img src="https://avatars.githubusercontent.com/u/35734660?v=4&size=100" width="100px" height="100px" alt="frisitano"/><br /><sub><b>frisitano</b></sub></a><br /><a href="#code-frisitano" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://ray.is-a.dev"><img src="https://avatars.githubusercontent.com/u/86501179?v=4&size=100" width="100px" height="100px" alt="ray"/><br /><sub><b>ray</b></sub></a><br /><a href="#code-1RB" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>

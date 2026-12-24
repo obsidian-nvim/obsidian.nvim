@@ -745,6 +745,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "1RB",
+      "name": "ray",
+      "avatar_url": "https://avatars.githubusercontent.com/u/86501179?v=4",
+      "profile": "https://ray.is-a.dev",
+      "contributions": [
+        "code"
+      ]
     }
   ]
 }
