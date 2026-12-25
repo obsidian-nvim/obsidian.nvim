@@ -300,12 +300,13 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                        *Note._resolve_id_path()*
-           `Note._resolve_id_path`({opts}, {prompt_invalid_filename})
+   `Note._resolve_id_path`({opts}, {prompt_invalid_filename}, {predictions})
 Resolves the ID, and path for a new note.
 
 Parameters ~
 {opts} `(obsidian.note.NoteOpts)` Strategy for resolving note path and title
 {prompt_invalid_filename} `(boolean|? Prompt)` for a replacement instead of erroring when the filename is invalid.
+{predictions} `(optional)` `(table<string, { id: string, path: obsidian.Path }>)` Reuse a preview for the same title and base directory.
 Return ~
 `(string)` id
 Return ~
