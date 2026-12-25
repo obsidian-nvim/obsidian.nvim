@@ -40,23 +40,32 @@ local function is_default_note_template(template)
     and Path.new(template):resolve() == Path.new(default_template):resolve()
 end
 
----@param section obsidian.Section
----@param parent obsidian.note.HeaderAnchor|?
----@param anchor string|?
----@return obsidian.note.HeaderAnchor
-local function new_header_anchor(section, parent, anchor)
-  local section_anchor = assert(section.anchor, "section anchor is required")
-  local header = assert(section.header, "section header is required")
-  local level = assert(section.level, "section level is required")
-
-  return {
-    anchor = anchor or section_anchor,
-    line = section.heading_range.start_row + 1,
-    header = header,
-    level = level,
-    parent = parent,
-    section = section,
-  }
+---Index headings by anchor, e.g. '#header2'. Nested ones are also indexed with their
+---parents, e.g. '#header1#header2'.
+---@param headings obsidian.note.HeaderAnchor[] In document order, without parents.
+---@return table<string, obsidian.note.HeaderAnchor>
+local function index_headings(headings)
+  local anchor_links = {}
+  ---@type obsidian.note.HeaderAnchor[]
+  local ancestors = {}
+  for _, heading in ipairs(headings) do
+    while #ancestors > 0 and ancestors[#ancestors].level >= heading.level do
+      ancestors[#ancestors] = nil
+    end
+    local parent = ancestors[#ancestors]
+    local data = vim.tbl_extend("force", heading, { parent = parent })
+    ---@cast data obsidian.note.HeaderAnchor
+    anchor_links[data.anchor] = data
+    if parent then
+      local nested_anchor = data.anchor
+      for idx = #ancestors, 1, -1 do
+        nested_anchor = ancestors[idx].anchor .. nested_anchor
+      end
+      anchor_links[nested_anchor] = vim.tbl_extend("force", data, { anchor = nested_anchor })
+    end
+    ancestors[#ancestors + 1] = data
+  end
+  return anchor_links
 end
 
 --- A class that represents a note within a vault.
@@ -959,9 +968,10 @@ end
 ---
 ---@param path string|obsidian.Path
 ---@param row table
+---@param opts { collect_anchor_links: boolean? }|?
 ---
 ---@return obsidian.Note
-Note.from_cache = function(path, row)
+Note.from_cache = function(path, row, opts)
   path = Path.new(path)
   local metadata = vim.deepcopy(row.properties or {})
   metadata.id = metadata.id or row.id
@@ -976,6 +986,9 @@ Note.from_cache = function(path, row)
       rawset(note, "__cached_h1", heading.header)
       break
     end
+  end
+  if opts and opts.collect_anchor_links then
+    note.anchor_links = index_headings(row.headings or {})
   end
   return note
 end
@@ -1087,29 +1100,19 @@ Note.from_lines = function(lines, path, opts)
   ---@type table<string, obsidian.note.HeaderAnchor>|?
   local anchor_links
   if opts.collect_anchor_links then
-    anchor_links = {}
-    ---@type table<obsidian.Section, obsidian.note.HeaderAnchor>
-    local section_to_anchor = {}
+    local headings = {}
     for _, section in ipairs(assert(sections, "sections must be parsed when collecting anchor links")) do
       if section.header then
-        -- We collect up to two anchors for each header. One standalone, e.g. '#header1', and
-        -- one with the parents, e.g. '#header1#header2'.
-        local data = new_header_anchor(section, section.parent and section_to_anchor[section.parent], nil)
-        section_to_anchor[section] = data
-        anchor_links[section.anchor] = data
-
-        if data.parent ~= nil then
-          local nested_anchor = data.anchor
-          ---@type obsidian.note.HeaderAnchor|?
-          local parent = data.parent
-          while parent ~= nil do
-            nested_anchor = parent.anchor .. nested_anchor
-            parent = parent.parent
-          end
-          anchor_links[nested_anchor] = new_header_anchor(section, data.parent, nested_anchor)
-        end
+        headings[#headings + 1] = {
+          anchor = section.anchor,
+          header = section.header,
+          level = section.level,
+          line = section.heading_range.start_row + 1,
+          section = section,
+        }
       end
     end
+    anchor_links = index_headings(headings)
   end
 
   local info = {}
