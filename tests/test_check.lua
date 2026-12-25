@@ -58,6 +58,27 @@ T["scans only vault notes and reports warnings and parser errors"] = function()
   eq(vim.log.levels.ERROR, child.lua_get "severity")
 end
 
+T["check and the note iterator include deeply nested notes"] = function()
+  local deep = string.rep("folder/", 12) .. "note.md"
+  h.child_mock_vault_contents(child, {
+    [deep] = "# Deep",
+    ["templates/t.md"] = "template",
+    ["config/internal.md"] = "internal",
+  })
+  child.lua [[Obsidian.opts.sync.config_dir = "config"]]
+  local summary = check "success"
+  eq(true, summary:find(deep, 1, true) ~= nil)
+  eq(nil, summary:find("internal.md", 1, true))
+  local paths = child.lua [[
+    local found = {}
+    for path in require("obsidian.fs").dir() do
+      table.insert(found, vim.fs.relpath(tostring(Obsidian.dir), path))
+    end
+    return found
+  ]]
+  eq({ deep }, paths)
+end
+
 T["empty vault completes without dividing by zero"] = function()
   eq(true, vim.startswith(check "success", "Checked 0 notes in "))
   eq(vim.log.levels.INFO, child.lua_get "severity")
@@ -88,9 +109,7 @@ end
 T["scheduled discovery failure clears progress"] = function()
   h.write("note", child.Obsidian.dir / "a.md")
   child.lua [[
-    require("obsidian.fs").note_walk_opts = function()
-      return { predicate = function() error("scan failed") end }
-    end
+    require("obsidian.filetypes").kind = function() error("scan failed") end
   ]]
   eq(true, check("failed"):find("scan failed", 1, true) ~= nil)
 end
