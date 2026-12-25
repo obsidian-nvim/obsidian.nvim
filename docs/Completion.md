@@ -9,10 +9,6 @@ tags:
 
 This plugin provides plugin-agnostic completion via in-process LSP, you only need to make sure you are triggering LSP completions in markdown buffers.
 
-Inside YAML frontmatter, request LSP completion on a blank line or within a top-level, unquoted property name. The menu offers fields used in the vault plus `aliases`, `cssclasses`, `id`, and `tags`, excluding keys already present elsewhere in the current buffer. For example, accepting `status` at `sta|` inserts `status: `; at `sta|: done` it changes only the key. This completes fields, not their values. There is no special trigger character: use your completion client's word suggestions or invoke LSP completion manually.
-
-Vault fields are loaded from the metadata cache when enabled. Otherwise the first field request searches the vault; subsequent requests reuse the field list until a note change invalidates it.
-
 Reference completion supports Obsidian's vault-wide searches:
 
 - `[[##query` searches headings across the vault.
@@ -47,6 +43,12 @@ require("blink.cmp").setup {
   },
 }
 ```
+
+## Frontmatter properties
+
+Request completion on an empty line or in an unquoted, top-level YAML key. With `|` marking the cursor, accepting `status` changes `sta|` to `status: |` and `sta|: done` to `status: done`. Suggestions include keys from the note's vault plus `aliases`, `cssclasses`, `id`, and `tags`. Keys already used elsewhere in the current frontmatter are excluded, even before saving.
+
+Type `:` or request completion in a scalar or list item to suggest values previously used for that key. See [[Properties#Complete a value|Properties]] for examples and exclusions.
 
 ## Neovim Native Completion
 

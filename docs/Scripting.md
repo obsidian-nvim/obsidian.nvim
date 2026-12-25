@@ -16,3 +16,7 @@ local opts = Obsidian.opts
 
 local daily_notes_dir = opts.daily_notes.dir
 ```
+
+## Vault properties
+
+Use `require("obsidian").properties.load` to query saved frontmatter. See [[Properties#Query properties from Lua|Properties]] for the query methods and a quickfix example.

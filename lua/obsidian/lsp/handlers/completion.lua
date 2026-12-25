@@ -3,8 +3,8 @@ local Ref = require "obsidian.completion.sources.refs"
 local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
 local Footnote = require "obsidian.completion.sources.footnotes"
+local Properties = require "obsidian.completion.sources.properties"
 local docs = require "obsidian.completion.docs"
-local Fields = require "obsidian.completion.sources.fields"
 local Link = require "obsidian.link"
 local Section = require "obsidian.section"
 
@@ -38,24 +38,6 @@ local function build_request(params)
     cursor_after_line = cursor_after_line,
     line = line,
     character = character,
-  }
-end
-
---- Merge two LSP CompletionList tables.
----@param a lsp.CompletionList
----@param b lsp.CompletionList
----@return lsp.CompletionList
-local function merge_results(a, b)
-  local items = {}
-  for _, item in ipairs(a.items or {}) do
-    items[#items + 1] = item
-  end
-  for _, item in ipairs(b.items or {}) do
-    items[#items + 1] = item
-  end
-  return {
-    isIncomplete = a.isIncomplete or b.isIncomplete,
-    items = items,
   }
 end
 
@@ -101,25 +83,28 @@ return function(params, callback, _)
 
   local request = build_request(params)
 
-  local sources = { Ref, Tag, Footnote, Fields }
+  local sources = { Ref, Tag, Footnote, Properties }
   if Obsidian.opts.completion.create_new then
     sources[#sources + 1] = NewNote
   end
-  -- Count all sources before starting any: an inapplicable source replies synchronously.
-  local pending = #sources
-  local merged = { isIncomplete = true, items = {} }
 
+  -- Count all sources up front: some call back synchronously.
+  local pending = #sources
+  local items = {}
   local function on_source_done(result)
     if result and result.items then
-      merged = merge_results(merged, result)
+      vim.list_extend(items, result.items)
     end
     pending = pending - 1
     if pending == 0 then
-      merged.items = partition_create_last(merged.items)
-      if Section._is_table_row(vim.api.nvim_buf_get_lines(request.bufnr, 0, -1, false), request.line) then
-        escape_table_pipes(merged.items)
+      if
+        #items > 0
+        and vim.api.nvim_buf_is_loaded(request.bufnr)
+        and Section._is_table_row(vim.api.nvim_buf_get_lines(request.bufnr, 0, -1, false), request.line)
+      then
+        escape_table_pipes(items)
       end
-      callback(nil, merged)
+      callback(nil, { items = partition_create_last(items), isIncomplete = true })
     end
   end
 

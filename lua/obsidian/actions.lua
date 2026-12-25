@@ -1495,19 +1495,20 @@ M.search_tags = function(tags)
   end
 end
 
----@param entry obsidian.properties.Count
+---@param entry obsidian.properties.Key|obsidian.properties.Value
 ---@return string
 local function format_count(entry)
-  return string.format("%s (%d)", entry.name, entry.count)
+  local label = entry.name or require("obsidian.yaml").dumps(entry.value)
+  return string.format("%s (%d)", label, entry.count)
 end
 
----@param properties obsidian.properties.Catalog
+---@param notes obsidian.properties.Note[]
 ---@param key string
----@param value string
-local function pick_matching_notes(properties, key, value)
+---@param value obsidian.properties.Scalar
+local function pick_matching_notes(notes, key, value)
   ---@type obsidian.picker.Entry[]
   local entries = {}
-  for _, note in ipairs(properties.notes(key, value)) do
+  for _, note in ipairs(notes) do
     entries[#entries + 1] = { text = note.display_name, filename = note.path }
   end
 
@@ -1518,7 +1519,7 @@ local function pick_matching_notes(properties, key, value)
 
   vim.schedule(function()
     picker.select(entries, {
-      prompt = string.format("%s: %s", key, value),
+      prompt = string.format("%s: %s", key, tostring(value)),
       format_item = function(entry)
         return entry.text
       end,
@@ -1543,7 +1544,7 @@ local function pick_property_value(properties, key)
   picker.select(values, { prompt = key, format_item = format_count }, function(items)
     local value = items and items[1]
     if value then
-      pick_matching_notes(properties, key, value.name)
+      pick_matching_notes(properties.notes(key, value.value), key, value.value)
     end
   end)
 end
@@ -1556,7 +1557,11 @@ end
 M.search_properties = function(key, value)
   require("obsidian.properties").load(function(properties)
     if key and value then
-      pick_matching_notes(properties, key, value)
+      -- Command arguments are text, including for boolean and numeric properties.
+      local notes = properties.notes(key, function(item)
+        return tostring(item) == value
+      end)
+      pick_matching_notes(notes, key, value)
       return
     end
 

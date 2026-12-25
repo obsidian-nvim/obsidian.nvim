@@ -85,7 +85,7 @@ end
 
 ---@param s string
 ---@return string
-local quote_string = function(s)
+yaml.quote_string = function(s)
   if s:find("\\", 1, true) then
     return "'" .. s:gsub("'", "''") .. "'"
   end
@@ -113,7 +113,7 @@ local function dump_string(s, indent)
   end
 
   if should_quote(s) then
-    return { indent_str .. quote_string(s) }
+    return { indent_str .. yaml.quote_string(s) }
   else
     return { indent_str .. s }
   end

@@ -25,6 +25,20 @@ local function is_cacheable_property(value)
   return true
 end
 
+--- Scalar and list properties shared by the metadata cache and uncached queries.
+---@param note obsidian.Note
+---@return table<string, any>
+function M.properties(note)
+  local properties = {}
+  for key, value in pairs(note.metadata) do
+    -- Empty lists include the default aliases and tags of notes without frontmatter.
+    if type(key) == "string" and is_cacheable_property(value) then
+      properties[key] = value
+    end
+  end
+  return properties
+end
+
 ---Extract indexable outgoing links on a row.
 ---@param document obsidian.parse.Document
 ---@param row integer  0-based
@@ -86,18 +100,7 @@ function M.build(abs_path)
     return nil
   end
 
-  local properties = vim.deepcopy(note.metadata or {})
-  if #note.aliases == 0 then
-    properties.aliases = nil
-  end
-  if #note.tags == 0 then
-    properties.tags = nil
-  end
-  for k, v in pairs(properties) do
-    if not is_cacheable_property(v) then
-      properties[k] = nil
-    end
-  end
+  local properties = M.properties(note)
   local tags_lower = {}
   local tags_seen = {}
   local function add_tag(tag)

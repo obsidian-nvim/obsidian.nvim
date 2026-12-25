@@ -158,6 +158,7 @@ local function property_items(row, col)
   local items = {}
   for _, item in ipairs(run_completion(row, col).items) do
     if item.kind == vim.lsp.protocol.CompletionItemKind.Property then
+      assert(not items[item.label], "duplicate property key: " .. item.label)
       items[item.label] = item
     end
   end
@@ -165,9 +166,9 @@ local function property_items(row, col)
 end
 
 for _, backend in ipairs { "scan", "cache" } do
-  T["completion"][backend .. ": completes property fields against the live frontmatter"] = function()
+  T["completion"][backend .. ": completes property keys against the live frontmatter"] = function()
     h.mock_vault_contents(child.Obsidian.dir, {
-      ["sample.md"] = "---\nstatus: ready\nproject: test\n---",
+      ["sample.md"] = "---\nstatus: ready\nproject: test\ntags: [one]\n---",
       ["editing.md"] = "---\n---",
     })
     child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
@@ -186,13 +187,13 @@ for _, backend in ipairs { "scan", "cache" } do
     child.api.nvim_buf_set_lines(0, 1, 1, false, { "stale: keep # comment", '"project": unsaved' })
     local items = property_items(1, 2)
     eq(nil, items.project)
-    accept_completion(assert(items.status, "expected a vault field before the colon"))
+    accept_completion(assert(items.status, "expected a vault key before the colon"))
     eq({ "status: keep # comment" }, child.api.nvim_buf_get_lines(0, 1, 2, false))
 
     child.api.nvim_buf_set_lines(0, 1, 2, false, { "" })
     items = property_items(1, 0)
     eq("aliases: ", items.aliases.textEdit.newText)
-    accept_completion(assert(items.status, "expected a vault field on a blank line"))
+    accept_completion(assert(items.status, "expected a vault key on a blank line"))
     eq({ "status: " }, child.api.nvim_buf_get_lines(0, 1, 2, false))
     eq(backend == "scan" and 1 or 0, child.lua_get "_G.scan_count")
 
@@ -200,7 +201,7 @@ for _, backend in ipairs { "scan", "cache" } do
       local path = tostring(Obsidian.dir / "sample.md")
       vim.fn.writefile({ "---", "priority: high", "---" }, path)
       require("obsidian.lsp.handlers.did_change_watched_files") {
-        changes = { { uri = vim.uri_from_fname(path), type = vim.lsp.protocol.FileChangeType.Changed } },
+        changes = { { uri = require("obsidian.compat").uri.from_fname(path), type = vim.lsp.protocol.FileChangeType.Changed } },
       }
     ]]
     items = property_items(1, 2)
@@ -209,13 +210,126 @@ for _, backend in ipairs { "scan", "cache" } do
   end
 end
 
-T["completion"]["does not offer fields in values, indented lines, comments, delimiters or Markdown"] = function()
+T["completion"]["replaces a partial Unicode key without consuming the value or its spacing"] = function()
+  h.child_mock_vault_contents(child, {
+    ["sample.md"] = "---\ntítulo.curto: test\n---",
+    ["editing.md"] = "---\ntítuloo  : done # keep\n---",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  accept_completion(property_items(1, #"tít")["título.curto"])
+  eq({ "título.curto  : done # keep" }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+end
+
+T["completion"]["refreshes property keys in the buffer's vault while another vault is selected"] = function()
+  h.child_mock_vault_contents(child, { ["selected.md"] = "---\nother: selected\n---" })
+  child.lua [[
+    local Workspace = require "obsidian.workspace"
+    local selected = Workspace.current()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    table.insert(Workspace.list(), Workspace.new { path = dir, strict = true })
+    vim.fn.writefile({ "---", "local_key: test", "---" }, dir .. "/sample.md")
+    vim.fn.writefile({ "---", "", "---" }, dir .. "/editing.md")
+    vim.cmd.edit(dir .. "/editing.md")
+    Workspace.set(selected)
+  ]]
+  h.child_setup_cache(child)
+  local items = property_items(1, 0)
+  eq(nil, items.other)
+  eq("local_key: ", items.local_key.textEdit.newText)
+  child.lua [[
+    local path = vim.fn.expand("%:p:h") .. "/sample.md"
+    vim.fn.writefile({ "---", "updated: test", "---" }, path)
+    require("obsidian.lsp.watchfiles").handle { { path = path, type = "changed" } }
+  ]]
+  items = property_items(1, 0)
+  eq(nil, items.local_key)
+  eq("updated: ", items.updated.textEdit.newText)
+end
+
+T["completion"]["does not offer keys in values, indented lines, comments, delimiters or Markdown"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["editing.md"] = "---\nstatus: work\nouter:\n  nested\n# comment\n- list item\n---\nstatus",
   })
   child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
   for _, pos in ipairs { { 0, 0 }, { 1, 10 }, { 3, 4 }, { 4, 3 }, { 5, 3 }, { 6, 0 }, { 7, 2 } } do
     eq({}, property_items(pos[1], pos[2]))
+  end
+end
+
+local function value_items(row, col)
+  local items = {}
+  for _, item in ipairs(run_completion(row, col).items) do
+    if item.kind == vim.lsp.protocol.CompletionItemKind.Value then
+      local text = item.textEdit.newText
+      assert(not items[text], "duplicate property value: " .. text)
+      items[text] = item
+    end
+  end
+  return items
+end
+
+for _, backend in ipairs { "scan", "cache" } do
+  T["completion"][backend .. ": keys and typed values share a vault snapshot"] = function()
+    h.child_mock_vault_contents(child, {
+      ["a.md"] = "---\nstatus: in progress\nflag: false\npriority: 3\n---",
+      ["b.md"] = '---\nstatus: done\nflag: "false"\npriority: "03"\n---',
+      ["editing.md"] = "---\n\n---",
+    })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+    if backend == "cache" then
+      h.child_setup_cache(child)
+    end
+    accept_completion(property_items(1, 0).status)
+    child.lua [[
+      require("obsidian.search").find_notes_async = function() error("unexpected second scan") end
+    ]]
+    local values = value_items(1, #"status: ")
+    eq("done", values.done.label)
+    eq(nil, values["false"])
+    child.api.nvim_buf_set_lines(0, 1, 2, false, { "status:  índex   # keep", "flag:", "priority: " })
+    accept_completion(value_items(1, #"status:  í")['"in progress"'])
+    eq({ 'status:  "in progress"   # keep' }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+    values = value_items(2, #"flag:")
+    eq(" false", values[" false"].textEdit.newText)
+    accept_completion(values[' "false"'])
+    eq({ 'flag: "false"' }, child.api.nvim_buf_get_lines(0, 2, 3, false))
+    values = value_items(3, #"priority: ")
+    eq("3", values["3"].label)
+    eq("03", values['"03"'].label)
+  end
+end
+
+T["completion"]["replaces only the current list item and skips values already present"] = function()
+  h.child_mock_vault_contents(child, {
+    ["sample.md"] = '---\ncolors: [red, red, blue, green, "a,b"]\n---',
+    ["editing.md"] = "---\ncolors:\n  - red\n  - \n  - blue\n---",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  local values = value_items(3, #"  - ")
+  eq(nil, values.red)
+  eq(nil, values.blue)
+  accept_completion(values.green)
+  eq({ "  - green" }, child.api.nvim_buf_get_lines(0, 3, 4, false))
+  child.api.nvim_buf_set_lines(0, 1, 5, false, { "colors: [red, grn, blue] # keep" })
+  values = value_items(1, #"colors: [red, gr")
+  eq(nil, values.red)
+  eq(nil, values.blue)
+  accept_completion(values['"a,b"'])
+  eq({ 'colors: [red, "a,b", blue] # keep' }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+  child.api.nvim_buf_set_lines(0, 1, 2, false, { "colors: [red, ]" })
+  accept_completion(value_items(1, #"colors: [red, ").green)
+  eq({ "colors: [red, green]" }, child.api.nvim_buf_get_lines(0, 1, 2, false))
+end
+
+T["completion"]["leaves IDs, tags, comments, nested YAML, block strings and Markdown alone"] = function()
+  h.child_mock_vault_contents(child, {
+    ["sample.md"] = "---\nstatus: done\nid: example\ntags: [abc]\n---",
+    ["editing.md"] = "---\nid: x\ntags:\n  - ab\nstatus: a # text\nouter:\n  status: a\nstatus: |\n  - abc\n---\nstatus: a",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  for _, row in ipairs { 1, 3, 4, 6, 7, 8, 10 } do
+    eq({}, value_items(row, #child.api.nvim_buf_get_lines(0, row, row + 1, false)[1]))
   end
 end
 

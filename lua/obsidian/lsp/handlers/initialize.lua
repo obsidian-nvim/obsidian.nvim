@@ -20,7 +20,7 @@ local initializeResult = {
     },
     completionProvider = {
       resolveProvider = true,
-      triggerCharacters = { "[", "#", "^" },
+      triggerCharacters = { "[", "#", "^", ":" },
     },
     foldingRangeProvider = true,
     -- Needed so Neovim sends textDocument/didChange notifications, which
