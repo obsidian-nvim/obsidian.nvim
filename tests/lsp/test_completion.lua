@@ -2444,6 +2444,21 @@ tags:
   eq(true, found)
 end
 
+T["completion"]["completes tag inside an unindented frontmatter tags: list"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags:\n- note\n- ta\n---\n",
+    ["tagged.md"] = "#task",
+  })
+
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  local item = vim.iter(run_completion(3, 4).items):find(function(candidate)
+    return candidate.textEdit.newText == "task"
+  end)
+  assert(item, "no tag completion found")
+  accept_completion(item)
+  eq("- task", child.api.nvim_buf_get_lines(0, 3, 4, false)[1])
+end
+
 T["completion"]["returns items for unicode tag trigger in body"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "#snö",

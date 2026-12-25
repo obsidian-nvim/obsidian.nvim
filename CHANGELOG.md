@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Complete frontmatter tags in unindented `tags:` lists.
 - Refresh tag and block indexes when saving a note in Neovim with `file.watch = false`.
 - Keep explicit workspace selection for vault-wide commands while note-local operations use the workspace owning the note, allowing Quick Switch and Search to target another vault without first leaving the current note (#1061).
 - Use the active workspace for both daily note paths and settings after `:Obsidian workspace`.
