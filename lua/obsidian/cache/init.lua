@@ -365,10 +365,10 @@ local function new_index(current, force)
   end
 
   -- Publish without yielding. Schedule one flush, not one timer per file.
-  local function publish()
-    local scan = current.scan
+  ---@param scan obsidian.cache.Scan
+  local function publish(scan)
     for path, row in pairs(changes) do
-      if not scan or not scan.touched[path] then
+      if not scan.touched[path] then
         if row then
           backend:put(path, row)
         else
@@ -454,7 +454,7 @@ local function start_scan(current, force, on_done)
     if current.scan ~= scan then
       return
     end
-    index.publish()
+    index.publish(scan)
     if force then
       M.notes.flush()
     end
@@ -816,28 +816,7 @@ function M.notes.flush()
   end
 end
 
----Force a synchronous full rebuild for callers that immediately read the index.
-function M.notes.reindex()
-  if not state then
-    return
-  end
-  if state.scan then
-    state.scan.cancel()
-  end
-  local index = new_index(state, true)
-  for path in fs.walk(state.vault, scan_opts()) do
-    index.inspect(path)
-  end
-  for path in pairs(state.backend:all()) do
-    index.check_stale(path)
-  end
-  index.publish()
-  if not state.ready then
-    mark_ready()
-  end
-end
-
----Rebuild in batches, then flush before reporting success.
+---Rebuild in batches. Read the rebuilt index in on_done, after the flush.
 ---@param on_done fun(summary: string)
 function M.notes.reindex_async(on_done)
   if state then

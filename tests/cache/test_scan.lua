@@ -178,22 +178,23 @@ T["skipped files are not masked by live writes outside the scan"] = function()
   eq({ message, "Rebuilt cache: " .. message }, child.lua_get "{events[#events].text[1], summary}")
 end
 
-T["a synchronous rebuild supersedes pending work and releases startup waiters once"] = function()
+T["a replacement rebuild cancels pending work and releases startup waiters once"] = function()
   child.lua [[
     write_notes(1, "#now")
     cache.setup(opts)
     delivered = 0
     cache.when_ready(function() delivered = delivered + 1 end)
     cache.notes.reindex_async(function() obsolete = true end)
-    cache.notes.reindex()
-    immediate = cache.notes.count()
-    vim.schedule(function() drained = true end)
+    cache.notes.reindex_async(function()
+      result = { delivered, cache.notes.count(), not obsolete }
+    end)
+    ready_before_yield = cache.is_ready()
   ]]
-  eq(1, child.lua_get "immediate")
-  h.child_wait(child, "return drained", { desc = "superseded discovery" })
-  eq(1, child.lua_get "delivered")
-  eq(true, child.lua_get "not obsolete")
+  h.child_wait(child, "return result ~= nil", { desc = "replacement rebuild" })
+  eq(false, child.lua_get "ready_before_yield")
+  eq({ 1, 1, true }, child.lua_get "result")
   eq("cancel", child.lua_get "events[2].status")
+  eq("success", child.lua_get "events[#events].status")
   eq("", child.lua_get "vim.ui.progress_status()")
 end
 
