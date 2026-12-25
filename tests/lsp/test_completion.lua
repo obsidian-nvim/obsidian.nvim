@@ -2362,6 +2362,49 @@ T["completion"]["preserves trailing whitespace in the target block"] = function(
   assert(target_line:match "^Trailing paragraph   %^[0-9a-f]+$", "target whitespace was not preserved")
 end
 
+local function tag_completions(line, character)
+  local texts = vim.tbl_map(function(item)
+    return item.textEdit.newText
+  end, run_completion(line, character).items)
+  table.sort(texts)
+  return texts
+end
+
+T["completion"]["lists unused tags on an empty frontmatter tags: item"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags:\n  - note\n  - \n---\n#inline",
+    ["tagged.md"] = "---\ntags:\n  - Note\n  - todo\n---\n#project",
+  })
+
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  eq({ "inline", "project", "todo" }, tag_completions(3, 4))
+end
+
+T["completion"]["does not suggest the tag being typed"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags:\n  - ta\n---\n#talk",
+    ["tagged.md"] = "#task",
+  })
+
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  eq({ "talk", "task" }, tag_completions(2, 6))
+  child.api.nvim_buf_set_lines(0, 2, -1, false, { "  - other", "---", "#talk #ta" })
+  eq({ "#talk", "#task" }, tag_completions(4, 9))
+end
+
+T["completion"]["adds the missing space after a bare frontmatter list marker"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags:\n  -\n---\n",
+    ["tagged.md"] = "#task",
+  })
+
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  local items = run_completion(2, 3).items
+  eq(1, #items)
+  accept_completion(items[1])
+  eq("  - task", child.api.nvim_buf_get_lines(0, 2, 3, false)[1])
+end
+
 T["completion"]["returns items for tag trigger"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "#ta",

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) for Markdown headings and YAML frontmatter, with local subtree cycling and whole-note Overview, Contents, and Show all views.
 - Link and checkbox editing actions now work with `:h multicursor`.
 - [Link completion](docs/Completion.md#link-targets) now suggests attachments and unresolved targets. Missing links show the same source references as Quick Switch.
+- List every tag on an empty frontmatter `tags:` item. Tag completion no longer suggests the tag being typed, or tags the frontmatter already lists.
 
 ### Fixed
 

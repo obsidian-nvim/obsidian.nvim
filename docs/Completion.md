@@ -14,6 +14,8 @@ Reference completion supports Obsidian's vault-wide searches:
 - `[[##query` searches headings across the vault.
 - `[[^^query` searches blocks across the vault.
 
+An empty item in a frontmatter `tags:` list suggests every tag regardless of `completion.min_chars`, except those the note already lists.
+
 ## Link targets
 
 Ordinary `[[query` completion includes notes, aliases, attachments and unresolved targets by default, with or without the [[Cache]]. It shares a reference index with quick switch, but `quick_switch` settings only affect the picker.

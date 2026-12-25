@@ -1,4 +1,6 @@
 local completion = require "obsidian.completion.tags"
+local BufferDocument = require "obsidian.document"
+local Path = require "obsidian.path"
 local search = require "obsidian.search"
 local Workspace = require "obsidian.workspace"
 local tag_module = require "obsidian.tag"
@@ -17,23 +19,41 @@ local EMPTY_RESPONSE = {
 function M.process_completion(callback, request)
   local can_complete, term, in_frontmatter = completion.can_complete(request)
 
-  if not (can_complete and term ~= nil and #term >= Obsidian.opts.completion.min_chars) then
+  -- An empty `tags:` item is unambiguous, so list every tag without waiting for input.
+  if not (can_complete and term ~= nil and (in_frontmatter or #term >= Obsidian.opts.completion.min_chars)) then
     callback(EMPTY_RESPONSE)
     return
   end
 
   ---@cast term -nil
 
+  local name = vim.api.nvim_buf_get_name(request.bufnr)
+  local own_paths = { [vim.fs.normalize(name)] = true, [tostring(Path.new(name):resolve())] = true }
+  local body_start = BufferDocument.get(request.bufnr):body_start_row()
+
   search.find_tags_async(term, function(tag_locs)
     local tags = {}
+    local listed = {} -- Tags already in this note's frontmatter.
     for _, tag_loc in ipairs(tag_locs) do
       local key = tag_module.normalize(tag_loc.tag)
-      local item = tags[key]
-      if item then
-        item.count = item.count + 1
-      else
-        tags[key] = { name = tag_loc.tag, count = 1 }
+      local range = tag_loc.range
+      local own = own_paths[tostring(tag_loc.path)]
+      local typing = own
+        and range.start_row == request.line
+        and range.start_col <= request.character
+        and request.character <= range.end_col
+      if own and not typing and in_frontmatter and range.start_row < body_start then
+        listed[key] = true
       end
+      if not typing then
+        local item = tags[key] or { name = tag_loc.tag, count = 0 }
+        item.count = item.count + 1
+        tags[key] = item
+      end
+    end
+
+    for key in pairs(listed) do
+      tags[key] = nil
     end
 
     local items = {}
@@ -57,6 +77,11 @@ function M.process_completion(callback, request)
       local _, dash_end = string.find(cursor_before, "%-%s")
       local insert_start = hash_start and (hash_start - 1) or dash_end
       local insert_end = #cursor_before
+      if not insert_start then
+        -- A bare `-` still needs its space.
+        insert_start = insert_end
+        insert_text = " " .. insert_text
+      end
 
       items[#items + 1] = {
         sortText = tag,
@@ -87,7 +112,7 @@ function M.process_completion(callback, request)
       isIncomplete = true,
       items = items,
     }
-  end, { dir = Workspace.dir(vim.api.nvim_buf_get_name(request.bufnr)), match = "prefix" })
+  end, { dir = Workspace.dir(name), match = "prefix" })
 end
 
 return M
