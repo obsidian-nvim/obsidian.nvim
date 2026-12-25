@@ -157,6 +157,7 @@ end
 
 ---@class obsidian.fs.FindAsyncOpts: obsidian.fs.WalkOpts
 ---@field batch_size? integer Entries to inspect in each event-loop turn (default: 200).
+---@field on_error? fun(err: string) Handle traversal failures in scheduled batches.
 
 ---@class obsidian.fs.WalkEntry
 ---@field path string
@@ -474,11 +475,8 @@ M.find_files_async = function(root, opts, callback)
   local batch_size = math.max(1, opts.batch_size or 200)
   local cancelled = false
 
-  local function step()
-    if cancelled then
-      return
-    end
-
+  ---@return string[]?
+  local function scan_batch()
     for _ = 1, batch_size do
       local entry, done = next_entry()
       if entry then
@@ -486,14 +484,30 @@ M.find_files_async = function(root, opts, callback)
       end
       if done then
         sort_entries(entries, opts, sort_by)
-        callback(vim.tbl_map(function(item)
+        return vim.tbl_map(function(item)
           return item.path
-        end, entries))
-        return
+        end, entries)
       end
     end
+    return nil
+  end
 
-    vim.schedule(step)
+  local function step()
+    if cancelled then
+      return
+    end
+    local ok, paths = pcall(scan_batch)
+    if not ok then
+      if opts.on_error then
+        return opts.on_error(tostring(paths))
+      end
+      error(paths)
+    elseif paths then
+      callback(paths)
+    else
+      -- Let the TUI redraw and process input between traversal batches.
+      vim.defer_fn(step, 1)
+    end
   end
 
   vim.schedule(step)
@@ -502,16 +516,14 @@ M.find_files_async = function(root, opts, callback)
   end
 end
 
---- Return an iterator over Markdown notes in a vault directory.
----
----@param dir string|obsidian.Path?
----@return fun(): string?
-M.dir = function(dir)
-  dir = dir or Workspace.dir()
+---Use the same note selection for synchronous and batched vault walks.
+---@param dir string|obsidian.Path
+---@return obsidian.fs.FindAsyncOpts
+function M.note_walk_opts(dir)
   local ws = Workspace.find(dir)
   local templates_dir = ws and require("obsidian.api").templates_dir(ws)
 
-  return M.walk(dir, {
+  return {
     depth = 10,
     prune = templates_dir and function(path)
       return vim.fs.normalize(path) == vim.fs.normalize(tostring(templates_dir))
@@ -520,7 +532,15 @@ M.dir = function(dir)
       return filetypes.kind(path) == "note"
     end,
     sort_by = false,
-  })
+  }
+end
+
+--- Return an iterator over Markdown notes in a vault directory.
+---@param dir string|obsidian.Path?
+---@return fun(): string?
+M.dir = function(dir)
+  dir = dir or Workspace.dir()
+  return M.walk(dir, M.note_walk_opts(dir))
 end
 
 return M
