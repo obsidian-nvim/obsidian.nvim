@@ -51,7 +51,7 @@ The original project has not been actively maintained for quite a while and with
 
 Vault notes use lowercase `.md`, `.markdown`, `.qmd`, or `.base` extensions. Attachment extensions are case-insensitive (for example, `Photo.JPG`).
 
-▶️ **Completion:** Type `[[` to complete notes, attachments and unresolved links, or `![[` to embed a target. Missing links show where they are referenced. Use `#` for tags, `[^` for footnotes and `[[##query` to search headings across the vault. For blocks, use `[[^query` for the current note, `[[note^query` or `[[note#^query` for a named note, and `[[^^query` across the vault; unlabeled blocks receive an ID when selected.
+▶️ **Completion:** Type `[[` to complete notes, attachments and unresolved links, or `![[` to embed a target. Missing links show where they are referenced. Use `#` for tags (an empty frontmatter `tags:` item lists them all), `[^` for footnotes and `[[##query` to search headings across the vault. For blocks, use `[[^query` for the current note, `[[note^query` or `[[note#^query` for a named note, and `[[^^query` across the vault; unlabeled blocks receive an ID when selected.
 
 Vault-wide block candidates are indexed in memory on first use and updated per note when watched files change. The index starts warming at `[[^^`; completion items appear once the block query reaches `completion.min_chars` (set it to `0` to show candidates for a bare prefix).
 
