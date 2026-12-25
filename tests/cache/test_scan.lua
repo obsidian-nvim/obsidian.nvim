@@ -140,8 +140,7 @@ T["check and rebuild count the same notes without dropping extra metadata"] = fu
     [".hidden/note.md"] = "hidden",
     [".gitignore"] = "ignored.md",
     ["ignored.md"] = "ignored",
-    ["a/b/c/d/e/f/g/h/i/note.md"] = "at depth limit",
-    ["a/b/c/d/e/f/g/h/i/j/note.md"] = "beyond depth limit",
+    ["a/b/c/d/e/f/g/h/i/j/k/l/note.md"] = "deep note",
     ["config/internal.md"] = "internal",
     ["image.png"] = "image",
   })
@@ -158,8 +157,8 @@ T["check and rebuild count the same notes without dropping extra metadata"] = fu
   ]]
   h.child_wait(child, "return checked and rebuilt", { desc = "both vault summaries" })
   eq("Checked 2 notes", child.lua_get "checked")
-  eq("Rebuilt cache: 7 files scanned (2 notes, 1 attachment, 4 excluded from check)", child.lua_get "rebuilt")
-  eq(6, child.lua_get "cache.notes.count()")
+  eq("Rebuilt cache: 6 files scanned (2 notes, 1 attachment, 3 excluded from check)", child.lua_get "rebuilt")
+  eq(5, child.lua_get "cache.notes.count()")
 end
 
 T["skipped files are not masked by live writes outside the scan"] = function()

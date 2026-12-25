@@ -311,7 +311,7 @@ end
 local function new_index(current, force)
   local backend = current.backend
   local found = {}
-  local excluded_from_check = fs.file_ignore_checker(current.vault, fs.note_walk_opts(current.vault))
+  local excluded_from_check = fs.file_ignore_checker(current.vault, "note")
   local notes, attachments, excluded, skipped = 0, 0, 0, 0
   ---@type table<string, table|false>
   local changes = {}

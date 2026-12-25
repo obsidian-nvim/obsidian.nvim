@@ -50,11 +50,13 @@ return function()
 
   async.run(function()
     local paths, err = async.await(1, function(done)
-      local opts = fs.note_walk_opts(root)
-      opts.on_error = function(reason)
-        done(nil, reason)
-      end
-      cancel_scan = fs.find_files_async(root, opts, done)
+      cancel_scan = fs.find_files_async(root, {
+        type = "note",
+        sort_by = false,
+        on_error = function(reason)
+          done(nil, reason)
+        end,
+      }, done)
     end)
     assert(paths, err)
     cancel_scan = nil
