@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `[[note#heading` completion reads headings from the [cache](docs/Cache.md) when it is ready, and then only offers notes whose name, ID or alias matches.
 - Initial cache indexing and `:Obsidian rebuild_cache` run in batches with native progress. Rebuilds keep the previous index available until the scan finishes. Lua callers of `cache.notes.reindex()` should use `cache.notes.reindex_async(on_done)` and read the rebuilt index in `on_done`.
 - `:Obsidian check` scans notes at any depth in batches with native Neovim progress and includes parser errors in its summary. Removed cosmetic LSP initialization progress messages.
 - Workspace state and resolution now live in `require("obsidian.workspace")`: use `current()`, `list()`, `set()`, `find()`, `dir()`, and `options()`; legacy `Obsidian.workspace`, `Obsidian.workspaces`, `Obsidian.dir`, and `Obsidian.buf_dir` state is read-only, and workspace path functions are evaluated once during setup.

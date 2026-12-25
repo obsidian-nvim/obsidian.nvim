@@ -964,6 +964,45 @@ T["completion"]["disambiguates every named-note heading without duplicating its 
   }, links)
 end
 
+T["completion"]["completes named-note headings from the cache"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["source.md"] = "",
+    ["target.md"] = "---\naliases: [Élan]\n---\n# Parent\n\n## Child\n\n# Other",
+    ["dir/nested.md"] = "# Child",
+    ["mention.md"] = "# Child\n\ntarget élan dir/nested",
+  })
+  h.child_setup_cache(child)
+  child.cmd("edit " .. files["source.md"])
+  child.lua [[
+    require("obsidian.search").find_notes_async = function()
+      error "filesystem note search should not run"
+    end
+  ]]
+
+  local function complete(text)
+    child.api.nvim_buf_set_lines(0, 0, -1, false, { text })
+    local links = {}
+    for _, item in ipairs(run_completion(0, #text).items) do
+      if not item.command then
+        links[#links + 1] = item.textEdit.newText
+      end
+    end
+    table.sort(links)
+    return links
+  end
+
+  -- mention.md contains the names below, but isn't called any of them.
+  eq({ "[[target#Child]]", "[[target#Child|Élan ❯ Child]]" }, complete "[[target#chi")
+  eq({ "[[target#Other]]", "[[target#Other|Élan ❯ Other]]" }, complete "[[élan#oth")
+  eq(true, vim.list_contains(complete "[[target#parent#chi", "[[target#Parent#Child]]"))
+  eq({ "[[nested#Child]]" }, complete "[[dir/nested#chi")
+
+  child.cmd("edit " .. files["target.md"])
+  child.api.nvim_buf_set_lines(0, -1, -1, false, { "# Unsaved" })
+  child.cmd("buffer " .. files["source.md"])
+  eq(true, vim.list_contains(complete "[[target#uns", "[[target#Unsaved]]"))
+end
+
 T["completion"]["lists vault headings with an empty query"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[##",
