@@ -62,6 +62,47 @@ T["saving an attached note emits didSave"] = function()
   eq({ "two" }, child.lua_get "did_save_tags")
 end
 
+T["saving an unwatched note updates warm tag and block indexes without the metadata cache"] = function()
+  child.lua [[
+    local root = tostring(Obsidian.dir)
+    local dir = vim.fs.joinpath(root, "unwatched")
+    vim.fn.mkdir(dir, "p")
+    require("obsidian.workspace").setup {
+      { name = "vault", path = root },
+      { path = dir, strict = true, overrides = { file = { watch = false } } },
+    }
+    local path = vim.fs.joinpath(dir, "note.md")
+    vim.fn.writefile({ "Text #old ^before" }, path)
+    vim.cmd.edit(path)
+  ]]
+  h.child_wait_for_lsp_client(child, "obsidian-ls")
+
+  local function indexed_values()
+    return h.child_await(
+      child,
+      [[
+        local search = require "obsidian.search"
+        local opts = { dir = vim.fs.dirname(vim.api.nvim_buf_get_name(0)) }
+        search.find_tags_async("", function(tags)
+          search.find_blocks_async("Text", function(blocks)
+            done({ tags[1] and tags[1].tag, blocks[1] and blocks[1].block.id })
+          end, opts)
+        end, opts)
+      ]],
+      { desc = "indexed tag and block ID" }
+    )
+  end
+
+  eq({ "old", "^before" }, indexed_values())
+  child.lua [[
+    -- The selected workspace watches files, but the saved note's workspace does not.
+    require("obsidian.workspace").set("vault")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "Text #new ^after" })
+    vim.cmd.write()
+  ]]
+  eq({ "new", "^after" }, indexed_values())
+end
+
 T["initialized dynamically registers note and attachment watchers"] = function()
   child.lua [[
     local handler = require "obsidian.lsp.handlers.initialized"

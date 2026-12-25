@@ -63,9 +63,9 @@ Files in the ignore list will:
 By default, `obsidian-ls` watches the workspace for changes to notes and attachments.
 For a large directory, set `file.watch = false` globally or use
 `overrides = { file = { watch = false } }` in the workspace entry.
-The language server still handles saves in Neovim, but external changes can leave
-cached results stale. Workspaces sharing a root share a client, so use the same
-setting for all of them.
+Saving an attached note in Neovim still updates the tag and block indexes and
+any enabled metadata cache. External changes can leave cached results stale.
+Workspaces sharing a root share a client, so use the same setting for all of them.
 
 ## Options
 

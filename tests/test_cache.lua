@@ -384,23 +384,26 @@ T["cache backends"]["hides persisted rows until startup validation finishes"] = 
   eq({ "fresh" }, cache.notes.find(note_path).tags)
 end
 
-T["cache backends"]["refreshes directly on LSP didSave"] = function()
-  local note_path = tostring(dir / "Note.md")
-  helpers.write("#one", note_path)
+for _, watch in ipairs { true, false } do
+  T["cache backends"]["refreshes once on LSP didSave, file.watch=" .. tostring(watch)] = function()
+    Obsidian.opts.file.watch = watch
+    local note_path = tostring(dir / "Note.md")
+    helpers.write("#one", note_path)
 
-  local cache = require "obsidian.cache"
-  cache.setup { enabled = true, backend = "memory" }
-  vim.wait(1000, function()
-    return cache.is_ready()
-  end)
-  eq({ "one" }, cache.notes.find(note_path).tags)
+    local cache = require "obsidian.cache"
+    cache.setup { enabled = true, backend = "memory" }
+    helpers.wait(cache.is_ready, { desc = "initial cache scan" })
+    eq({ "one" }, cache.notes.find(note_path).tags)
 
-  helpers.write("#two", note_path)
-  require "obsidian.lsp.handlers.did_save" {
-    textDocument = { uri = require("obsidian.compat").uri.from_fname(note_path) },
-  }
+    local generation = cache.generation()
+    helpers.write("#two", note_path)
+    require "obsidian.lsp.handlers.did_save" {
+      textDocument = { uri = require("obsidian.compat").uri.from_fname(note_path) },
+    }
 
-  eq({ "two" }, cache.notes.find(note_path).tags)
+    eq({ "two" }, cache.notes.find(note_path).tags)
+    eq(generation + 1, cache.generation())
+  end
 end
 
 T["cache backends"]["removes stale data when parsing fails"] = function()
