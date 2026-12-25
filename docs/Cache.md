@@ -120,6 +120,13 @@ LSP `textDocument/didSave` notifications refresh saved notes immediately. Plugin
 The cache follows your existing `file.ignore_filters` setting. Vault
 configuration files and Git internals are excluded.
 
+The rebuild summary counts the same notes as `:Obsidian check`. It reports
+attachments separately. `Excluded from check` counts additional note files
+kept in the cache: templates, hidden files, `.gitignore` matches and files
+beyond the check's 10-level depth limit. `Skipped` counts files the cache
+could not index, such as a file deleted during the scan. These are already
+included in the scanned total.
+
 To force a full rescan after external changes or suspected stale data, run:
 
 ```vim

@@ -133,6 +133,35 @@ T["rebuild progress and log explain the same mixed-vault total"] = function()
   eq({ message, "Rebuilt cache: " .. message }, child.lua_get "{events[#events].text[1], summary}")
 end
 
+T["check and rebuild count the same notes without dropping extra metadata"] = function()
+  h.child_mock_vault_contents(child, {
+    ["note.md"] = "note",
+    ["templates/t.md"] = "template",
+    [".hidden/note.md"] = "hidden",
+    [".gitignore"] = "ignored.md",
+    ["ignored.md"] = "ignored",
+    ["a/b/c/d/e/f/g/h/i/note.md"] = "at depth limit",
+    ["a/b/c/d/e/f/g/h/i/j/note.md"] = "beyond depth limit",
+    ["config/internal.md"] = "internal",
+    ["image.png"] = "image",
+  })
+  child.lua [[
+    Obsidian.opts.sync.config_dir = "config"
+    cache.setup(opts)
+    require("obsidian.log").set_level(vim.log.levels.INFO)
+    vim.notify = function(msg)
+      if msg:match("^Checked") then checked = msg:match("^Checked %d+ notes") end
+      if msg:match("^Rebuilt cache:") then rebuilt = msg end
+    end
+    vim.cmd "Obsidian check"
+    vim.cmd "Obsidian rebuild_cache"
+  ]]
+  h.child_wait(child, "return checked and rebuilt", { desc = "both vault summaries" })
+  eq("Checked 2 notes", child.lua_get "checked")
+  eq("Rebuilt cache: 7 files scanned (2 notes, 1 attachment, 4 excluded from check)", child.lua_get "rebuilt")
+  eq(6, child.lua_get "cache.notes.count()")
+end
+
 T["skipped files are not masked by live writes outside the scan"] = function()
   child.lua [[
     write_notes(1, "#note")
@@ -146,7 +175,7 @@ T["skipped files are not masked by live writes outside the scan"] = function()
   ]]
   h.child_wait(child, "return summary ~= nil", { desc = "skipped note summary" })
   eq(1, child.lua_get "cache.notes.count()")
-  local message = "1 file scanned (0 notes, 0 attachments, 1 skipped)"
+  local message = "1 file scanned (1 note, 0 attachments); 1 skipped"
   eq({ message, "Rebuilt cache: " .. message }, child.lua_get "{events[#events].text[1], summary}")
 end
 

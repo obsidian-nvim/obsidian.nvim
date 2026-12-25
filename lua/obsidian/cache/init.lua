@@ -311,25 +311,36 @@ end
 local function new_index(current, force)
   local backend = current.backend
   local found = {}
-  local counts = { note = 0, attachment = 0 }
+  local excluded_from_check = fs.file_ignore_checker(current.vault, fs.note_walk_opts(current.vault))
+  local notes, attachments, excluded, skipped = 0, 0, 0, 0
   ---@type table<string, table|false>
   local changes = {}
 
   ---@param path string
   local function inspect(path)
+    -- Count the same candidates as :Obsidian check, even if parsing fails.
+    -- Keep the broader set of metadata available to cache consumers.
+    local kind = filetypes.kind(path)
+    if kind == "attachment" then
+      attachments = attachments + 1
+    elseif excluded_from_check(assert(vim.fs.relpath(current.vault, path))) then
+      excluded = excluded + 1
+    else
+      notes = notes + 1
+    end
+
     path = canonical_path(path)
     local stat = vim.uv.fs_stat(path)
-    local kind = filetypes.kind(path)
-    if kind and stat and stat.type == "file" then
-      found[path] = true
-      if force or not entry_matches(backend:get(path), path, stat) then
-        changes[path] = build_row(path, kind) or false
-        if not changes[path] then
-          return
-        end
+    if not kind or not stat or stat.type ~= "file" then
+      skipped = skipped + 1
+      return
+    end
+    found[path] = true
+    if force or not entry_matches(backend:get(path), path, stat) then
+      changes[path] = build_row(path, kind) or false
+      if not changes[path] then
+        skipped = skipped + 1
       end
-      -- Include unchanged rows, but not unrelated writes during the scan.
-      counts[kind] = counts[kind] + 1
     end
   end
 
@@ -338,12 +349,12 @@ local function new_index(current, force)
     local function label(n, noun)
       return ("%d %s%s"):format(n, noun, n == 1 and "" or "s")
     end
-    local skipped = total - counts.note - counts.attachment
-    local parts = { label(counts.note, "note"), label(counts.attachment, "attachment") }
-    if skipped > 0 then
-      parts[#parts + 1] = ("%d skipped"):format(skipped)
+    local parts = { label(notes, "note"), label(attachments, "attachment") }
+    if excluded > 0 then
+      parts[#parts + 1] = ("%d excluded from check"):format(excluded)
     end
-    return ("%s scanned (%s)"):format(label(total, "file"), table.concat(parts, ", "))
+    local message = ("%s scanned (%s)"):format(label(total, "file"), table.concat(parts, ", "))
+    return skipped > 0 and ("%s; %d skipped"):format(message, skipped) or message
   end
 
   ---@param path string

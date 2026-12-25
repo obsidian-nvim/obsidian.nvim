@@ -263,14 +263,15 @@ end
 
 ---@param root string
 ---@param opts obsidian.fs.WalkOpts
----@return fun(relative_path: string, kind: string): boolean
+---@return fun(relative_path: string, kind: string): boolean ignored
+---@return fun(relative_dir: string): boolean pruned
 local function ignore_checker(root, opts)
   local is_gitignored = opts.gitignore ~= false and gitignore_checker(root)
   local ws = opts.ignore ~= false and Workspace.find(root)
   local checker = ws and ignore._build_ignore_checker(Workspace.options(ws).file.ignore_filters or {})
   local subdir = ws and vim.fs.relpath(tostring(ws.root), vim.uv.fs_realpath(root) or root)
   local prefix = subdir and subdir ~= "." and subdir .. "/" or ""
-  return function(relative_path, kind)
+  local function ignored(relative_path, kind)
     if not opts.hidden and is_hidden(relative_path) then
       return true
     end
@@ -282,14 +283,22 @@ local function ignore_checker(root, opts)
     end
     return checker and checker:check(prefix .. relative_path) or false
   end
+  local function pruned(relative_dir)
+    return ignored(relative_dir, "directory")
+      or (opts.prune and opts.prune(vim.fs.joinpath(root, relative_dir)))
+      or false
+  end
+  return ignored, pruned
 end
 
 --- Apply the walker's ignore rules to individual files, including ancestors
 --- that the walker would have pruned.
 ---@param root string
+---@param opts? obsidian.fs.WalkOpts
 ---@return fun(relative_path: string): boolean
-function M.file_ignore_checker(root)
-  local ignored = ignore_checker(root, {})
+function M.file_ignore_checker(root, opts)
+  opts = opts or {}
+  local ignored, pruned = ignore_checker(root, opts)
   -- Like the parsed .gitignore files, these results live only as long as
   -- the checker. A rule change discards the entire checker.
   local directories = {}
@@ -297,8 +306,13 @@ function M.file_ignore_checker(root)
     local parent = vim.fs.dirname(relative_path)
     if parent and parent ~= "." and directories[parent] == nil then
       directories[parent] = false
+      local depth = 1
       for directory in vim.fs.parents(relative_path) do
-        if directory ~= "." and ignored(directory, "directory") then
+        if directory == "." then
+          break
+        end
+        depth = depth + 1
+        if (opts.depth and depth > opts.depth) or pruned(directory) then
           directories[parent] = true
           break
         end
@@ -316,7 +330,7 @@ local function scanner(root, opts)
   opts = opts or {}
   ---@cast opts obsidian.fs.WalkOpts
   root = vim.fs.normalize(vim.fs.abspath(tostring(root or Workspace.dir())))
-  local ignored = ignore_checker(root, opts)
+  local ignored, pruned = ignore_checker(root, opts)
   local entry_type = opts.type or "file"
   local sort_by = opts.sort_by
   if sort_by == nil then
@@ -327,8 +341,7 @@ local function scanner(root, opts)
   local iterator = vim.fs.dir(root, {
     depth = opts.depth or 2147483647,
     skip = function(relative_dir)
-      local path = vim.fs.joinpath(root, relative_dir)
-      return not ignored(relative_dir, "directory") and not (opts.prune and opts.prune(path))
+      return not pruned(relative_dir)
     end,
   })
 
@@ -521,13 +534,16 @@ end
 ---@return obsidian.fs.FindAsyncOpts
 function M.note_walk_opts(dir)
   local ws = Workspace.find(dir)
-  local templates_dir = ws and require("obsidian.api").templates_dir(ws)
+  local templates = ws and require("obsidian.api").templates_dir(ws)
+  local templates_dir = templates and vim.fs.normalize(tostring(templates))
+  local sync = ws and Workspace.options(ws).sync
+  local config_dir = ws and vim.fs.joinpath(tostring(ws.root), sync and sync.config_dir or ".obsidian")
 
   return {
     depth = 10,
-    prune = templates_dir and function(path)
-      return vim.fs.normalize(path) == vim.fs.normalize(tostring(templates_dir))
-    end or nil,
+    prune = function(path)
+      return path == templates_dir or path == config_dir
+    end,
     predicate = function(path)
       return filetypes.kind(path) == "note"
     end,
