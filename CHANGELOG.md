@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JXL/JPEG XL Support.
 - Opt-in [Org-style outline folding](docs/Folding.md#org-style-fold-cycling) for Markdown headings and YAML frontmatter, with local subtree cycling and whole-note Overview, Contents, and Show all views.
 - Link and checkbox editing actions now work with `:h multicursor`.
+- [Link completion](docs/Completion.md#link-targets) now suggests attachments and unresolved targets. Missing links show the same source references as Quick Switch.
 
 ### Fixed
 
@@ -46,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspace state and resolution now live in `require("obsidian.workspace")`: use `current()`, `list()`, `set()`, `find()`, `dir()`, and `options()`; legacy `Obsidian.workspace`, `Obsidian.workspaces`, `Obsidian.dir`, and `Obsidian.buf_dir` state is read-only, and workspace path functions are evaluated once during setup.
 - Note detection uses lowercase `.md`, `.markdown`, `.qmd`, and `.base`; attachment extensions remain case-insensitive. `api.path_is_note` remains an alias for `require("obsidian.filetypes").is_note`.
 - Obsidian's UI no longer automatically disables itself when `render-markdown.nvim` or `markview.nvim` is detected. Set `ui.enabled = false` when using another renderer; `ui.enable` remains supported for compatibility.
-- Skip missing-link lookup when Quick Switch only shows existing files.
+- Quick Switch and link completion share an in-memory reference index. Quick Switch can include attachments and unresolved links without the metadata cache and skips missing-link lookup in existing-only mode.
 - LSP command dispatch exposes only commands used by built-in code actions, completion, and inlay hints, plus registered custom handlers. Lua actions remain callable directly from Lua.
 - LSP rename on plain text and other elements no longer renames the current note; `prepareRename` answers "Nothing to rename". Use `:Obsidian rename` to rename the note of the current buffer.
 - `:Obsidian rename [NEWNAME]` renames the note of the current buffer directly, wherever the cursor is, instead of going through LSP.

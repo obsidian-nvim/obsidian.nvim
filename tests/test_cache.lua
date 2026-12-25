@@ -139,7 +139,7 @@ T["cache backends"]["binds the store to the selected root, not the visible note"
     eq(tostring(child.root), workspace.dir())
     local source = workspace.dir(vim.api.nvim_buf_get_name(buf))
     eq(tostring(parent.root), source)
-    eq(false, cache.find_files { dir = source })
+    eq(false, require("obsidian.picker.references").find_files { dir = source })
     eq(true, cache.is_enabled(nested))
     helpers.wait(cache.is_ready)
     eq(1, cache.notes.count())
@@ -148,7 +148,7 @@ T["cache backends"]["binds the store to the selected root, not the visible note"
 
     workspace.set(parent)
     -- A strict nested workspace isn't a subdirectory query on the parent store.
-    eq(false, cache.find_files { dir = nested })
+    eq(false, require("obsidian.picker.references").find_files { dir = nested })
   end)
   vim.api.nvim_buf_delete(buf, { force = true })
 end

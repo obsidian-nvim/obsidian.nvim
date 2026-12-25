@@ -98,10 +98,10 @@ cache.attachments.all = function()
   attachment_reads = attachment_reads + 1
   return attachments_all()
 end
-cache.find_files {}
+picker.find_files {}
 cache.attachments.all = attachments_all
-cache.find_files { show_existing_only = false }
-cache.find_files { show_existing_only = false, show_attachments = true }
+picker.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false, show_attachments = true }
 
 local formatted_missing = picker_util.make_display {
   text = "Missing",
@@ -220,6 +220,56 @@ return {
   eq("markdown", result.existing_preview_filetype)
 end
 
+T["quick switch"]["reuses predictions without caching the query or selection callback"] = function()
+  h.child_mock_vault_contents(child, { ["Source.md"] = "[[Missing]]", ["Other.md"] = "# Other" })
+  h.child_setup_cache(child)
+  local result = child.lua [[
+    local calls, choices = 0, {}
+    Obsidian.opts.note_id_func = function(title)
+      calls = calls + 1
+      return title
+    end
+    local picker = require "obsidian.picker"
+    picker.select = function(items, _, choose)
+      assert(#items == 1)
+      choose(items)
+    end
+    local function open(query)
+      picker.find_notes {
+        query = query,
+        show_existing_only = false,
+        callback = function(paths) choices[query] = vim.fs.basename(paths[1]) end,
+      }
+    end
+    open("missing")
+    open("other")
+    require("obsidian.cache").notes.update(tostring(Obsidian.dir / "Other.md"), { aliases = { "New" } })
+    open("MISSING")
+    Obsidian.opts.note_id_func = function(title) return "new-" .. title end
+    open("Missing")
+    return { calls, choices }
+  ]]
+  eq({ 1, { missing = "Missing.md", other = "Other.md", MISSING = "Missing.md", Missing = "new-Missing.md" } }, result)
+end
+
+T["quick switch"]["existing attachments work without parsing notes or enabling the cache"] = function()
+  h.child_mock_vault_contents(child, { ["Note.md"] = "[[Missing]]", ["photo.jpg"] = "", ["skip.txt"] = "" })
+  h.child_setup_cache(child, { enabled = false })
+  local result = h.child_await(
+    child,
+    [[
+    local picker = require "obsidian.picker"
+    picker.select = function(entries)
+      local labels = {}
+      for _, entry in ipairs(entries) do labels[entry.text] = entry.user_data.attachment end
+      done(labels)
+    end
+    picker.find_notes { show_existing_only = true, show_attachments = true }
+  ]]
+  )
+  eq({ Note = false, ["photo.jpg"] = true }, result)
+end
+
 T["quick switch"]["resolves explicit relative links from their source note"] = function()
   h.child_mock_vault_contents(child, {
     ["Existing.md"] = "# Existing",
@@ -235,7 +285,6 @@ end
 
   local missing = child.lua [[
 local picker = require "obsidian.picker"
-local cache = require "obsidian.cache"
 local original_select = picker.select
 local targets = {}
 picker.select = function(values)
@@ -245,7 +294,7 @@ picker.select = function(values)
     end
   end
 end
-cache.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false }
 picker.select = original_select
 return targets
   ]]
@@ -268,14 +317,13 @@ end
 
   local result = child.lua [[
 local picker = require "obsidian.picker"
-local cache = require "obsidian.cache"
 local original_select = picker.select
 local entries
 
 picker.select = function(values)
   entries = values
 end
-cache.find_files { show_existing_only = false }
+picker.find_files { show_existing_only = false }
 picker.select = original_select
 
 return vim.tbl_map(function(entry)
@@ -286,9 +334,10 @@ end, entries)
   eq({ "Note" }, result)
 end
 
-T["quick switch"]["creating a missing note updates its cached references"] = function()
+T["quick switch"]["creating a missing note updates its cached references across directories"] = function()
   h.child_mock_vault_contents(child, {
     ["Note.md"] = "[[Missing]]\nA [[Missing|label]]\n![[PHOTO.PNG]]\n![[Missing#Parent#Child|alias]]\n[block](Missing#^id)",
+    ["sub/Other.md"] = "[[Missing]]",
   })
 
   child.lua [[
@@ -301,7 +350,6 @@ end
   local result = child.lua [[
 local api = require "obsidian.api"
 local picker = require "obsidian.picker"
-local cache = require "obsidian.cache"
 local create_calls = 0
 local enumeration_create_calls
 local predicted_path
@@ -335,7 +383,7 @@ api.confirm = function(prompt)
 end
 api.open_note = function() end
 
-cache.find_files {
+picker.find_files {
   show_existing_only = false,
   show_attachments = true,
 }
@@ -351,6 +399,7 @@ return {
   predicted_path = predicted_path,
   note_exists = vim.uv.fs_stat(note_path) ~= nil,
   source_lines = vim.fn.readfile(tostring(Obsidian.dir / "Note.md")),
+  other_lines = vim.fn.readfile(tostring(Obsidian.dir / "sub/Other.md")),
   uppercase_attachment = uppercase_attachment,
 }
   ]]
@@ -366,9 +415,56 @@ return {
     "![[generated-Missing#Parent#Child|alias]]",
     "[block](generated-Missing.md#^id)",
   }, result.source_lines)
+  eq({ "[[generated-Missing|Missing]]" }, result.other_lines)
   eq(true, result.uppercase_attachment.user_data.attachment)
   eq(true, result.uppercase_attachment.user_data.missing)
   eq(true, vim.endswith(result.uppercase_attachment.filename, "PHOTO.PNG"))
+end
+
+T["quick switch"]["scopes unresolved references and preserves uncached sort order"] = function()
+  h.child_mock_vault_contents(child, {
+    ["a/Index.md"] = "[[Missing]]",
+    ["z/Index.md"] = "[[Missing]]\n[photo](photo%2Epng)",
+    ["z/Other.md"] = "[[Missing]]",
+  })
+  h.child_setup_cache(child, { enabled = false })
+
+  local result = h.child_await(
+    child,
+    [[
+    local root = tostring(Obsidian.dir)
+    assert(vim.uv.fs_utime(root .. "/z/Index.md", 100, 100))
+    assert(vim.uv.fs_utime(root .. "/z/Other.md", 200, 200))
+    Obsidian.opts.search.sort_by = "modified"
+    Obsidian.opts.search.sort_reversed = true
+    Obsidian.opts.new_notes_location = "current_dir"
+    Obsidian.opts.attachments.folder = "./"
+    require("obsidian.picker").select = function(entries)
+      local paths, references, attachment = {}, {}, nil
+      for _, entry in ipairs(entries) do
+        if not entry.user_data.missing then
+          paths[#paths + 1] = entry.text
+        elseif entry.user_data.attachment then
+          attachment = vim.fs.relpath(root, entry.filename)
+        else
+          references = vim.tbl_map(function(reference)
+            return vim.fs.relpath(root, reference.filename)
+          end, entry.user_data.references)
+        end
+      end
+      done { paths = paths, references = references, attachment = attachment }
+    end
+    require("obsidian.picker").find_files {
+      dir = root .. "/z",
+      show_existing_only = false,
+      show_attachments = true,
+    }
+  ]]
+  )
+
+  eq({ "z/Other", "z/Index" }, result.paths)
+  eq({ "z/Index.md", "z/Other.md" }, result.references)
+  eq("z/photo.png", result.attachment)
 end
 
 return T

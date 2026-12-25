@@ -508,10 +508,11 @@ end
 ---
 ---@param opts obsidian.note.NoteOpts Strategy for resolving note path and title
 ---@param prompt_invalid_filename boolean|? Prompt for a replacement instead of erroring when the filename is invalid.
+---@param predictions? table<string, { id: string, path: obsidian.Path }> Reuse a preview for the same title and base directory.
 ---@return string id
 ---@return obsidian.Path path
 ---@return string|? title
-Note._resolve_id_path = function(opts, prompt_invalid_filename)
+Note._resolve_id_path = function(opts, prompt_invalid_filename, predictions)
   if opts.path then
     local path = Path.new(opts.path)
     assert(path:is_absolute(), "An exact note path must be absolute")
@@ -594,6 +595,13 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
   assert(base_dir:is_absolute(), ("failed to resolve note directory '%s'"):format(base_dir))
 
   local title = opts.title or id
+  -- Previewing several references to the same destination should only run
+  -- note_id_func once, since it may generate a random ID.
+  local prediction_key = predictions and (tostring(base_dir:resolve()) .. "\0" .. (id or ""))
+  local prediction = predictions and prediction_key and predictions[prediction_key]
+  if prediction then
+    return prediction.id, prediction.path, title
+  end
 
   -- Apply id transform
   if not (opts.verbatim and id) then
@@ -619,6 +627,9 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename)
     end
   end
 
+  if predictions and prediction_key then
+    predictions[prediction_key] = { id = id, path = path }
+  end
   return id, path, title
 end
 

@@ -399,6 +399,221 @@ Cached note content
   )
 end
 
+local function warm_references()
+  h.child_await(
+    child,
+    [[
+    require("obsidian.search.reference_index").get(tostring(Obsidian.dir), { unresolved = true }, function()
+      done(true)
+    end)
+  ]]
+  )
+end
+
+T["completion"]["includes attachments and unresolved targets independently of quick switch"] = function()
+  h.child_mock_vault_contents(child, {
+    ["source.md"] = "[[pi]]",
+    ["links.md"] = "[[Picture]] ![[pic-missing.jpg]]",
+    ["pic.png"] = "",
+  })
+  h.child_setup_cache(child)
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[
+    Obsidian.opts.quick_switch.show_existing_only = true
+    Obsidian.opts.quick_switch.show_attachments = false
+  ]]
+  warm_references()
+  local seen = {}
+  for _, item in ipairs(run_completion(0, 4).items) do
+    if item.detail then
+      seen[item.detail] = true
+    end
+  end
+  eq(true, seen["Attachment"])
+  eq(true, seen["Unresolved link"])
+  eq(true, seen["Unresolved attachment"])
+end
+
+for _, backend in ipairs { "disabled", "memory" } do
+  T["completion"]["attachment links and embeds use the same inventory (cache " .. backend .. ")"] = function()
+    h.child_mock_vault_contents(child, {
+      ["source.md"] = "![[pi]]",
+      ["media/pic.PNG"] = "",
+      ["links.md"] = "![[pic-missing.jpg]]",
+    })
+    h.child_setup_cache(child, { enabled = backend == "memory", backend = "memory" })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+    child.lua [[Obsidian.opts.link.format = "shortest"]]
+    local function find(result, detail)
+      return vim.iter(result.items):find(function(item)
+        return item.detail == detail
+      end)
+    end
+    local first = run_completion(0, 5)
+    eq(true, first.isIncomplete)
+    eq(nil, find(first, "Unresolved attachment"))
+    local image = assert(find(first, "Attachment"))
+    eq(nil, image.command)
+    accept_completion(image)
+    eq({ "![[pic.PNG]]" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+    warm_references()
+    child.api.nvim_buf_set_lines(0, 0, -1, false, { "[[pi]]" })
+    local warm = run_completion(0, 4)
+    eq("[[pic.PNG]]", find(warm, "Attachment").textEdit.newText)
+    local missing = assert(find(warm, "Unresolved attachment"))
+    eq("[[pic-missing.jpg]]", missing.textEdit.newText)
+    eq(nil, missing.command)
+    eq(nil, missing.documentation)
+    eq("links.md:1:1\n\n```markdown\n![[pic-missing.jpg]]\n```", run_resolve(missing).documentation.value)
+  end
+
+  T["completion"]["shares unresolved note targets with quick switch (cache " .. backend .. ")"] = function()
+    h.child_mock_vault_contents(child, {
+      ["source.md"] = "[[mi]]",
+      ["sub/links.md"] = "[[./Missing Note|label]]\n[other](./Missing%20Note.md#section)\n![[Missing.png]]\n[[source]]\n`[[Code]]`\n[[#local]]\n[external](https://example.org)",
+    })
+    h.child_setup_cache(child, { enabled = backend == "memory", backend = "memory" })
+    child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+    child.lua [[Obsidian.opts.completion.create_new = false]]
+
+    local function missing_items()
+      return vim.tbl_filter(function(item)
+        return item.detail == "Unresolved link"
+      end, run_completion(0, 4).items)
+    end
+
+    warm_references()
+    local items = missing_items()
+    eq(1, #items)
+    eq("[[./sub/Missing Note]]", items[1].textEdit.newText)
+    eq({ start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 6 } }, items[1].textEdit.range)
+    eq(nil, items[1].command)
+
+    -- Both consumers use the same warm index. The current, auto-paired link
+    -- is visible in the picker, but isn't a completion for itself.
+    eq(nil, items[1].documentation)
+    local preview = child.lua [[
+      local search = require "obsidian.search"
+      local original = search.find_async
+      search.find_async = function() error "unexpected rescan" end
+      local preview
+      require("obsidian.picker").select = function(entries, opts)
+        for _, entry in ipairs(entries) do
+          if entry.text == "Missing Note" then
+            local buf = opts.preview_item(entry).buf
+            preview = { count = #entry.user_data.references, value = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n") }
+            vim.api.nvim_buf_delete(buf, { force = true })
+          end
+        end
+      end
+      require("obsidian.picker").find_notes { show_existing_only = false }
+      search.find_async = original
+      return preview
+    ]]
+    eq(2, preview.count)
+    eq({ kind = "markdown", value = preview.value }, run_resolve(items[1]).documentation)
+
+    child.lua [[
+      local path = tostring(Obsidian.dir / "sub/Missing Note.md")
+      vim.fn.writefile({ "# Now resolved" }, path)
+      require("obsidian.lsp.watchfiles").handle { { type = "created", path = path } }
+    ]]
+    eq({}, missing_items())
+    child.lua [=[
+      local path = tostring(Obsidian.dir / "sub/Missing Note.md")
+      vim.fn.delete(path)
+      require("obsidian.lsp.watchfiles").handle { { type = "deleted", path = path } }
+      local buf = vim.fn.bufadd(tostring(Obsidian.dir / "sub/links.md"))
+      vim.fn.bufload(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "[[Unsaved Target]]" })
+    ]=]
+    items = missing_items()
+    eq(1, #items)
+    eq("[[Unsaved Target]]", items[1].textEdit.newText)
+    child.lua [[Obsidian.opts.link.style = "markdown"]]
+    items = missing_items()
+    eq("[Unsaved Target](Unsaved%20Target)", items[1].textEdit.newText)
+    accept_completion(items[1])
+    eq({ "[Unsaved Target](Unsaved%20Target)" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+  end
+end
+
+T["completion"]["keeps missing attachment destinations distinct across directories"] = function()
+  h.child_mock_vault_contents(child, {
+    ["a/Index.md"] = "![[media/pic.png]] ![[photo.jpg]]",
+    ["b/Index.md"] = "![[media/pic.png]] ![[photo.jpg]]",
+    ["c/Index.md"] = "![[pi]]",
+  })
+  h.child_setup_cache(child, { enabled = false })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "c/Index.md"))
+  child.lua [[Obsidian.opts.attachments.folder = "./"]]
+  warm_references()
+
+  local links = {}
+  for _, item in ipairs(run_completion(0, 5).items) do
+    if item.detail == "Unresolved attachment" then
+      links[#links + 1] = item.textEdit.newText
+    end
+  end
+  table.sort(links)
+  eq({ "[[../a/media/pic.png]]", "[[../a/photo.jpg]]", "[[../b/media/pic.png]]", "[[../b/photo.jpg]]" }, links)
+end
+
+T["completion"]["qualifies duplicate attachments and updates cached links and ranges"] = function()
+  h.child_mock_vault_contents(child, {
+    ["notes/source.md"] = "[[pi]]",
+    ["a/pic.png"] = "",
+    ["b/pic.png"] = "",
+    [".hidden/pic.png"] = "",
+    ["ignored.png"] = "",
+    [".gitignore"] = "ignored.png",
+  })
+  h.child_setup_cache(child)
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "notes/source.md"))
+  child.lua [[Obsidian.opts.link.format = "shortest"]]
+  local function links(pos)
+    local out = {}
+    for _, item in ipairs(run_completion(0, pos).items) do
+      if item.detail == "Attachment" then
+        eq(pos + 2, item.textEdit.range["end"].character)
+        out[#out + 1] = item.textEdit.newText
+      end
+    end
+    table.sort(out)
+    return out
+  end
+  eq({ "[[a/pic.png]]", "[[b/pic.png]]" }, links(4))
+  child.lua [[
+    Obsidian.opts.link.format = "relative"
+    Obsidian.opts.link.style = "markdown"
+  ]]
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "![[pic]]" })
+  eq({ "[pic.png](../a/pic.png)", "[pic.png](../b/pic.png)" }, links(6))
+end
+
+T["completion"]["preserves delimiters in unresolved destinations"] = function()
+  h.child_mock_vault_contents(child, {
+    ["source.md"] = "[[na]]",
+    ["links.md"] = "[name](Name%5D%5DSuffix%25AB.md)",
+  })
+  h.child_setup_cache(child, { enabled = false })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "source.md"))
+  child.lua [[Obsidian.opts.completion.create_new = false]]
+
+  warm_references()
+  local function unresolved_text()
+    for _, item in ipairs(run_completion(0, 4).items) do
+      if item.detail == "Unresolved link" then
+        return item.textEdit.newText
+      end
+    end
+  end
+
+  eq("[[Name%5D%5DSuffix%25AB.md]]", unresolved_text())
+  child.lua [[Obsidian.opts.link.style = "markdown"]]
+  eq("[Name\\]\\]Suffix%AB.md](Name%5D%5DSuffix%25AB.md)", unresolved_text())
+end
+
 T["completion"]["cached note references use unsaved loaded metadata"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["source.md"] = "[[ua",

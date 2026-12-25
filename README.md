@@ -51,7 +51,7 @@ The original project has not been actively maintained for quite a while and with
 
 Vault notes use lowercase `.md`, `.markdown`, `.qmd`, or `.base` extensions. Attachment extensions are case-insensitive (for example, `Photo.JPG`).
 
-▶️ **Completion:** Ultra-fast, asynchronous autocompletion for note references and tags via in-process LSP (triggered by typing `[[` for wiki and markdown links, `#` for tags, `[^` for footnotes). Use `[[##query` to search headings across the vault. For blocks, use `[[^query` for the current note, `[[note^query` or `[[note#^query` for a named note, and `[[^^query` across the vault; unlabeled blocks receive an ID when selected.
+▶️ **Completion:** Type `[[` to complete notes, attachments and unresolved links, or `![[` to embed a target. Missing links show where they are referenced. Use `#` for tags, `[^` for footnotes and `[[##query` to search headings across the vault. For blocks, use `[[^query` for the current note, `[[note^query` or `[[note#^query` for a named note, and `[[^^query` across the vault; unlabeled blocks receive an ID when selected.
 
 Vault-wide block candidates are indexed in memory on first use and updated per note when watched files change. The index starts warming at `[[^^`; completion items appear once the block query reaches `completion.min_chars` (set it to `0` to show candidates for a bare prefix).
 
@@ -112,7 +112,7 @@ There's one entry point user command for this plugin: `Obsidian`
 - `:Obsidian yesterday` - open/create the daily note for the previous working day
 - `:Obsidian new_from_template [TITLE] [TEMPLATE]` - create a new note with `TITLE` from a template with the name `TEMPLATE`
   - both arguments are optional. If not given, the template will be selected from a list using your preferred picker
-- `:Obsidian quick_switch` - switch to another note in your vault, searching by its name with a picker. With the cache enabled, the default existing-only mode skips missing-link detection.
+- `:Obsidian quick_switch` - switch to another note by name. Optionally [include attachments and unresolved links](docs/Cache.md#quick-switch-options) with or without the metadata cache.
 - `:Obsidian rebuild_cache` - force a full cache rescan and flush
 - `:Obsidian search [QUERY]` - search for (or create) notes in your vault using `ripgrep` with your preferred picker
 - `:Obsidian sync [SUBCMD]` - use [obsidian-headless](https://obsidian.md/help/sync/headless) to access official obsidian sync service. Default off, enable with `opts.sync.enabled = true`, for more see [Sync](https://obsidian-nvim.github.io/obsidian.nvim/Sync).

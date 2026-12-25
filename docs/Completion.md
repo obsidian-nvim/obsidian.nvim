@@ -14,7 +14,15 @@ Reference completion supports Obsidian's vault-wide searches:
 - `[[##query` searches headings across the vault.
 - `[[^^query` searches blocks across the vault.
 
-When the metadata cache is enabled and ready, ordinary note-reference completion returns cached note IDs, filenames, and aliases without reading note files or invoking ripgrep. The completion engine filters this candidate set, so blink.cmp, nvim-cmp, and Neovim's native completion can apply their own fuzzy matcher. `completion.min_chars` still controls when candidates first appear. The LSP list remains incomplete while query-dependent create-note suggestions are enabled, so clients may request the cached set again as the query changes.
+## Link targets
+
+Ordinary `[[query` completion includes notes, aliases, attachments and unresolved targets by default, with or without the [[Cache]]. It shares a reference index with quick switch, but `quick_switch` settings only affect the picker.
+
+- Type `[[pic` to link an attachment or `![[pic` to embed it. The inserted link respects your link style and path format. Duplicate filenames are qualified when using `shortest`.
+- **Unresolved link** and **Unresolved attachment** show the same reference preview as quick switch: source paths, line and column numbers, and the original links. Accepting one only inserts a reference. The separate create-note suggestion is controlled by `completion.create_new`.
+- On first use, completion returns available matches while the index builds unresolved targets in the background. Those targets appear on subsequent requests.
+
+When metadata or a complete reference index is available, the completion engine receives the full candidate set for client-side fuzzy matching. Otherwise, the plugin searches for matching notes and reads their identifiers on demand. `completion.min_chars` controls when candidates first appear.
 
 Vault-wide heading search also uses the metadata cache when it is enabled and ready, and otherwise falls back to the filesystem/ripgrep search path. Loaded buffers replace cached or on-disk data so unsaved headings can be completed. Heading and block searches remain query-filtered by obsidian.nvim because their candidate sets can be much larger than the note list.
 
