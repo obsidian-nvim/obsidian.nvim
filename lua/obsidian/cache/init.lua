@@ -7,6 +7,9 @@ local vim_uri = require("obsidian.compat").uri
 local log = require "obsidian.log"
 local watchfiles = require "obsidian.lsp.watchfiles"
 local cache_note = require "obsidian.cache.note"
+local async = require "obsidian.async"
+local fs = require "obsidian.fs"
+local progress = require "obsidian.progress"
 local filetypes = require "obsidian.filetypes"
 local ignore = require "obsidian.ignore"
 local Path = require "obsidian.path"
@@ -60,7 +63,12 @@ local backends = {
   memory = require "obsidian.cache.memory_backend",
 }
 
+---@class obsidian.cache.Scan
+---@field touched table<string, boolean> Live writes that take precedence over the scan.
+---@field cancel fun()
+
 ---@class obsidian.cache.State
+---@field scan? obsidian.cache.Scan
 ---@field backend obsidian.cache.Store
 ---@field vault string
 ---@field flush_timer uv.uv_timer_t|nil
@@ -130,18 +138,28 @@ local function is_internal(abs_path)
   return first == config_dir or first == ".git"
 end
 
-local function schedule_flush()
+---@param current obsidian.cache.State
+local function stop_flush_timer(current)
+  if current.flush_timer then
+    current.flush_timer:stop()
+    current.flush_timer:close()
+    current.flush_timer = nil
+  end
+end
+
+---@param path? string Path written outside a full scan.
+local function record_change(path)
   if not state then
     return
+  end
+  if path and state.scan then
+    state.scan.touched[path] = true
   end
   generation = generation + 1
   if not state.backend.flush then
     return
   end
-  if state.flush_timer then
-    state.flush_timer:stop()
-    state.flush_timer:close()
-  end
+  stop_flush_timer(state)
   local timer
   timer = vim.defer_fn(function()
     if not state or state.flush_timer ~= timer then
@@ -183,7 +201,7 @@ local function reindex_one(abs_path)
   local kind = filetypes.kind(abs_path)
   if not kind or is_internal(abs_path) or is_ignored(abs_path) then
     state.backend:delete(abs_path)
-    schedule_flush()
+    record_change(abs_path)
     return
   end
   local row = build_row(abs_path, kind)
@@ -194,7 +212,7 @@ local function reindex_one(abs_path)
     -- version of the file visible through the cache.
     state.backend:delete(abs_path)
   end
-  schedule_flush()
+  record_change(abs_path)
 end
 
 ---@param abs_path string
@@ -204,7 +222,7 @@ local function remove_one(abs_path)
     return
   end
   state.backend:delete(abs_path)
-  schedule_flush()
+  record_change(abs_path)
 end
 
 ---@param old_path string
@@ -271,41 +289,88 @@ local function entry_matches(row, path, stat)
   return kind ~= "attachment" or row.extension == filetypes.extension(path)
 end
 
----Walk vault, populate cache for all supported notes and attachments. Skips entries whose mtime/size match.
----@param force boolean? rebuild every entry regardless of stat
-local function initial_scan(force)
-  if not state then
-    return
-  end
-  local scan_state = state
-  local found = {}
-  local files = vim.fs.find(function(name, dir)
-    if not filetypes.kind(name) then
-      return false
-    end
-    local path = dir .. "/" .. name
-    return not is_internal(path) and not is_ignored(path)
-  end, { type = "file", path = scan_state.vault, limit = math.huge })
+---The cache includes hidden and gitignored files, unlike note searches.
+---@return obsidian.fs.FindAsyncOpts
+local function scan_opts()
+  return {
+    hidden = true,
+    gitignore = false,
+    ignore = false,
+    sort_by = false,
+    prune = is_internal,
+    predicate = function(path)
+      return filetypes.kind(path) ~= nil and not is_internal(path) and not is_ignored(path)
+    end,
+  }
+end
 
-  for _, abs in ipairs(files) do
-    if not is_internal(abs) and not is_ignored(abs) then
-      abs = canonical_path(abs)
-      found[abs] = true
-      local existing = scan_state.backend:get(abs)
-      local stat = vim.uv.fs_stat(abs)
-      if stat and (force or not entry_matches(existing, abs, stat)) then
-        reindex_one(abs)
+---Stage changes so readers and the flush timer see the last complete index
+---between batches. A live save or watcher event always wins over staged data.
+---@param current obsidian.cache.State
+---@param force boolean
+local function new_index(current, force)
+  local backend = current.backend
+  local found = {}
+  local counts = { note = 0, attachment = 0 }
+  ---@type table<string, table|false>
+  local changes = {}
+
+  ---@param path string
+  local function inspect(path)
+    path = canonical_path(path)
+    local stat = vim.uv.fs_stat(path)
+    local kind = filetypes.kind(path)
+    if kind and stat and stat.type == "file" then
+      found[path] = true
+      if force or not entry_matches(backend:get(path), path, stat) then
+        changes[path] = build_row(path, kind) or false
+        if not changes[path] then
+          return
+        end
+      end
+      -- Include unchanged rows, but not unrelated writes during the scan.
+      counts[kind] = counts[kind] + 1
+    end
+  end
+
+  ---@param total integer
+  local function summary(total)
+    local function label(n, noun)
+      return ("%d %s%s"):format(n, noun, n == 1 and "" or "s")
+    end
+    local skipped = total - counts.note - counts.attachment
+    local parts = { label(counts.note, "note"), label(counts.attachment, "attachment") }
+    if skipped > 0 then
+      parts[#parts + 1] = ("%d skipped"):format(skipped)
+    end
+    return ("%s scanned (%s)"):format(label(total, "file"), table.concat(parts, ", "))
+  end
+
+  ---@param path string
+  local function check_stale(path)
+    if not found[path] and not found[canonical_path(path)] then
+      changes[path] = false
+    end
+  end
+
+  -- Publish without yielding. Schedule one flush, not one timer per file.
+  local function publish()
+    local scan = current.scan
+    for path, row in pairs(changes) do
+      if not scan or not scan.touched[path] then
+        if row then
+          backend:put(path, row)
+        else
+          backend:delete(path)
+        end
       end
     end
-  end
-
-  for path, _ in pairs(scan_state.backend:all()) do
-    local normalized = canonical_path(path)
-    if not found[normalized] then
-      scan_state.backend:delete(path)
-      schedule_flush()
+    if next(changes) then
+      record_change()
     end
   end
+
+  return { inspect = inspect, check_stale = check_stale, publish = publish, summary = summary }
 end
 
 local function mark_ready()
@@ -325,6 +390,84 @@ local function mark_ready()
       log.err("[cache] pending callback failed: %s", err)
     end
   end
+end
+
+---@param current obsidian.cache.State
+---@param force boolean
+---@param on_done? fun(summary: string)
+local function start_scan(current, force, on_done)
+  if current.scan then
+    current.scan.cancel()
+  end
+  local cancel_discovery
+  local function stop()
+    current.scan = nil
+    if cancel_discovery then
+      cancel_discovery()
+    end
+  end
+  local task = progress.start(force and "Rebuilding cache" or "Indexing vault", "Scanning files", {
+    delay_ms = not force and 200 or nil,
+    on_cancel = function()
+      stop()
+      if state == current and not current.ready then
+        M.shutdown() -- Never expose unvalidated persisted rows.
+      end
+    end,
+  })
+  local scan = {
+    touched = {},
+    cancel = function()
+      stop()
+      task:finish("cancel", "Cancelled")
+    end,
+  }
+  current.scan = scan
+
+  async.run(function()
+    local files, err = async.await(1, function(done)
+      local opts = scan_opts()
+      opts.on_error = function(reason)
+        done(nil, reason)
+      end
+      cancel_discovery = fs.find_files_async(current.vault, opts, done)
+    end)
+    assert(files, err)
+    cancel_discovery = nil
+    local index = new_index(current, force)
+    task:each(files, "files", index.inspect)
+    if current.scan ~= scan then
+      return
+    end
+    task:each(vim.tbl_keys(current.backend:all()), nil, index.check_stale)
+    if current.scan ~= scan then
+      return
+    end
+    index.publish()
+    if force then
+      M.notes.flush()
+    end
+    return index.summary(#files)
+  end, function(err, summary)
+    if state ~= current or current.scan ~= scan then
+      return
+    end
+    current.scan = nil
+    if err then
+      task:finish("failed", "Indexing failed")
+      if state == current and not current.ready then
+        M.shutdown()
+      end
+      return log.err("[cache] scan failed: %s", err)
+    end
+    task:finish("success", summary)
+    if state == current and not current.ready then
+      mark_ready()
+    end
+    if state == current and on_done then
+      on_done(summary)
+    end
+  end)
 end
 
 ---Run `fn` now if cache ready, else queue until initial scan finishes.
@@ -427,11 +570,9 @@ function M.setup(opts, root)
 
   local setup_state = state
   vim.schedule(function()
-    if state ~= setup_state then
-      return
+    if state == setup_state and not setup_state.scan and not setup_state.ready then
+      start_scan(setup_state, false)
     end
-    initial_scan()
-    mark_ready()
   end)
 
   vim.api.nvim_create_autocmd("VimLeavePre", {
@@ -446,10 +587,9 @@ function M.shutdown()
   if not state then
     return
   end
-  if state.flush_timer then
-    state.flush_timer:stop()
-    state.flush_timer:close()
-    state.flush_timer = nil
+  stop_flush_timer(state)
+  if state.scan then
+    state.scan.cancel()
   end
   if state.unregister then
     state.unregister()
@@ -612,7 +752,7 @@ function M.notes.upsert(row)
   row.path = nil
   row.kind = "note"
   state.backend:put(path, row)
-  schedule_flush()
+  record_change(path)
 end
 
 ---@param path string
@@ -629,7 +769,7 @@ function M.notes.update(path, patch)
   row = vim.tbl_extend("force", row, patch)
   row.kind = "note"
   state.backend:put(path, row)
-  schedule_flush()
+  record_change(path)
 end
 
 ---@param path string
@@ -640,7 +780,7 @@ function M.notes.delete(path)
   path = canonical_path(path)
   if is_note_row(state.backend:get(path)) then
     state.backend:delete(path)
-    schedule_flush()
+    record_change(path)
   end
 end
 
@@ -660,16 +800,38 @@ end
 ---Force flush to disk (otherwise debounced).
 function M.notes.flush()
   if state and state.backend and state.backend.flush then
+    stop_flush_timer(state)
     state.backend:flush()
   end
 end
 
----Force full rebuild from vault.
+---Force a synchronous full rebuild for callers that immediately read the index.
 function M.notes.reindex()
   if not state then
     return
   end
-  initial_scan(true)
+  if state.scan then
+    state.scan.cancel()
+  end
+  local index = new_index(state, true)
+  for path in fs.walk(state.vault, scan_opts()) do
+    index.inspect(path)
+  end
+  for path in pairs(state.backend:all()) do
+    index.check_stale(path)
+  end
+  index.publish()
+  if not state.ready then
+    mark_ready()
+  end
+end
+
+---Rebuild in batches, then flush before reporting success.
+---@param on_done fun(summary: string)
+function M.notes.reindex_async(on_done)
+  if state then
+    start_scan(state, true, on_done)
+  end
 end
 
 -- ──────────────────────────────────────────────────────────────────────────────

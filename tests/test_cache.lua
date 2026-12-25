@@ -654,8 +654,9 @@ T["cache backends"]["rebuild command reparses unchanged file stats"] = function(
   helpers.write("#two", note_path)
 
   require "obsidian.commands.rebuild_cache"()
-
-  eq({ "two" }, cache.notes.get(note_path).tags)
+  helpers.wait(function()
+    return vim.deep_equal({ "two" }, cache.notes.get(note_path).tags)
+  end, { desc = "rebuilt cache to include changed tags" })
 end
 
 T["cache backends"]["setup is idempotent and disabled tears down"] = function()
