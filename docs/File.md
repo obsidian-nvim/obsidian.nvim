@@ -6,6 +6,7 @@ tags:
 ---
 
 - [Ignore Filters](#ignore-filters)
+- [File watching](#file-watching)
 - [Options](#options)
 
 ## Ignore Filters
@@ -57,6 +58,15 @@ Files in the ignore list will:
 - not appear in search results
 - not be included when iterating over vault files
 
+## File watching
+
+By default, `obsidian-ls` watches the workspace for changes to notes and attachments.
+For a large directory, set `file.watch = false` globally or use
+`overrides = { file = { watch = false } }` in the workspace entry.
+The language server still handles saves in Neovim, but external changes can leave
+cached results stale. Workspaces sharing a root share a client, so use the same
+setting for all of them.
+
 ## Options
 
 ```lua
@@ -66,7 +76,9 @@ Files in the ignore list will:
 --- Users should use simple gitignore style globs without modifiers,
 --- and ripgrep compatibility is not guaranteed.
 ---@field ignore_filters? string[]
+---@field watch? boolean Watch for external changes to notes and attachments.
 file = {
+  watch = true,
   ignore_filters = {},
 }
 ```

@@ -331,6 +331,7 @@ function M.validate(opts, skip_workspace_overrides)
   nested_fields(errors, "note", opts.note, { { "template", "string" } })
 
   if type(opts.file) == "table" then
+    check(errors, "file.watch", opts.file.watch, "boolean")
     list_of(errors, "file.ignore_filters", opts.file.ignore_filters, "string")
   elseif opts.file ~= nil then
     check(errors, "file", opts.file, "table")

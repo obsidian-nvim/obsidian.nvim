@@ -246,4 +246,32 @@ T["lsp.start enables dynamic watched files capability"] = function()
   eq(true, child.lua_get "did_change_relative")
 end
 
+T["lsp.start respects the buffer workspace's file.watch override"] = function()
+  child.lua [[
+    local Workspace = require "obsidian.workspace"
+    local root = tostring(Obsidian.dir)
+    local other = vim.fs.joinpath(root, "other")
+    vim.fn.mkdir(other, "p")
+    local workspaces = Workspace.setup {
+      { name = "vault", path = root },
+      { name = "other", path = other, strict = true, overrides = { file = { watch = false } } },
+    }
+    Workspace.set(workspaces[1])
+    local registrations = {}
+    local original = vim.lsp.start
+    vim.lsp.start = function(config)
+      registrations[config.root_dir] = config.capabilities.workspace.didChangeWatchedFiles.dynamicRegistration
+      return 1
+    end
+    for _, dir in ipairs { other, root } do
+      local buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_name(buf, vim.fs.joinpath(dir, "note.md"))
+      require("obsidian.lsp").start(buf)
+    end
+    vim.lsp.start = original
+    assert(registrations[other] == false)
+    assert(registrations[root] == true)
+  ]]
+end
+
 return T

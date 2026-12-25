@@ -263,6 +263,8 @@ require("obsidian").setup {
 
 ## ⚙️ Configuration
 
+To disable recursive file watching for a large workspace, set `overrides = { file = { watch = false } }` in its workspace entry. See [File watching](docs/File.md#file-watching).
+
 To configure obsidian.nvim, pass your custom options that are _different_ from [default options](https://github.com/obsidian-nvim/obsidian.nvim/blob/main/lua/obsidian/config/default.lua) to `require"obsidian".setup()`.
 
 ## 🤝 Contributing

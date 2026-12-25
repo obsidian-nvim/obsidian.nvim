@@ -59,7 +59,9 @@ return {
   --- Users should use simple gitignore style globs without modifiers,
   --- and ripgrep compatibility is not guaranteed.
   ---@field ignore_filters? string[]
+  ---@field watch? boolean Watch for external changes to notes and attachments.
   file = {
+    watch = true,
     ignore_filters = {},
   },
 
