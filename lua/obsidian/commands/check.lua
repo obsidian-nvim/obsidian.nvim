@@ -1,28 +1,16 @@
 local Note = require "obsidian.note"
-local Path = require "obsidian.path"
+local Workspace = require "obsidian.workspace"
+local async = require "obsidian.async"
+local fs = require "obsidian.fs"
 local log = require "obsidian.log"
-local api = require "obsidian.api"
+local progress = require "obsidian.progress"
 
-return function()
-  local start_time = vim.uv.hrtime()
-  local count = 0
-  local errors = {}
-  local warnings = {}
-
-  for path in api.dir() do
-    local relative_path = Path.new(path):vault_relative_path { strict = true }
-    local ok, res = pcall(Note.from_file, path)
-
-    if not ok then
-      errors[#errors + 1] = string.format("Failed to parse note '%s': ", relative_path, res)
-    elseif res.has_frontmatter == false then
-      warnings[#warnings + 1] = string.format("'%s' missing frontmatter", relative_path)
-    end
-    count = count + 1
-  end
-
-  local runtime = math.floor((vim.uv.hrtime() - start_time) / 1000000)
-  local messages = { "Checked " .. tostring(count) .. " notes in " .. runtime .. "ms" }
+---@param count integer
+---@param runtime integer
+---@param warnings string[]
+---@param errors string[]
+local function report(count, runtime, warnings, errors)
+  local messages = { ("Checked %d notes in %dms"):format(count, runtime) }
   local log_level = vim.log.levels.INFO
 
   if #warnings > 0 then
@@ -41,5 +29,56 @@ return function()
     log_level = vim.log.levels.ERROR
   end
 
-  log.log(table.concat(messages, "\n"), log_level)
+  log.log("%s", log_level, table.concat(messages, "\n"))
+end
+
+return function()
+  local root = Workspace.dir()
+  local start_time = vim.uv.hrtime()
+  local count = 0
+  local errors, warnings = {}, {}
+  local cancelled = false
+  local cancel_scan
+  local task = progress.start("Checking vault", "Discovering notes", {
+    on_cancel = function()
+      cancelled = true
+      if cancel_scan then
+        cancel_scan()
+      end
+    end,
+  })
+
+  async.run(function()
+    local paths, err = async.await(1, function(done)
+      cancel_scan = fs.find_files_async(root, {
+        type = "note",
+        sort_by = false,
+        on_error = function(reason)
+          done(nil, reason)
+        end,
+      }, done)
+    end)
+    assert(paths, err)
+    cancel_scan = nil
+
+    count = #paths
+    task:each(paths, "notes", function(path)
+      local relative_path = vim.fs.relpath(root, path) or path
+      local ok, res = pcall(Note.from_file, path)
+      if not ok then
+        errors[#errors + 1] = ("Failed to parse note '%s': %s"):format(relative_path, res)
+      elseif res.has_frontmatter == false then
+        warnings[#warnings + 1] = ("'%s' missing frontmatter"):format(relative_path)
+      end
+    end)
+  end, function(err)
+    if cancelled then
+      return
+    elseif err then
+      task:finish("failed", "Check failed")
+      return log.err("Vault check failed: %s", err)
+    end
+    task:finish(#errors > 0 and "failed" or "success", ("Checked %d notes"):format(count))
+    report(count, math.floor((vim.uv.hrtime() - start_time) / 1000000), warnings, errors)
+  end)
 end

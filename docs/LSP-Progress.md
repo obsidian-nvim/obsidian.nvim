@@ -82,7 +82,7 @@ Tracking implementation status of [LSP 3.17](https://microsoft.github.io/languag
 
 ## Window Features
 
-- [x] Create Work Done Progress (`window/workDoneProgress/create`) - sends `$/progress` during initialization
+- Create Work Done Progress (`window/workDoneProgress/create`) - for long-running LSP work
 - Show Message Notification (`window/showMessage`) - redundant for in-process server, can call `vim.notify` directly
 - Show Message Request (`window/showMessageRequest`) - redundant for in-process server, can call `vim.ui.select` directly
 - Log Message (`window/logMessage`) - redundant for in-process server, uses internal logging
