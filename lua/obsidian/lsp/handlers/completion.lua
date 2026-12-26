@@ -4,6 +4,7 @@ local Tag = require "obsidian.completion.sources.tags"
 local NewNote = require "obsidian.completion.sources.new"
 local Footnote = require "obsidian.completion.sources.footnotes"
 local Properties = require "obsidian.completion.sources.properties"
+local properties = require "obsidian.completion.properties"
 local docs = require "obsidian.completion.docs"
 local Link = require "obsidian.link"
 local Section = require "obsidian.section"
@@ -83,7 +84,17 @@ return function(params, callback, _)
 
   local request = build_request(params)
 
-  local sources = { Ref, Tag, Footnote, Properties }
+  -- A YAML slot has exactly one source. Tags share the property edit range
+  -- but draw candidates from the vault's tag index, including Markdown tags.
+  local target = properties.target(request)
+  if target then
+    local source = target.key == "tags" and Tag or Properties
+    return source.process_completion(function(result)
+      callback(nil, result)
+    end, request, target)
+  end
+
+  local sources = { Ref, Tag, Footnote }
   if Obsidian.opts.completion.create_new then
     sources[#sources + 1] = NewNote
   end

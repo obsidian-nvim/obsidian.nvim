@@ -48,7 +48,9 @@ require("blink.cmp").setup {
 
 Request completion on an empty line or in an unquoted, top-level YAML key. With `|` marking the cursor, accepting `status` changes `sta|` to `status: |` and `sta|: done` to `status: done`. Suggestions include keys from the note's vault plus `aliases`, `cssclasses`, `id`, and `tags`. Keys already used elsewhere in the current frontmatter are excluded, even before saving.
 
-Type `:` or request completion in a scalar or list item to suggest values previously used for that key. See [[Properties#Complete a value|Properties]] for examples and exclusions.
+Frontmatter values ignore `completion.min_chars`. Type `:`, `-`, `[` or `,` to start a value, or request completion manually in an empty slot. For `tags`, suggestions include vault-wide Markdown hashtags and omit tags already in this note. See [[Properties#Complete a value|Properties]] for examples and exclusions.
+
+With blink.cmp's default settings, type `-` and accept a suggestion directly: completion inserts the space for you. If you type the space yourself, blink.cmp closes the menu. Press `<C-Space>` to reopen it.
 
 ## Neovim Native Completion
 

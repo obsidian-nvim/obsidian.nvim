@@ -14,6 +14,21 @@ local M = {}
 ---@field suffix? string
 ---@field flow? boolean
 
+---@param target obsidian.completion.PropertyTarget
+---@param value obsidian.properties.Scalar
+---@return string
+function M.insert_text(target, value)
+  local text = tostring(value)
+  if target.key then
+    if target.flow and type(value) == "string" and value:find "[,%[%]{}]" then
+      text = yaml.quote_string(value)
+    else
+      text = yaml.dumps(value)
+    end
+  end
+  return (target.prefix or "") .. text .. (target.suffix or "")
+end
+
 -- Only offer names we can safely insert unquoted at column zero.
 function M.plain_key(text)
   return text:match "^[%w_()/\128-\255][%w_()/%. \128-\255%-]*$" ~= nil
@@ -44,7 +59,7 @@ local function value_target(lines, body, cursor)
     first = first - 1
   end
   local key = mapping_key(lines[first + 1] or "")
-  if not key or not M.plain_key(key) or key == "tags" or key == "id" then
+  if not key or not M.plain_key(key) or key == "id" then
     return
   end
   while last + 1 < body.end_row and continuation(lines[last + 2]) do
@@ -80,29 +95,36 @@ local function value_target(lines, body, cursor)
       and cursor.col >= range.start_col
       and (cursor.col <= range.end_col or (Range.is_empty(range) and before:sub(range.end_col + 1):match "^%s*$"))
     then
-      current = range
+      current = element
     else
       used[element.value] = true
     end
   end
-  if not current or (slot and (current.start_col ~= cursor.col or current.end_col ~= cursor.col + 1)) then
+  if not current then
     return
   end
-  if slot or Range.is_empty(current) then
-    return {
-      key = key,
-      range = Range.from_positions(cursor, cursor),
-      used = used,
-      flow = flow,
-      prefix = before:find "[:%-]$" and " " or "",
-      suffix = after:find "^#" and " " or "",
-    }
-  end
-  local raw = line:sub(current.start_col + 1, current.end_col)
-  if raw:find "^[!&*{}%[%]#|>]" or raw:find "%s#" then
+  local range = current.range
+  if slot and (range.start_col ~= cursor.col or range.end_col ~= cursor.col + 1) then
     return
   end
-  return { key = key, range = current, used = used, flow = flow }
+  local prefix, suffix = "", ""
+  if slot or Range.is_empty(range) then
+    range = Range.from_positions(cursor, cursor)
+    prefix = before:find "[:%-]$" and " " or ""
+    suffix = after:find "^#" and " " or ""
+  else
+    local raw = line:sub(range.start_col + 1, range.end_col)
+    if raw:find "^[!&*{}%[%]#|>]" or raw:find "%s#" then
+      return
+    end
+  end
+
+  -- Give the formatter a sequence for these list properties, never a nested list.
+  if #current.path == 1 and (key == "tags" or key == "aliases") then
+    flow = true
+    prefix, suffix = prefix .. "[ ", " ]" .. suffix
+  end
+  return { key = key, range = range, used = used, flow = flow, prefix = prefix, suffix = suffix }
 end
 
 ---@param request obsidian.completion.Request

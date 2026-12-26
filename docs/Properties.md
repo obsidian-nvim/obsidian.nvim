@@ -19,13 +19,15 @@ Counts are **notes**, not occurrences. A note with `colors: [red, red, blue]` co
 
 ## Complete a value
 
-Inside YAML [[Frontmatter]], type `:` after a key or request [[Completion]] manually. Values come from the same key in the note's vault. With `|` marking the cursor:
+Inside YAML [[Frontmatter]], [[Completion]] offers values as soon as you start a scalar or list item, regardless of `completion.min_chars`. Most values come from the same key in the note's vault. With `|` marking the cursor:
 
 - `status: in|` can complete to `status: "in progress"`.
 - `colors: [red, bl|]` can complete to `colors: [red, blue]`. It won't suggest `red` again.
-- In a block list, complete after `- ` on an item line.
+- In a block list, complete after `-` or `- `, with or without indentation.
+- Completing a bare `tags` or `aliases` value starts a list: `tags: ta|` becomes `tags: [ task ]`. The YAML formatter can then format the list. Inside an existing list, only the selected item changes.
+- `tags: [work, |]` offers [[Tag|tags]] from both frontmatter and Markdown hashtags across the vault. Tags already in this note's frontmatter or body are skipped, even before saving. Matching ignores case.
 
-Completion replaces the current scalar, not the rest of the line. Strings, numbers, and booleans keep their YAML types. The menu distinguishes `false` from `"false"`. IDs are excluded from value suggestions, and `tags` uses [[Tag|tag completion]]. Quoted keys, nested mappings, and multiline values aren't completion targets.
+Completion replaces the current scalar, not the rest of the line. Strings, numbers, and booleans keep their YAML types. The menu distinguishes `false` from `"false"`. IDs are excluded from value suggestions. Quoted keys, nested mappings, and multiline values aren't completion targets.
 
 ## Query properties from Lua
 

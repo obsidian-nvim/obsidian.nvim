@@ -47,8 +47,7 @@ local function is_active(bufnr)
     return true
   end
 
-  local can_complete_tag, _, in_frontmatter = Tags.can_complete(request, { allow_empty = true })
-  if can_complete_tag and not in_frontmatter then
+  if Tags.can_complete(request, { allow_empty = true }) then
     return true
   end
 

@@ -1,93 +1,75 @@
 local completion = require "obsidian.completion.tags"
+local properties = require "obsidian.completion.properties"
+local Range = require "obsidian.range"
 local search = require "obsidian.search"
+local tag = require "obsidian.tag"
 local Workspace = require "obsidian.workspace"
-local tag_module = require "obsidian.tag"
 
 local M = {}
 
----@type lsp.CompletionList
-local EMPTY_RESPONSE = {
-  isIncomplete = true,
-  items = {},
-}
-
---- Runs a generalized version of the complete (nvim_cmp) or get_completions (blink) methods
 ---@param callback fun(resp: lsp.CompletionList)
 ---@param request obsidian.completion.Request
-function M.process_completion(callback, request)
-  local can_complete, term, in_frontmatter = completion.can_complete(request)
-
-  if not (can_complete and term ~= nil and #term >= Obsidian.opts.completion.min_chars) then
-    callback(EMPTY_RESPONSE)
-    return
+---@param target? obsidian.completion.PropertyTarget YAML value supplied by property completion.
+function M.process_completion(callback, request, target)
+  local term, used = "", {}
+  local range
+  if target then
+    range = target.range
+    -- The property parser also sees siblings in unfinished inline lists.
+    for value in pairs(target.used) do
+      used[tag.normalize(tostring(value))] = true
+    end
+  else
+    local ok, prefix = completion.can_complete(request)
+    if not ok or not prefix or #prefix < Obsidian.opts.completion.min_chars then
+      callback { isIncomplete = true, items = {} }
+      return
+    end
+    term = prefix
+    range = Range.new(request.line, request.character - #term - 1, request.line, request.character)
   end
 
-  ---@cast term -nil
-
-  search.find_tags_async(term, function(tag_locs)
+  local edit_range = Range.to_lsp(range, "utf-8")
+  local path = vim.api.nvim_buf_get_name(request.bufnr)
+  search.find_tags_async(term, function(locations)
     local tags = {}
-    for _, tag_loc in ipairs(tag_locs) do
-      local key = tag_module.normalize(tag_loc.tag)
-      local item = tags[key]
-      if item then
+    for _, loc in ipairs(locations) do
+      local key = tag.normalize(loc.tag)
+      if target and tostring(loc.path) == path then
+        -- The tag index includes unsaved body tags and the prefix being edited.
+        if not Range.contains_range(target.range, loc.range) then
+          used[key] = true
+        end
+      elseif not used[key] then
+        local item = tags[key] or { name = loc.tag, count = 0 }
         item.count = item.count + 1
-      else
-        tags[key] = { name = tag_loc.tag, count = 1 }
+        tags[key] = item
       end
     end
 
     local items = {}
-    for _, tag_item in pairs(tags) do
-      local tag, count = tag_item.name, tag_item.count
-      -- Generate context-appropriate text
-      local insert_text, label_text
-      if in_frontmatter then
-        -- Frontmatter: insert tag without # (YAML format)
-        insert_text = tag
-        label_text = "Tag: " .. tag
-      else
-        -- Document body: insert tag with # (Obsidian format)
-        insert_text = "#" .. tag
-        label_text = "Tag: #" .. tag
-      end
-
-      -- Calculate the range to replace (the entire #tag pattern)
-      local cursor_before = request.cursor_before_line
-      local hash_start = string.find(cursor_before, "#[^%s]*$")
-      local _, dash_end = string.find(cursor_before, "%-%s")
-      local insert_start = hash_start and (hash_start - 1) or dash_end
-      local insert_end = #cursor_before
-
-      items[#items + 1] = {
-        sortText = tag,
-        filterText = hash_start and "#" .. tag or tag,
-        label = label_text,
-        kind = vim.lsp.protocol.CompletionItemKind.Keyword,
-        documentation = {
-          kind = "markdown",
-          value = string.format("`#%s` — %d occurrence%s", tag, count, count == 1 and "" or "s"),
-        },
-        textEdit = {
-          newText = insert_text,
-          range = {
-            ["start"] = {
-              line = request.line,
-              character = insert_start,
-            },
-            ["end"] = {
-              line = request.line,
-              character = insert_end,
-            },
+    for key, item in pairs(tags) do
+      if not used[key] then
+        local name, count = item.name, item.count
+        local label = target and name or "#" .. name
+        items[#items + 1] = {
+          sortText = name,
+          filterText = label,
+          label = "Tag: " .. label,
+          kind = vim.lsp.protocol.CompletionItemKind.Keyword,
+          documentation = {
+            kind = "markdown",
+            value = string.format("`#%s` — %d occurrence%s", name, count, count == 1 and "" or "s"),
           },
-        },
-      }
+          textEdit = {
+            newText = target and properties.insert_text(target, name) or label,
+            range = edit_range,
+          },
+        }
+      end
     end
-
-    callback {
-      isIncomplete = true,
-      items = items,
-    }
-  end, { dir = Workspace.dir(vim.api.nvim_buf_get_name(request.bufnr)), match = "prefix" })
+    callback { isIncomplete = target == nil, items = items }
+  end, { dir = Workspace.dir(path), match = "prefix" })
 end
 
 return M

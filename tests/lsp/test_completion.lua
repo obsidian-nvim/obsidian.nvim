@@ -322,14 +322,45 @@ T["completion"]["replaces only the current list item and skips values already pr
   eq({ "colors: [red, green]" }, child.api.nvim_buf_get_lines(0, 1, 2, false))
 end
 
-T["completion"]["leaves IDs, tags, comments, nested YAML, block strings and Markdown alone"] = function()
-  h.child_mock_vault_contents(child, {
-    ["sample.md"] = "---\nstatus: done\nid: example\ntags: [abc]\n---",
-    ["editing.md"] = "---\nid: x\ntags:\n  - ab\nstatus: a # text\nouter:\n  status: a\nstatus: |\n  - abc\n---\nstatus: a",
+T["completion"]["wraps a bare alias as a YAML list without nesting existing lists"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["sample.md"] = '---\naliases: ["Smith,John", Jane]\ncolors: [blue]\n---',
+    ["editing.md"] = "---\naliases: Sm # keep\ncolors: bl\n---",
   })
   child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
-  for _, row in ipairs { 1, 3, 4, 6, 7, 8, 10 } do
-    eq({}, value_items(row, #child.api.nvim_buf_get_lines(0, row, row + 1, false)[1]))
+  accept_completion(value_items(1, #"aliases: Sm")['[ "Smith,John" ]'])
+  local line = child.api.nvim_buf_get_lines(0, 1, 2, false)[1]
+  eq('aliases: [ "Smith,John" ] # keep', line)
+  eq({ "Smith,John" }, require("obsidian.yaml").loads(line).aliases)
+  eq("blue", value_items(2, #"colors: bl").blue.textEdit.newText)
+  child.api.nvim_buf_set_lines(0, 1, 2, false, { "aliases: [other, ]" })
+  accept_completion(value_items(1, #"aliases: [other, ").Jane)
+  eq("aliases: [other, Jane]", child.api.nvim_buf_get_lines(0, 1, 2, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, 2, false, { "aliases:", "  - " })
+  accept_completion(value_items(2, #"  - ").Jane)
+  eq("  - Jane", child.api.nvim_buf_get_lines(0, 2, 3, false)[1])
+end
+
+T["completion"]["offers frontmatter values immediately but keeps the Markdown tag threshold"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["sample.md"] = "---\nstatus: done\ncolors: [blue]\n---\n#task",
+    ["editing.md"] = "---\nstatus:\ncolors:\n- \n---\n#ta",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  child.lua [[Obsidian.opts.completion.min_chars = 10]]
+  eq("done", value_items(1, #"status:")[" done"].label)
+  eq("blue", value_items(3, #"- ").blue.label)
+  eq({}, run_completion(5, #"#ta").items)
+end
+
+T["completion"]["leaves IDs, comments, nested YAML, block strings and Markdown alone"] = function()
+  h.child_mock_vault_contents(child, {
+    ["sample.md"] = "---\nstatus: done\nid: example\ntags: [task]\n---",
+    ["editing.md"] = "---\nid: x\ntags: task # text\nstatus: a # text\nouter:\n  status: a\nstatus: |\n  - abc\n---\nstatus: a",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "editing.md"))
+  for _, row in ipairs { 1, 2, 3, 5, 6, 7, 9 } do
+    eq({}, run_completion(row, #child.api.nvim_buf_get_lines(0, row, row + 1, false)[1]).items)
   end
 end
 
@@ -2621,6 +2652,75 @@ tags:
     end
   end
   eq(true, found)
+end
+
+local function tag_items(row, col)
+  local items = {}
+  for _, item in ipairs(run_completion(row, col).items) do
+    local key = item.filterText:lower()
+    assert(not items[key], "duplicate tag: " .. key)
+    items[key] = item
+  end
+  return items
+end
+
+T["completion"]["offers unused tags immediately in live block lists, indented or not"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags: [task]\n---",
+    ["tagged.md"] = "---\ntags: [work, other, Task]\n---\n#body #task #project/sub",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  child.lua [[Obsidian.opts.completion.min_chars = 10]]
+  for _, indent in ipairs { "", "  " } do
+    local dash = indent .. "- "
+    child.api.nvim_buf_set_lines(0, 1, -1, false, {
+      "tags:",
+      dash .. '"#Work"',
+      dash,
+      dash .. "OTHER",
+      "---",
+      "#Body",
+    })
+    local items = tag_items(3, #dash)
+    eq({ "project/sub", "task" }, vim.fn.sort(vim.tbl_keys(items)))
+    eq(true, items.task.documentation.value:find("2 occurrences", 1, true) ~= nil)
+    accept_completion(items.task)
+    eq(dash .. "Task", child.api.nvim_buf_get_lines(0, 3, 4, false)[1])
+  end
+end
+
+T["completion"]["uses YAML edits for scalar, unindented and inline tags without a minimum prefix"] = function()
+  h.mock_vault_contents(child.Obsidian.dir, {
+    ["test.md"] = "---\ntags:\n---",
+    ["tagged.md"] = "#task #work #true",
+  })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "test.md"))
+  child.lua [[Obsidian.opts.completion.min_chars = 10]]
+  accept_completion(tag_items(1, #"tags:").task)
+  eq("tags: [ task ]", child.api.nvim_buf_get_lines(0, 1, 2, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags: tr" })
+  accept_completion(tag_items(1, #"tags: tr")["true"])
+  eq('tags: [ "true" ]', child.api.nvim_buf_get_lines(0, 1, 2, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags:", "-" })
+  accept_completion(tag_items(2, #"-").task)
+  eq("- task", child.api.nvim_buf_get_lines(0, 2, 3, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags:", "- note", "- ta" })
+  local items = tag_items(3, #"- ta")
+  eq(nil, items.ta)
+  accept_completion(items.task)
+  eq("- task", child.api.nvim_buf_get_lines(0, 3, 4, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags: [WORK," })
+  items = tag_items(1, #"tags: [WORK,")
+  eq(nil, items.work)
+  eq("task", items.task.textEdit.newText)
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags: [WORK, ] # keep" })
+  items = tag_items(1, #"tags: [WORK, ")
+  eq(nil, items.work)
+  accept_completion(items["true"])
+  eq('tags: [WORK, "true"] # keep', child.api.nvim_buf_get_lines(0, 1, 2, false)[1])
+  child.api.nvim_buf_set_lines(0, 1, -2, false, { "tags: [WORK, tsk]" })
+  accept_completion(tag_items(1, #"tags: [WORK, t").task)
+  eq("tags: [WORK, task]", child.api.nvim_buf_get_lines(0, 1, 2, false)[1])
 end
 
 T["completion"]["returns items for unicode tag trigger in body"] = function()
