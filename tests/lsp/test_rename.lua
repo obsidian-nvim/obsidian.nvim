@@ -72,6 +72,31 @@ T["rename current note"] = function()
   eq(target_expected, table.concat(h.read(new_target_path), "\n"))
 end
 
+T["explicit rename publishes the move without a second reference search"] = function()
+  local files = h.child_mock_vault_contents(child, { [target] = "target", [ref] = "[[target]]" })
+  child.cmd("edit " .. vim.fn.fnameescape(files[target]))
+  child.lua [[
+    Obsidian.opts.frontmatter.enabled = false
+    local search = require "obsidian.search"
+    local find = search.find_backlinks_async
+    searches, prompts = 0, 0
+    search.find_backlinks_async = function(...)
+      searches = searches + 1
+      return find(...)
+    end
+    require("obsidian.api").confirm = function() prompts = prompts + 1; return "No" end
+    require("obsidian.lsp.watchfiles").register_handler(function(events)
+      for _, event in ipairs(events) do
+        if event.type == "renamed" then published = true end
+      end
+    end)
+  ]]
+  child.cmd "Obsidian rename new_target"
+  h.child_wait(child, [[return published]])
+  eq({ 1, 0 }, child.lua [[return { searches, prompts }]])
+  eq({ "[[new_target]]" }, h.read(files[ref]))
+end
+
 T["file-only workspace rename keeps the original buffer and its unsaved edits"] = function()
   local root = child.Obsidian.dir
   local files = h.mock_vault_contents(root, { [target] = target_content })
@@ -885,7 +910,8 @@ T["rename attachment renames the file and every reference"] = function()
     ["B.md"] = "[[old image.png]]",
   })
 
-  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.lua [[Obsidian.opts.frontmatter.enabled = false; Obsidian.opts.file.watch = false]]
+  h.child_setup_cache(child)
   child.cmd("edit " .. files["A.md"])
 
   child.api.nvim_win_set_cursor(0, { 2, 14 })
@@ -893,6 +919,14 @@ T["rename attachment renames the file and every reference"] = function()
 
   rename "new image"
   h.child_wait_for_path(child, assets / "new image.png")
+  h.child_wait(
+    child,
+    [[
+      local attachments = require("obsidian.cache").attachments
+      return not attachments.find(tostring(Obsidian.dir / "assets/old image.png"))
+        and attachments.find(tostring(Obsidian.dir / "assets/new image.png")) ~= nil
+    ]]
+  )
   child.cmd "wa"
 
   eq(false, (assets / "old image.png"):exists())

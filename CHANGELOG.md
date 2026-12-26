@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Following a footnote now treats its ID literally and warns about duplicate definitions instead of jumping to the first one.
 - Count words and characters in the buffer the footer belongs to, even after switching notes.
 - Refresh tag and block indexes when saving a note in Neovim with `file.watch = false`.
+- Refresh references and missing-link locations after plugin note writes, renames, moves, merges and deletes and LSP file or folder renames without waiting for filesystem watchers.
+- Update links when moving a note with `move_note`, respecting `link.auto_update` and preserving unsaved drafts (#1091).
 - Keep explicit workspace selection for vault-wide commands while note-local operations use the workspace owning the note, allowing Quick Switch and Search to target another vault without first leaving the current note (#1061).
 - Use the active workspace for both daily note paths and settings after `:Obsidian workspace`.
 - Avoid argument-limit and stack-overflow failures when searching properties across large vaults with caching disabled.

@@ -1108,11 +1108,14 @@ local function move_note(directory, text)
   if not ok then
     return log.err("Failed to move note: " .. (err or "unknown error"))
   end
-  require("obsidian.cache").notes.rename(src, dest)
   vim.api.nvim_buf_set_name(bufnr, dest)
   local write_ok, write_err = pcall(function()
     vim.cmd "silent write!"
   end)
+  -- The move succeeded even if writing subsequent buffer edits failed.
+  require("obsidian.lsp.watchfiles").handle({ { type = "renamed", old_path = src, new_path = dest } }, {
+    update_references = true,
+  })
   if not write_ok then
     return log.err("Failed to save moved note: " .. (write_err or "unknown error"))
   end
@@ -1209,9 +1212,7 @@ local function merge_note(dst_note)
 
   dst_note:open { sync = true }
   vim.fs.rm(tostring(current_note.path))
-  local cache = require "obsidian.cache"
-  cache.notes.delete(tostring(current_note.path))
-  cache.notes.refresh(tostring(dst_note.path))
+  require("obsidian.lsp.watchfiles").handle { { type = "deleted", path = tostring(current_note.path) } }
 end
 
 ---@param dst_note obsidian.Note?

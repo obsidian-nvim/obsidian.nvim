@@ -24,7 +24,7 @@ local function strip_md_suffix(path)
 end
 
 local function add_replacement(replacements, seen, old_ref, new_ref)
-  if not old_ref or not new_ref or old_ref == "" or seen[old_ref] then
+  if not old_ref or not new_ref or old_ref == "" or old_ref == new_ref or seen[old_ref] then
     return
   end
 
@@ -69,6 +69,12 @@ local function path_replacements(old_path, new_path, include_stem_refs, dir)
   if old_relpath and new_relpath then
     add_replacement_variants(replacements, seen, old_relpath, new_relpath)
     add_replacement_variants(replacements, seen, strip_md_suffix(old_relpath), strip_md_suffix(new_relpath))
+    -- Moving a root note changes [x](note.md), but [[note]] still names it.
+    if old_relpath == old_path.name and old_path.name == new_path.name then
+      for _, replacement in ipairs(replacements) do
+        replacement.markdown_only = true
+      end
+    end
   end
 
   return replacements
@@ -96,7 +102,7 @@ local function find_target_replacement(ref, replacements)
 
   local body = ref.target:sub(body_offset + 1)
   for _, replacement in ipairs(replacements) do
-    if body == replacement.old then
+    if body == replacement.old and (not replacement.markdown_only or ref.kind == "markdown") then
       return body_offset, replacement
     end
   end
@@ -173,7 +179,7 @@ M.build_edit_for_paths = function(path_pairs, opts, callback)
     return #a.old > #b.old
   end)
 
-  search.find_backlinks_async(nil, function(matches)
+  local function on_matches(matches)
     local count = 0
     local path_lookup = {}
     local buf_list = {}
@@ -256,7 +262,12 @@ M.build_edit_for_paths = function(path_pairs, opts, callback)
       old_path = first and first.old_path or "",
       new_path = first and first.new_path or "",
     })
-  end, { refs = search_refs, dir = dir })
+  end
+
+  if #search_refs == 0 then
+    return on_matches {}
+  end
+  search.find_backlinks_async(nil, on_matches, { refs = search_refs, dir = dir })
 end
 
 ---@param note obsidian.Note
@@ -307,7 +318,6 @@ local function finish_rename(note, new_name, meta)
     -- After nvim_buf_set_name the moved file would trigger E13 on :write.
     vim.cmd(moved_buf and "silent write!" or "silent update")
   end)
-  require("obsidian.cache").notes.rename(old_path, new_path)
 
   require("obsidian.lsp").start(note.bufnr or vim.api.nvim_get_current_buf())
 
@@ -373,6 +383,9 @@ M.rename = function(note, new_name, opts, callback)
         -- Move the buffer before saving references so self-links don't recreate the old file.
         finish_rename(note, new_name, meta)
         save()
+        require("obsidian.lsp.watchfiles").handle {
+          { type = "renamed", old_path = meta.old_path, new_path = meta.new_path },
+        }
       end)
     end
   end)

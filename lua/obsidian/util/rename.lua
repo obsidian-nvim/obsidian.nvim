@@ -88,8 +88,10 @@ end
 ---buffers or commit a user's pending edits to a referencing note. Capture
 ---which paths were clean *before* applying the workspace edit.
 ---@param paths table<string, boolean>
+---@param opts? { noautocmd?: boolean }
 ---@return fun()
-function M.save_clean_references(paths)
+function M.save_clean_references(paths, opts)
+  local noautocmd = opts and opts.noautocmd or false
   local source = require "obsidian._source"
   local clean = {}
   for path in pairs(paths) do
@@ -103,8 +105,12 @@ function M.save_clean_references(paths)
       local buf = source.buffer(path)
       if buf and vim.bo[buf].modified then
         vim.api.nvim_buf_call(buf, function()
-          vim.cmd "silent update"
+          vim.cmd.update { mods = { silent = true, noautocmd = noautocmd } }
         end)
+        -- Writes without hooks or an attached client won't produce didSave.
+        if noautocmd or not vim.lsp.get_clients({ name = "obsidian-ls", bufnr = buf })[1] then
+          require("obsidian.lsp.watchfiles").saved(path)
+        end
       end
     end
   end

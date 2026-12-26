@@ -43,9 +43,11 @@ To rename the note of the current buffer, wherever the cursor is, use `:Obsidian
 
 ## Auto Rename
 
-When a `.md` file is renamed (e.g. via a file explorer or `:mv`), the LSP server detects the rename and updates all links pointing to that note across your vault.
+The **Move current note to another folder** action and file explorers that send `workspace/didRenameFiles` can update links across the vault, even with `file.watch = false`. For example, moving `Inbox/example.md` to `Archive/` updates `[Example](Inbox/example.md)` to `[Example](Archive/example.md)` and leaves `[[example]]` alone. Filesystem notifications alone do not identify a rename.
 
-By default you will be prompted to confirm before links are updated. To apply updates automatically without confirmation, set:
+The move action saves updated references in previously clean notes and leaves existing drafts unsaved. For external renames the LSP client applies the edits to buffers.
+
+By default you will be prompted to confirm before links are updated. Declining leaves the move in place. To apply updates automatically without confirmation, set:
 
 ```lua
 require("obsidian").setup {

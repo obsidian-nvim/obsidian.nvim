@@ -1353,6 +1353,7 @@ Note.save = function(self, opts)
   if has_trailing_newline then
     file_content = file_content .. "\n"
   end
+  local existed = save_path:is_file()
   fs.write_file(tostring(save_path), file_content)
 
   if source_bufnr then
@@ -1374,7 +1375,8 @@ Note.save = function(self, opts)
       end
     end
   end
-  require("obsidian.lsp.watchfiles").saved(save_path)
+  -- Direct writes bypass BufWritePost and the LSP didSave handler.
+  require("obsidian.lsp.watchfiles").handle { { type = existed and "changed" or "created", path = tostring(save_path) } }
   return new_lines
 end
 
