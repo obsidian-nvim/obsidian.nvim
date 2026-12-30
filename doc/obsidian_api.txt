@@ -54,6 +54,7 @@ Fields ~
 Class ~
 {(exact)} obsidian.note.LoadOpts
 Fields ~
+{disk_only} `(optional)` `(boolean)` Read the saved version of a path even if a buffer is loaded.
 {max_lines} `(integer|)`?
 {collect_anchor_links} `(boolean|)`?
 {collect_blocks} `(boolean|)`?
@@ -490,7 +491,7 @@ Return ~
 ------------------------------------------------------------------------------
                                                               *Note.from_file()*
                         `Note.from_file`({path}, {opts})
-Initialize a note from a file.
+Read a note strictly from disk, ignoring loaded buffers. For editor reads use `Note.get`.
 
 Parameters ~
 {path} `(string|obsidian.Path)`
@@ -515,12 +516,24 @@ Return ~
 ------------------------------------------------------------------------------
                                                             *Note.from_buffer()*
                       `Note.from_buffer`({bufnr}, {opts})
-Initialize a note from a buffer. Always reads all lines; `max_lines` only limits file loading.
+Read a buffer. Prefer `Note.get(bufnr)` for new code.
 
 Parameters ~
 {bufnr} `(integer|)`?
 {opts} `(obsidian.note.LoadOpts|)`?
 
+Return ~
+`(obsidian.Note)`
+
+------------------------------------------------------------------------------
+                                                                    *Note.get()*
+                           `Note.get`({src}, {opts})
+Read a note by buffer number (0 for current) or exact path. A loaded
+buffer takes precedence over disk unless `disk_only` is set for a path.
+`max_lines` only limits file reads. Never opens a buffer or writes a file.
+Parameters ~
+{src} `(integer|string|obsidian.Path)`
+{opts} `(optional)` `(obsidian.note.LoadOpts)`
 Return ~
 `(obsidian.Note)`
 
