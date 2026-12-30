@@ -115,7 +115,7 @@ vim.api.nvim_create_autocmd("FileType", {
       end
 
       exec_autocmds "ObsidianNoteWritePre"
-      local note = Note.from_buffer(ev.buf)
+      local note = Note.get(ev.buf)
       if not vim.b[ev.buf].obsidian_help then
         pcall(function()
           vim.cmd "undojoin"
@@ -143,7 +143,7 @@ end
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteEnter",
   callback = function(ev)
-    util.fire_callback("enter_note", note_callbacks(ev.buf).enter_note, Note.from_buffer(ev.buf))
+    util.fire_callback("enter_note", note_callbacks(ev.buf).enter_note, Note.get(ev.buf))
   end,
 })
 
@@ -151,7 +151,7 @@ vim.api.nvim_create_autocmd("User", {
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteLeave",
   callback = function(ev)
-    util.fire_callback("leave_note", note_callbacks(ev.buf).leave_note, Note.from_buffer(ev.buf))
+    util.fire_callback("leave_note", note_callbacks(ev.buf).leave_note, Note.get(ev.buf))
   end,
 })
 
@@ -159,7 +159,7 @@ vim.api.nvim_create_autocmd("User", {
 vim.api.nvim_create_autocmd("User", {
   pattern = "ObsidianNoteWritePre",
   callback = function(ev)
-    util.fire_callback("pre_write_note", note_callbacks(ev.buf).pre_write_note, Note.from_buffer(ev.buf))
+    util.fire_callback("pre_write_note", note_callbacks(ev.buf).pre_write_note, Note.get(ev.buf))
   end,
 })
 

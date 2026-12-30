@@ -282,7 +282,7 @@ local function resolve_target(parsed)
     path = (root / parsed.file):resolve()
     if parsed.action == "open" then
       local markdown = (root / (parsed.file .. ".md")):resolve()
-      if markdown:is_file() then
+      if require("obsidian._source").exists(markdown) then
         path = markdown
       end
     end
@@ -300,7 +300,7 @@ local function resolve_target(parsed)
     path = path:with_suffix(".md", true)
   elseif path.suffix == nil then
     local markdown = path:with_suffix ".md"
-    if not path:is_file() then
+    if not require("obsidian._source").exists(path) then
       path = markdown
     end
   end
@@ -354,7 +354,7 @@ M.dispatch = function(parsed)
     local resolved = handler(parsed, resolve_target(parsed))
     local note = resolved.note
     if note then
-      local existed = note:exists()
+      local existed = note.bufnr ~= nil or note:exists()
       local content = parsed.content
       if not existed then
         if parsed.action == "new" and content ~= nil and not parsed.heading then

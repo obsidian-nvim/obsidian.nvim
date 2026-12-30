@@ -143,7 +143,7 @@ M.current_note = function(bufnr, opts)
     return nil
   end
 
-  return Note.from_buffer(bufnr, opts)
+  return Note.get(bufnr, opts)
 end
 
 ---@return [integer, integer, integer, integer] tuple containing { buf, win, row, col }
@@ -243,7 +243,7 @@ M.cursor_tag = function(bufnr, position)
   if type(cword) ~= "string" then
     return nil
   end
-  local note = Note.from_buffer(bufnr)
+  local note = Note.get(bufnr)
   local context = document:context_at(Pos.new(row, cur_col))
   if context.frontmatter and note and vim.list_contains(note.tags, cword) then
     return cword
@@ -491,11 +491,10 @@ M.create_new_note = function(location, callback, opts)
       if filename and lnum and col and type(raw) == "string" then
         local state = buffers[filename]
         if not state then
-          local existing_bufnr = vim.fn.bufnr(filename)
-          local was_loaded = existing_bufnr ~= -1 and vim.api.nvim_buf_is_loaded(existing_bufnr)
+          local existing_bufnr = require("obsidian._source").buffer(filename)
           state = {
-            bufnr = was_loaded and existing_bufnr or nil,
-            lines = not was_loaded and assert(fs.read_lines(filename)) or nil,
+            bufnr = existing_bufnr,
+            lines = not existing_bufnr and assert(fs.read_lines(filename)) or nil,
             changed = false,
           }
           buffers[filename] = state
@@ -530,6 +529,7 @@ M.create_new_note = function(location, callback, opts)
     for filename, state in pairs(buffers) do
       if state.changed and not state.bufnr then
         fs.write_file(filename, table.concat(state.lines, "\n") .. "\n")
+        require("obsidian.lsp.watchfiles").saved(filename)
       end
     end
   end

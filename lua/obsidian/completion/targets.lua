@@ -57,11 +57,7 @@ function M.preview_note(note)
   if not memo or not memo.partial or not path then
     return note
   end
-  local buf = vim.fn.bufnr(tostring(path))
-  if buf >= 0 and vim.api.nvim_buf_is_loaded(buf) then
-    return Note.from_buffer(buf)
-  end
-  local ok, full = pcall(Note.from_file, path)
+  local ok, full = pcall(Note.get, path)
   return ok and full or note
 end
 

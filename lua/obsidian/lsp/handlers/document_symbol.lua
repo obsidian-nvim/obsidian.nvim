@@ -1,18 +1,18 @@
-local obsidian = require "obsidian"
+local vim_uri = require("obsidian.compat").uri
+local Note = require "obsidian.note"
 local Range = require "obsidian.range"
 
----@param _ lsp.DocumentSymbolParams
-return function(_, handler)
+---@param params lsp.DocumentSymbolParams
+return function(params, handler)
   ---@type lsp.DocumentSymbol[]
   local symbols = {}
 
-  local note = obsidian.Note.from_buffer(0, { collect_sections = true })
-  if not note then -- HACK: somehow DocumentSymbol gets called with no valid note
+  local bufnr = vim_uri.to_buf(params.textDocument.uri)
+  local note = Note.get(bufnr, { collect_sections = true })
+  local path = note.path
+  if not path then
     return handler(nil, symbols)
   end
-
-  local path = note.path
-  ---@cast path -nil
 
   for _, section in ipairs(note.sections or {}) do
     if section.header then

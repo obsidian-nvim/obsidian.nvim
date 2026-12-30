@@ -135,8 +135,8 @@ There's one entry point user command for this plugin: `Obsidian`
 - `:Obsidian paste_img [IMGNAME]` - paste an image from the clipboard into the note at the cursor position by saving it to the vault and adding a markdown image link
   - [Attachment options](https://obsidian-nvim.github.io/obsidian.nvim/Attachment#options)
 - `:Obsidian rename [NEWNAME]` - rename the note of the current buffer (wherever the cursor is), updating all backlinks across the vault
-  - runs `:wa` before renaming, and loads every note with backlinks into your buffer-list
-  - after renaming you need to do `:wa` again for changes to take effect
+  - saves the renamed note and updates references in previously unmodified files
+  - finds backlinks in [unsaved notes](docs/Cache.md#unsaved-notes) too. If a referencing buffer already had unsaved changes, its updated links stay unsaved until you write it.
   - to rename the element under the cursor (note link, attachment, block id, heading, footnote, tag), call `vim.lsp.buf.rename` or use `grn`
 - `:Obsidian toggle_checkbox` - cycle through checkbox options
 

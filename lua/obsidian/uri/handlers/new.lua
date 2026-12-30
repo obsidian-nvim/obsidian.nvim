@@ -4,8 +4,8 @@ local Note = require "obsidian.note"
 ---@param path obsidian.Path
 ---@return obsidian.uri.Operation
 return function(_parsed, path)
-  if path:is_file() then
-    return { note = Note.from_file(path) }
+  if require("obsidian._source").exists(path) then
+    return { note = Note.get(path) }
   end
   return {
     note = Note.create {

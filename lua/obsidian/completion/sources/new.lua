@@ -118,7 +118,7 @@ function M.process_completion(callback, request)
         source_path = source_path,
         scope = "daily",
       }
-      if note and not note:exists() then
+      if note and note.path and not require("obsidian._source").exists(note.path) then
         new_notes_opts[#new_notes_opts + 1] = { label = dt_offset.macro, note = note, scope = "daily" }
       end
     end

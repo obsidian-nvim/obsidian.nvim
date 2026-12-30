@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Note.get(src, opts)` reads a note by buffer number (`0` for current) or exact path, preferring loaded text without opening a buffer.
 - Set `file.watch = false` to disable recursive file watching globally or per workspace.
 - Raise minimum supported neovim version to `0.12.2`.
 - `resolvers.note_preview` for customizing the preview/documentation lines of LSP completion items, resolved lazily per item via `completionItem/resolve`; the default rendering shows a `**title:**` line (frontmatter `title` or first H1) (#966).
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspace state and resolution now live in `require("obsidian.workspace")`: use `current()`, `list()`, `set()`, `find()`, `dir()`, and `options()`; legacy `Obsidian.workspace`, `Obsidian.workspaces`, `Obsidian.dir`, and `Obsidian.buf_dir` state is read-only, and workspace path functions are evaluated once during setup.
 - Note detection uses lowercase `.md`, `.markdown`, `.qmd`, and `.base`; attachment extensions remain case-insensitive. `api.path_is_note` remains an alias for `require("obsidian.filetypes").is_note`.
 - Obsidian's UI no longer automatically disables itself when `render-markdown.nvim` or `markview.nvim` is detected. Set `ui.enabled = false` when using another renderer; `ui.enable` remains supported for compatibility.
+- Semantic note searches, navigation, and completion see unsaved changes in named buffers, including new notes. Rename no longer runs `:wall` to discover references. `link_new` and `extract_note` leave the source buffer unsaved.
 - Quick Switch and link completion share an in-memory reference index. Quick Switch can include attachments and unresolved links without the metadata cache and skips missing-link lookup in existing-only mode.
 - LSP command dispatch exposes only commands used by built-in code actions, completion, and inlay hints, plus registered custom handlers. Lua actions remain callable directly from Lua.
 - LSP rename on plain text and other elements no longer renames the current note; `prepareRename` answers "Nothing to rename". Use `:Obsidian rename` to rename the note of the current buffer.

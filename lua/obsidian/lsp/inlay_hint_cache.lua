@@ -18,14 +18,21 @@ local function epoch()
 end
 
 ---@param bufnr integer
+---@param allow_stale? boolean
 ---@return table
-local function revision(bufnr)
+local function revision(bufnr, allow_stale)
+  if allow_stale then
+    return {}
+  end
   if not vim.api.nvim_buf_is_valid(bufnr) then
     return { valid = false }
   end
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  local ws = require("obsidian.workspace").find(name)
   return {
     changedtick = vim.api.nvim_buf_get_changedtick(bufnr),
-    name = vim.api.nvim_buf_get_name(bufnr),
+    name = name,
+    aliases = ws and require("obsidian._source").aliases(tostring(ws.root)),
   }
 end
 
@@ -37,7 +44,7 @@ end
 function M.get(uri, bufnr, range, opts)
   return values:get(bufnr, response_key(uri, range), {
     epoch = epoch(),
-    revision = revision(bufnr),
+    revision = revision(bufnr, opts and opts.allow_stale),
   }, opts)
 end
 

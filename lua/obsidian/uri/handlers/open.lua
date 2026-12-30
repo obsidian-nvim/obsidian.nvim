@@ -7,8 +7,8 @@ return function(_parsed, path)
   if not path then
     return {}
   end
-  if not path:is_file() then
+  if not require("obsidian._source").exists(path) then
     error(("Note not found: %s"):format(path), 0)
   end
-  return { note = Note.from_file(path) }
+  return { note = Note.get(path) }
 end

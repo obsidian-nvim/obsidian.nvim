@@ -15,7 +15,14 @@ local function normalize(path)
 end
 
 local function in_scope(path, context)
-  if not fs_util.is_subpath(path, context.dir) or not is_note(path, context.workspace) then
+  if not fs_util.is_subpath(path, context.dir) then
+    return false
+  end
+  if context.search and context.search.include_templates then
+    if require("obsidian.filetypes").kind(path) ~= "note" then
+      return false
+    end
+  elseif not is_note(path, context.workspace) then
     return false
   end
   local relative = fs_util.relpath(context.workspace_root, path)
@@ -28,7 +35,7 @@ local index = volatile.vault_index {
   end,
   matches = function(_, events, context)
     for _, event in ipairs(events) do
-      for _, path in ipairs { event.path, event.old_path, event.new_path } do
+      for _, path in pairs { event.path, event.old_path, event.new_path } do
         if path and fs_util.is_subpath(normalize(path), context.dir) then
           return true
         end
@@ -48,7 +55,7 @@ local index = volatile.vault_index {
         by_path[path] = by_path[path] or {}
         by_path[path][#by_path[path] + 1] = location
       end
-      done { by_path = by_path, overlays = {} }
+      done { by_path = by_path }
     end)
   end,
   update = function(value, events, context)
@@ -57,14 +64,12 @@ local index = volatile.vault_index {
         local old_path = normalize(event.old_path)
         local new_path = normalize(event.new_path)
         value.by_path[old_path] = nil
-        value.overlays[old_path] = nil
         if in_scope(new_path, context) then
           value.by_path[new_path] = context.parse_path(new_path)
         end
       elseif event.path then
         local path = normalize(event.path)
         if fs_util.is_subpath(path, context.dir) then
-          value.overlays[path] = nil
           if event_deleted(event) or not in_scope(path, context) then
             value.by_path[path] = nil
           else
@@ -76,33 +81,6 @@ local index = volatile.vault_index {
     return true
   end,
 }
-
-local function active_overlays(value, context)
-  local active = {}
-  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(bufnr) then
-      local name = vim.api.nvim_buf_get_name(bufnr)
-      local path = name ~= "" and normalize(name) or nil
-      if path and in_scope(path, context) then
-        local base = value.by_path[path]
-        local cached = value.overlays[path]
-        if not base or vim.bo[bufnr].modified or cached then
-          local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
-          if not cached or cached.bufnr ~= bufnr or cached.changedtick ~= changedtick then
-            cached = {
-              bufnr = bufnr,
-              changedtick = changedtick,
-              locations = context.parse_buffer(bufnr),
-            }
-          end
-          active[path] = cached
-        end
-      end
-    end
-  end
-  value.overlays = active
-  return active
-end
 
 local function normalize_terms(term)
   local input = type(term) == "string" and { term } or term
@@ -128,7 +106,7 @@ function M.find(term, callback, context)
     end
 
     local terms = normalize_terms(term)
-    local overlays = active_overlays(value, context)
+    local overlays = require("obsidian._source").overlays(context.dir, context.search)
     local paths = {}
     for path in pairs(value.by_path) do
       if not overlays[path] then
@@ -142,7 +120,8 @@ function M.find(term, callback, context)
 
     local results = {}
     for _, path in ipairs(paths) do
-      local locations = overlays[path] and overlays[path].locations or value.by_path[path]
+      local draft = overlays[path]
+      local locations = draft and draft:derive("tags", context.parse_draft) or value.by_path[path]
       for _, location in ipairs(locations or {}) do
         for _, query in ipairs(terms) do
           if tag.matches(location.tag, query, context.match or "prefix") then

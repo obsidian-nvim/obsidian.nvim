@@ -70,4 +70,11 @@ M.handle = function(events)
   return normalized_events
 end
 
+---Notify all disk consumers after a successful editor or plugin write.
+---A filesystem watcher can arrive later, or be disabled for this workspace.
+---@param path string|obsidian.Path
+function M.saved(path)
+  M.handle { { uri = vim_uri.from_fname(tostring(path)), type = vim.lsp.protocol.FileChangeType.Changed } }
+end
+
 return M

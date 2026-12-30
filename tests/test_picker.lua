@@ -313,46 +313,23 @@ T["open_notes sends multiple results to quickfix"] = function()
   vim.cmd "cclose"
 end
 
-T["note and tag mappings accept string values"] = function()
-  local mappings = require "obsidian.picker.mappings"
-  local Note = require "obsidian.note"
-  local ui = require "obsidian.ui"
-  local original_from_file = Note.from_file
-  local original_fs_stat = vim.uv.fs_stat
-  local original_put = vim.api.nvim_put
-  local original_update = ui.update
-  local inserted = {}
+local mappings, child = helpers.child_vault()
+T["mappings"] = mappings
 
-  local ok, err = pcall(function()
-    vim.uv.fs_stat = function()
-      return {}
-    end
-    Note.from_file = function(path)
-      eq("/vault/note.md", path)
-      return {
-        format_link = function()
-          return "[[note]]"
-        end,
-      }
-    end
-    vim.api.nvim_put = function(lines)
-      inserted[#inserted + 1] = lines[1]
-    end
-    ui.update = function() end
-
-    mappings.insert_link "/vault/note.md"
-    mappings.insert_tag "project"
-  end)
-
-  Note.from_file = original_from_file
-  vim.uv.fs_stat = original_fs_stat
-  vim.api.nvim_put = original_put
-  ui.update = original_update
-  if not ok then
-    error(err)
-  end
-
-  eq({ "[[note]]", "#project" }, inserted)
+mappings["note and tag mappings accept string values"] = function()
+  local inserted = child.lua [[
+    local mappings = require "obsidian.picker.mappings"
+    local path = tostring(Obsidian.dir / "note.md")
+    vim.cmd.edit(vim.fn.fnameescape(path))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "---", "aliases: [Draft]", "---" })
+    vim.cmd.enew()
+    mappings.insert_link(path)
+    local link = vim.api.nvim_get_current_line()
+    vim.api.nvim_set_current_line("")
+    mappings.insert_tag("project")
+    return { link, vim.api.nvim_get_current_line() }
+  ]]
+  eq({ "[[note|Draft]]", "#project" }, inserted)
 end
 
 T["grep_notes supplies the backend command"] = function()

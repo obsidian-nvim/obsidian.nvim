@@ -69,7 +69,7 @@ return function(opts, callback)
     if not ref.anchor and not ref.block then
       backlinks(nil)
     elseif ref.target == "" then
-      backlinks(Note.from_buffer(bufnr, load))
+      backlinks(Note.get(bufnr, load))
     else
       search.resolve_note_async(ref.target, function(notes)
         backlinks(#notes == 1 and notes[1] or nil)
@@ -96,7 +96,7 @@ return function(opts, callback)
 
   local heading = not block and Obsidian.opts.backlinks.parse_headers and api.cursor_heading(bufnr, position.line)
     or nil
-  local note = Note.from_buffer(bufnr, { collect_anchor_links = heading ~= nil })
+  local note = Note.get(bufnr, { collect_anchor_links = heading ~= nil })
   search.find_backlinks_async(
     note,
     done,

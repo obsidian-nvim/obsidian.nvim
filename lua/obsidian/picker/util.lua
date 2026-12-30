@@ -2,7 +2,7 @@ local preview_ns = vim.api.nvim_create_namespace "obsidian.picker.preview"
 
 local icons = require "obsidian.icons"
 local Path = require "obsidian.path"
-local fs = require "obsidian.fs"
+local source = require "obsidian._source"
 
 local M = {}
 
@@ -23,7 +23,7 @@ M.preview_path = function(path)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, entries)
     vim.bo[buf].filetype = "directory"
   else
-    local lines = assert(fs.read_lines(path))
+    local lines = assert(source.lines(path))
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     local filetype = vim.filetype.match { filename = path }
     if filetype then

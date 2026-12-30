@@ -7,7 +7,7 @@ return function(params, handler)
   local ranges = {}
 
   local bufnr = vim_uri.to_buf(params.textDocument.uri)
-  local note = Note.from_buffer(bufnr, { collect_sections = true })
+  local note = Note.get(bufnr, { collect_sections = true })
 
   -- Frontmatter fold.
   local frontmatter_range = note:parsed_document():replaceable_frontmatter_range()

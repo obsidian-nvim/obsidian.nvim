@@ -64,7 +64,7 @@ return function()
     count = #paths
     task:each(paths, "notes", function(path)
       local relative_path = vim.fs.relpath(root, path) or path
-      local ok, res = pcall(Note.from_file, path)
+      local ok, res = pcall(Note.get, path, { disk_only = true })
       if not ok then
         errors[#errors + 1] = ("Failed to parse note '%s': %s"):format(relative_path, res)
       elseif res.has_frontmatter == false then

@@ -95,6 +95,7 @@ end
 local Note = {}
 
 ---@class (exact) obsidian.note.LoadOpts
+---@field disk_only? boolean Read the saved version of a path even if a buffer is loaded.
 ---@field max_lines integer|?
 ---@field collect_anchor_links boolean|?
 ---@field collect_blocks boolean|?
@@ -241,7 +242,7 @@ local Note = {}
 
 local load_contents = function(note)
   local path = rawget(note, "path")
-  return path and fs.read_lines(path) or {}
+  return path and require("obsidian._source").lines(path) or {}
 end
 
 local function coerce(v)
@@ -949,7 +950,7 @@ Note.get_field = function(self, key)
   return self.metadata[key]
 end
 
---- Initialize a note from a file.
+--- Read a note strictly from disk, ignoring loaded buffers. For editor reads use `Note.get`.
 ---
 ---@param path string|obsidian.Path
 ---@param opts obsidian.note.LoadOpts|?
@@ -993,7 +994,7 @@ Note.from_cache = function(path, row, opts)
   return note
 end
 
---- Initialize a note from a buffer. Always reads all lines; `max_lines` only limits file loading.
+--- Read a buffer. Prefer `Note.get(bufnr)` for new code.
 ---
 ---@param bufnr integer|?
 ---@param opts obsidian.note.LoadOpts|?
@@ -1017,6 +1018,23 @@ Note.from_buffer = function(bufnr, opts)
   end
   rawset(note, "__document", document)
   return note
+end
+
+--- Read a note by buffer number (0 for current) or exact path. A loaded
+--- buffer takes precedence over disk unless `disk_only` is set for a path.
+--- `max_lines` only limits file reads. Never opens a buffer or writes a file.
+---@param src integer|string|obsidian.Path
+---@param opts? obsidian.note.LoadOpts
+---@return obsidian.Note
+Note.get = function(src, opts)
+  if type(src) == "number" then
+    return Note.from_buffer(src == 0 and vim.api.nvim_get_current_buf() or src, opts)
+  end
+  local buf = not (opts and opts.disk_only) and require("obsidian._source").buffer(src)
+  if buf then
+    return Note.from_buffer(buf, opts)
+  end
+  return Note.from_file(src, opts)
 end
 
 --- Get the display name for note.
@@ -1447,6 +1465,7 @@ Note.save = function(self, opts)
       end
     end
   end
+  require("obsidian.lsp.watchfiles").saved(save_path)
   return new_lines
 end
 
@@ -1528,7 +1547,7 @@ Note.resolve_anchor_link = function(self, anchor_link)
   end
 
   assert(self.path, "'note.path' is not set")
-  local n = Note.from_file(self.path, { collect_anchor_links = true })
+  local n = Note.get(self.path, { collect_anchor_links = true })
   self.anchor_links = n.anchor_links
   return n:resolve_anchor_link(anchor_link)
 end
@@ -1546,7 +1565,7 @@ Note.resolve_block = function(self, block_id)
   end
 
   assert(self.path, "'note.path' is not set")
-  local n = Note.from_file(self.path, { collect_blocks = true })
+  local n = Note.get(self.path, { collect_blocks = true })
   self.blocks = n.blocks
   local blocks = self.blocks
   ---@cast blocks -nil
@@ -1597,16 +1616,7 @@ Note.open = function(self, opts)
       -- Resolve against the current source, not anchors cached before an edit.
       local fragment = opts.block and link_parser.format("", nil, opts.block) or link_parser.format("", opts.anchor)
       local load_opts = Note._fragment_opts(fragment)
-      local current = self
-      for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_get_name(bufnr) == tostring(self.path) then
-          current = Note.from_buffer(bufnr, load_opts)
-          break
-        end
-      end
-      if current == self then
-        current = Note.from_file(self.path, load_opts)
-      end
+      local current = Note.get(self.path, load_opts)
       opened_note = current
       -- Opening by ID lands on the marker, which may follow the paragraph.
       local target = resolve_fragment(current, fragment)
@@ -1711,12 +1721,14 @@ Note.status = function(self, update_backlinks, callback)
 
   local cache = require "obsidian.cache"
   if cache.is_enabled(self.path) then
+    local function cached_status()
+      local rows = require("obsidian._source").rows(Workspace.dir(self.path))
+      return finish(cache.notes.backlink_count(self, rows))
+    end
     if cache.is_ready() then
-      return finish(cache.notes.backlink_count(self))
+      return cached_status()
     elseif callback then
-      return cache.when_ready(function()
-        finish(cache.notes.backlink_count(self))
-      end)
+      return cache.when_ready(cached_status)
     end
   end
 

@@ -7,7 +7,7 @@ local M = {}
 ---@class obsidian.daily.DailyOpts
 ---@field offset? integer Offset in days from today (e.g. -1 for yesterday,
 ---@field date? integer|? Specific date as a timestamp (overrides offset)
----@field load? obsidian.note.LoadOpts|? Options to pass to Note.from_file when loading an existing note
+---@field load? obsidian.note.LoadOpts|? Options to pass to Note.get when loading an existing note
 ---@field dir? string|obsidian.Path Override the active workspace root, retaining its daily settings
 
 --- Get the path to a daily note using the active workspace's settings.
@@ -42,9 +42,8 @@ end
 
 --- Load (or build in-memory) the daily note for `datetime`.
 ---
---- If the file exists on disk, it is loaded. Otherwise a fresh Note is built
---- in memory; the file is NOT written. Callers that want the file persisted
---- must call `note:write { template = ... }` themselves.
+--- Reuse a loaded note or read it from disk. Build missing notes in memory
+--- without writing them.
 ---
 ---@param datetime integer
 ---@param opts { load: obsidian.note.LoadOpts|?, dir: string|obsidian.Path|? }|?
@@ -66,8 +65,8 @@ local _daily = function(datetime, opts)
 
   ---@type obsidian.Note
   local note
-  if path:exists() then
-    note = Note.from_file(path, opts.load)
+  if require("obsidian._source").exists(path) then
+    note = Note.get(path, opts.load)
   else
     note = Note.create {
       id = id,
@@ -85,6 +84,15 @@ local _daily = function(datetime, opts)
   end
 
   return note
+end
+
+---Open a daily note, creating it only if there is no existing file or draft.
+---@param note obsidian.Note
+M.open = function(note)
+  if not note.bufnr and not note:exists() then
+    note:write()
+  end
+  note:open()
 end
 
 --- Open (or create) the daily note for today.

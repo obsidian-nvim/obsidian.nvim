@@ -41,6 +41,7 @@ local MAX_LOOKUPS = 4
 ---@field limit integer
 
 ---@class obsidian.embed.CacheEntry
+---@field document? obsidian.parse.Document
 ---@field path string
 ---@field lines table[]
 
@@ -110,7 +111,8 @@ local function render_note(context)
   local path = context.path and normalize(context.path)
   local cache_key = path and path .. "\0" .. (context.fragment or "")
   local cached = cache_key and note_cache[cache_key]
-  if cached then
+  local document = context.note.bufnr and context.note:parsed_document()
+  if cached and cached.document == document then
     return cached.lines
   end
 
@@ -119,7 +121,7 @@ local function render_note(context)
     with_separator(line)
   end
   if cache_key and path then
-    note_cache[cache_key] = { path = path, lines = virt_lines }
+    note_cache[cache_key] = { path = path, document = document, lines = virt_lines }
   end
   return virt_lines
 end
@@ -209,7 +211,7 @@ local function resolve_context(match, buf, source_dir)
   ---@type obsidian.Note|nil
   local note
   if target == "" then
-    local ok, result = pcall(Note.from_buffer, buf, note_opts)
+    local ok, result = pcall(Note.get, buf, note_opts)
     if not ok then
       return nil
     end

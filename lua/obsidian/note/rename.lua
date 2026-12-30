@@ -6,6 +6,7 @@ local Workspace = require "obsidian.workspace"
 local log = require "obsidian.log"
 local refs = require "obsidian.parse.refs"
 local search = require "obsidian.search"
+local source = require "obsidian._source"
 local uri = require "obsidian.uri"
 
 ---@param new_name string
@@ -134,7 +135,7 @@ M.validate = function(note, new_name, opts)
 
   local old_path = opts.old_path or tostring(note.path)
   local new_path = opts.new_path or (vim.fs.joinpath(vim.fs.dirname(old_path), new_name) .. ".md")
-  if tostring(new_path) ~= old_path and Path.new(new_path):exists() then
+  if tostring(new_path) ~= old_path and (Path.new(new_path):exists() or source.buffer(new_path)) then
     return false, "Note with same name exists"
   end
 
@@ -276,13 +277,20 @@ end
 ---@param new_name string
 ---@param meta obsidian.note.RenameMeta
 local function finish_rename(note, new_name, meta)
-  local current_file = vim.api.nvim_buf_get_name(0)
   local new_path = meta.new_path
   local old_path = meta.old_path
 
-  if not note.bufnr then
-    note.bufnr = vim.fn.bufnr(new_path, true)
+  -- Neovim 0.12 on Windows can move the file but miss the loaded buffer
+  -- when comparing native paths with slash-normalized buffer names.
+  local buf = source.buffer(new_path)
+  local moved_buf
+  if not buf and not vim.uv.fs_stat(old_path) and vim.uv.fs_stat(new_path) then
+    moved_buf = source.buffer(old_path)
+    if moved_buf then
+      vim.api.nvim_buf_set_name(moved_buf, new_path)
+    end
   end
+  note.bufnr = buf or moved_buf or vim.fn.bufnr(new_path, true)
 
   -- Ensure files with renamed refs display correctly.
   for _, bufnr in ipairs(meta.buf_list) do
@@ -295,13 +303,11 @@ local function finish_rename(note, new_name, meta)
   note.path = Path.new(new_path)
   note:update_frontmatter(note.bufnr)
 
-  vim.cmd "silent! wall"
+  vim.api.nvim_buf_call(note.bufnr, function()
+    -- After nvim_buf_set_name the moved file would trigger E13 on :write.
+    vim.cmd(moved_buf and "silent write!" or "silent update")
+  end)
   require("obsidian.cache").notes.rename(old_path, new_path)
-  if current_file == old_path then
-    vim.cmd("edit " .. vim.fn.fnameescape(new_path))
-  elseif current_file ~= "" then
-    vim.cmd("edit " .. vim.fn.fnameescape(current_file))
-  end
 
   require("obsidian.lsp").start(note.bufnr or vim.api.nvim_get_current_buf())
 
@@ -350,6 +356,8 @@ M.rename = function(note, new_name, opts, callback)
   end
 
   M.build_edit(note, new_name, opts, function(edit, meta)
+    local save = opts.update_buffers ~= false
+      and require("obsidian.util.rename").save_clean_references(meta.path_lookup)
     if opts.apply ~= false and edit then
       vim.lsp.util.apply_workspace_edit(edit, "utf-8")
     end
@@ -358,11 +366,13 @@ M.rename = function(note, new_name, opts, callback)
       callback(nil, edit, meta)
     end
 
-    if opts.update_buffers ~= false then
+    if save then
       -- Run after the edit has been applied. With opts.apply=false the caller is
       -- expected to apply the returned edit synchronously from the callback.
       vim.schedule(function()
+        -- Move the buffer before saving references so self-links don't recreate the old file.
         finish_rename(note, new_name, meta)
+        save()
       end)
     end
   end)

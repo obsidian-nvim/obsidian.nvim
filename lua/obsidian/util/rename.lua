@@ -84,6 +84,32 @@ M.add_edit = function(file_edits, path, range, text)
   table.insert(file_edits[path], { range = range, newText = text })
 end
 
+---File renames persist their reference fixes, but must not save unrelated
+---buffers or commit a user's pending edits to a referencing note. Capture
+---which paths were clean *before* applying the workspace edit.
+---@param paths table<string, boolean>
+---@return fun()
+function M.save_clean_references(paths)
+  local source = require "obsidian._source"
+  local clean = {}
+  for path in pairs(paths) do
+    local buf = source.buffer(path)
+    if not buf or not vim.bo[buf].modified then
+      clean[#clean + 1] = path
+    end
+  end
+  return function()
+    for _, path in ipairs(clean) do
+      local buf = source.buffer(path)
+      if buf and vim.bo[buf].modified then
+        vim.api.nvim_buf_call(buf, function()
+          vim.cmd "silent update"
+        end)
+      end
+    end
+  end
+end
+
 --- One `WorkspaceEdit`: identical ranges deduplicated, edits sorted last to first.
 ---@param file_edits obsidian.rename.FileEdits
 ---@return lsp.WorkspaceEdit|?

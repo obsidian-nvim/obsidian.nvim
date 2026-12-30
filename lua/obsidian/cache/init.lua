@@ -255,7 +255,7 @@ local function on_events(events)
       or ev.type == FileChangeType.Changed
     then
       if path then
-        reindex_one(path)
+        M.notes.refresh(path)
       end
     elseif ev.type == "deleted" or ev.type == FileChangeType.Deleted then
       if path then
@@ -654,8 +654,9 @@ end
 
 ---Count cached outgoing links that target `note`.
 ---@param note obsidian.Note
+---@param rows? table<string, table>
 ---@return integer
-function M.notes.backlink_count(note)
+function M.notes.backlink_count(note, rows)
   if not state or not state.ready or not M.is_enabled(note.path) then
     return 0
   end
@@ -666,7 +667,7 @@ function M.notes.backlink_count(note)
   end
 
   local count = 0
-  for _, row in pairs(state.backend:all()) do
+  for _, row in pairs(rows or state.backend:all()) do
     for _, link in ipairs(row.links_out or {}) do
       local target = link.target:gsub("^%./", ""):gsub("^/", ""):lower()
       if refs[target] then
@@ -679,15 +680,16 @@ end
 
 ---Find cached headings whose original text or normalized anchor contains `query`.
 ---@param query string?
+---@param rows? table<string, table>
 ---@return obsidian.cache.HeadingRow[]
-function M.notes.find_headings(query)
+function M.notes.find_headings(query, rows)
   if not state or not state.ready then
     return {}
   end
 
   local needle = vim.fn.tolower(vim.trim(query or ""))
   local results = {}
-  for path, row in pairs(state.backend:all()) do
+  for path, row in pairs(rows or state.backend:all()) do
     for _, heading in ipairs(row.headings or {}) do
       local searchable = heading.header .. " " .. heading.anchor
       if needle == "" or vim.fn.tolower(searchable):find(needle, 1, true) then

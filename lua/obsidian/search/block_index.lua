@@ -34,8 +34,6 @@ local M = {}
 ---@field note_index integer
 ---@field checksum string
 ---@field candidates obsidian.search.BlockIndexCandidate[]
----@field bufnr integer?
----@field changedtick integer?
 
 ---@class obsidian.search.BlockIndexValue
 ---@field dir string
@@ -43,10 +41,8 @@ local M = {}
 ---@field note_opts obsidian.note.LoadOpts
 ---@field ignore_checker obsidian.lib.Glob?
 ---@field parse_path fun(path: string): obsidian.Note?
----@field parse_buffer fun(bufnr: integer): obsidian.Note?
 ---@field owners_by_path table<string, obsidian.search.BlockIndexOwner>
 ---@field candidates obsidian.search.BlockIndexCandidate[]
----@field overlays table<string, obsidian.search.BlockIndexOwner>
 ---@field next_note_index integer
 
 local function normalize_path(path)
@@ -154,10 +150,8 @@ local function build_value(context, notes)
     note_opts = context.note_opts,
     ignore_checker = context.ignore_checker,
     parse_path = context.parse_path,
-    parse_buffer = context.parse_buffer,
     owners_by_path = {},
     candidates = {},
-    overlays = {},
     next_note_index = #notes + 1,
   }
   for note_index, note in ipairs(notes) do
@@ -184,14 +178,12 @@ end
 local function remove_owner(value, path)
   local owner = value.owners_by_path[path]
   value.owners_by_path[path] = nil
-  value.overlays[path] = nil
   return owner and owner.note_index or nil
 end
 
 local function refresh_owner(value, path, preferred_note_index)
   local old = value.owners_by_path[path]
   local note_index = preferred_note_index or (old and old.note_index)
-  value.overlays[path] = nil
   if not path_is_indexable(value, path) then
     value.owners_by_path[path] = nil
     return old ~= nil
@@ -208,7 +200,6 @@ local function refresh_owner(value, path, preferred_note_index)
   local owner = build_owner(note, note_index)
   if owner.path ~= path then
     value.owners_by_path[path] = nil
-    value.overlays[owner.path] = nil
   end
   value.owners_by_path[owner.path] = owner
   return true
@@ -220,7 +211,7 @@ end
 
 local function events_touch_dir(dir, events)
   for _, event in ipairs(events) do
-    for _, path in ipairs { event.path, event.old_path, event.new_path } do
+    for _, path in pairs { event.path, event.old_path, event.new_path } do
       if path and fs_util.is_subpath(normalize_path(path), dir) then
         return true
       end
@@ -277,40 +268,7 @@ local index = volatile.vault_index {
   end,
 }
 
-local function active_overlays(value)
-  local active = {}
-  local overlay_index = 0
-  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(bufnr) then
-      local name = vim.api.nvim_buf_get_name(bufnr)
-      local path = name ~= "" and normalize_path(name) or nil
-      if path and fs_util.is_subpath(path, value.dir) and path_is_allowed(value, path) then
-        local base = value.owners_by_path[path]
-        local cached = value.overlays[path]
-        if not base or vim.bo[bufnr].modified or cached then
-          overlay_index = overlay_index + 1
-          local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
-          if not cached or cached.bufnr ~= bufnr or cached.changedtick ~= changedtick then
-            local note = value.parse_buffer(bufnr)
-            cached = note and build_owner(note, base and base.note_index or value.next_note_index + overlay_index - 1)
-              or nil
-            if cached then
-              cached.bufnr = bufnr
-              cached.changedtick = changedtick
-            end
-          end
-          if cached then
-            active[cached.path] = cached
-          end
-        end
-      end
-    end
-  end
-  value.overlays = active
-  return active
-end
-
-local function to_match(candidate)
+local function to_match(candidate, note_index)
   local owner = candidate.owner
   return {
     note = owner.note,
@@ -319,9 +277,9 @@ local function to_match(candidate)
     section = candidate.section,
     text = candidate.text,
     existing = candidate.existing,
-    note_index = owner.note_index,
+    note_index = note_index or owner.note_index,
     checksum = owner.checksum,
-    bufnr = owner.bufnr or owner.note.bufnr,
+    bufnr = owner.note.bufnr,
     placement = candidate.placement,
     indent = candidate.indent,
   }
@@ -368,21 +326,25 @@ function M.find(query, callback, context)
       return
     end
     local lowered_query = vim.fn.tolower(query)
-    local overlays = active_overlays(value)
+    local overlays = require("obsidian._source").overlays(value.dir)
     local results = {}
     for _, candidate in ipairs(value.candidates) do
       if not overlays[candidate.owner.path] and matches(candidate, lowered_query, context) then
         results[#results + 1] = to_match(candidate)
       end
     end
-    local owners = vim.tbl_values(overlays)
-    table.sort(owners, function(a, b)
-      return a.note_index < b.note_index
-    end)
-    for _, owner in ipairs(owners) do
-      for _, candidate in ipairs(owner.candidates) do
+    local paths = vim.tbl_keys(overlays)
+    table.sort(paths)
+    local function candidates(draft)
+      local ok, note = pcall(draft.note, draft, value.note_opts)
+      return ok and build_owner(note, 0).candidates or {}
+    end
+    for i, path in ipairs(paths) do
+      local base = value.owners_by_path[path]
+      local note_index = base and base.note_index or value.next_note_index + i - 1
+      for _, candidate in ipairs(overlays[path]:derive("blocks:" .. context.version, candidates)) do
         if matches(candidate, lowered_query, context) then
-          results[#results + 1] = to_match(candidate)
+          results[#results + 1] = to_match(candidate, note_index)
         end
       end
     end

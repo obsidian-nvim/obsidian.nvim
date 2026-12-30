@@ -6,6 +6,7 @@ local parse_tags = require "obsidian.parse.tags"
 local Note = require "obsidian.note"
 local api = require "obsidian.api"
 local Workspace = require "obsidian.workspace"
+local source = require "obsidian._source"
 local is_note = require("obsidian.filetypes").is_note
 local log = require "obsidian.log"
 
@@ -86,11 +87,10 @@ end
 
 symbol_index = require("obsidian.cache.volatile").vault_index {
   version = function(context)
-    return context.generation
+    return { context.generation, context.aliases }
   end,
   build = function(context, done)
-    local cache = require "obsidian.cache"
-    local ok, rows = pcall(cache.notes.all)
+    local ok, rows = pcall(require("obsidian.cache").notes.all)
     if not ok then
       done {}
       return
@@ -98,14 +98,20 @@ symbol_index = require("obsidian.cache.volatile").vault_index {
 
     ---@type table<string, obsidian.note.LinkSuggestionSymbol>
     local by_text = {}
+    local function add(path, aliases)
+      add_symbol(by_text, basename(path), path)
+      for _, alias in ipairs(aliases) do
+        add_symbol(by_text, alias, path)
+      end
+    end
     for path, row in pairs(rows) do
       path = vim.fs.normalize(path)
-      if not context.workspace or is_note(path, context.workspace) then
-        add_symbol(by_text, basename(path), path)
-        for _, alias in ipairs(row.aliases or {}) do
-          add_symbol(by_text, alias, path)
-        end
+      if not context.aliases[path] and (not context.workspace or is_note(path, context.workspace)) then
+        add(path, row.aliases or {})
       end
+    end
+    for path, aliases in pairs(context.aliases) do
+      add(path, aliases)
     end
     done(vim.tbl_values(by_text))
   end,
@@ -125,7 +131,9 @@ function M.symbols(path, opts)
   local dir = opts.dir and tostring(opts.dir) or nil
   local current_path = vim.fs.normalize(path) or nil
   local all_symbols
-  symbol_index:get(Workspace.dir(path), {
+  local root = Workspace.dir(path)
+  symbol_index:get(root, {
+    aliases = source.aliases(root),
     generation = cache.generation(),
     workspace = Workspace.find(path),
   }, function(value)
@@ -284,9 +292,7 @@ end
 ---@param source_dir string|obsidian.Path|nil
 ---@param document obsidian.parse.Document|nil
 function M.find_in_line(line, row, symbols, path_exists, source_dir, document)
-  path_exists = path_exists or function(path)
-    return vim.uv.fs_stat(path) ~= nil
-  end
+  path_exists = path_exists or source.exists
   ---@type obsidian.note.LinkSuggestion[]
   local suggestions = {}
   local row0 = row - 1
@@ -388,7 +394,7 @@ function M.find(note, opts)
   local source_dir = vim.fs.dirname(current_path)
   local function path_exists(path)
     if path_status[path] == nil then
-      path_status[path] = vim.uv.fs_stat(path) ~= nil
+      path_status[path] = source.exists(path)
     end
     return path_status[path]
   end

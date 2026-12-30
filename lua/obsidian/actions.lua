@@ -124,7 +124,7 @@ M.nav_link = function(direction, include_hints)
   -- vim.validate("direction", direction, "string", false, "nav_link must be called with a direction")
   local cursor_line, cursor_col = unpack(vim.api.nvim_win_get_cursor(0))
 
-  local note = Note.from_buffer(0)
+  local note = Note.get(0)
   ---@type { line: integer, start: integer }[]
   local matches = vim.tbl_map(function(link)
     return { line = link.line, start = link.start }
@@ -539,7 +539,7 @@ M.link = function(context, bufnr)
       if not path then
         return
       end
-      local note = require("obsidian.note").from_file(path)
+      local note = Note.get(path)
       local range = selection_range(viz, bufnr)
       if range then
         Link.replace(bufnr, range, note:format_link { label = query, dir = source_dir })
@@ -593,8 +593,6 @@ M.link_new = function(label, context, bufnr)
     local note = Note.create { id = label, source_path = vim.api.nvim_buf_get_name(bufnr) }
     Link.replace(bufnr, range, note:format_link { label = label })
     require("obsidian.ui").update(bufnr)
-    -- Save the source so backlinks search can find the new link.
-    vim.cmd "silent! write"
   end)
 end
 
@@ -635,11 +633,12 @@ M.extract_note = function(label)
     require("obsidian.ui").update(0)
   end
 
-  -- Save file so backlinks search (ripgrep) can find the new link
-  vim.cmd "silent! write"
-
-  -- add the selected text to the end of the new note
-  note:open { sync = true }
+  -- With 'nohidden', replacing this window would abandon the modified source.
+  local strategy = opts.open_notes_in
+  if not vim.o.hidden and vim.trim(api.get_open_strategy(strategy)) == "e" then
+    strategy = "vsplit_force"
+  end
+  note:open { sync = true, open_strategy = strategy }
   vim.api.nvim_buf_set_lines(0, -1, -1, false, content)
 end
 
@@ -1030,8 +1029,7 @@ end
 
 ---@param buf integer |?
 M.start_presentation = function(buf)
-  local note = Note.from_buffer(buf)
-  require("obsidian.slides").start_presentation(note)
+  require("obsidian.slides").start_presentation(Note.get(buf or 0))
 end
 
 ---@param symbol lsp.WorkspaceSymbol
@@ -1228,8 +1226,7 @@ M.merge_note = function(dst_note)
         if not path then
           return
         end
-        local note = Note.from_file(path)
-        merge_note(note)
+        merge_note(Note.get(path))
       end,
     }
   end
@@ -1398,7 +1395,7 @@ M.insert_link = function(query)
         return
       end
       vim.api.nvim_buf_call(bufnr, function()
-        local note = Note.from_file(path)
+        local note = Note.get(path)
         vim.api.nvim_put({ note:format_link() }, "", true, true)
         require("obsidian.ui").update(bufnr)
       end)
@@ -1685,7 +1682,7 @@ local function list_properties_async(callback)
   local cache = require "obsidian.cache"
   if cache.is_enabled() then
     cache.when_ready(function()
-      local records = property_records_from_cache(cache.notes.all())
+      local records = property_records_from_cache(require("obsidian._source").rows(Workspace.dir()))
       callback(collect_property_keys(records), records)
     end)
     return

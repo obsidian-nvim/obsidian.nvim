@@ -63,11 +63,59 @@ T["rename current note"] = function()
   local new_target_path = root / "new_target.md"
 
   child.cmd("edit " .. files[target])
+  local buf = child.api.nvim_get_current_buf()
   child.cmd "Obsidian rename new_target"
-  h.child_wait_for_path(child, new_target_path)
-  eq(true, new_target_path:exists())
-  local lines = child.api.nvim_buf_get_lines(1, 0, -1, false) -- new_target
-  eq(target_expected, table.concat(lines, "\n"))
+  h.child_wait_for_line(child, buf, 1, "id: new_target")
+  eq(buf, child.api.nvim_get_current_buf())
+  eq(tostring(new_target_path), child.api.nvim_buf_get_name(buf))
+  eq(target_expected, table.concat(child.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+  eq(target_expected, table.concat(h.read(new_target_path), "\n"))
+end
+
+T["file-only workspace rename keeps the original buffer and its unsaved edits"] = function()
+  local root = child.Obsidian.dir
+  local files = h.mock_vault_contents(root, { [target] = target_content })
+  child.cmd("edit " .. files[target])
+  local buf = child.api.nvim_get_current_buf()
+  child.api.nvim_buf_set_lines(buf, -2, -1, false, { "draft" })
+  -- Neovim 0.12 on Windows can move the file without renaming its buffer.
+  child.lua [[
+    vim.lsp.util.rename = function(old_path, new_path)
+      assert(vim.uv.fs_rename(old_path, new_path))
+    end
+  ]]
+  child.cmd "Obsidian rename new_target"
+  local path = root / "new_target.md"
+  h.child_wait_for_buf_name(child, path)
+  eq(buf, child.api.nvim_get_current_buf())
+  eq(false, (root / target):exists())
+  local expected = target_expected:gsub("world", "draft")
+  eq(expected, table.concat(child.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"))
+  eq(expected, table.concat(h.read(path), "\n"))
+end
+
+T["file rename saves clean references but not user drafts"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["A.md"] = "target",
+    ["B.md"] = "original",
+    ["C.md"] = "[[A]]",
+    ["D.md"] = "unrelated",
+  })
+  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.cmd("edit " .. files["D.md"])
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "other draft" })
+  child.cmd("edit " .. files["B.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.api.nvim_buf_set_lines(buf, 0, -1, false, { "[[A]]" })
+  child.cmd("edit " .. files["A.md"])
+  child.cmd "Obsidian rename renamed"
+  h.child_wait(child, [=[return vim.fn.readfile(tostring(Obsidian.dir / "C.md"))[1] == "[[renamed]]"]=], {
+    desc = "clean reference persisted",
+  })
+  eq({ "[[renamed]]" }, child.api.nvim_buf_get_lines(buf, 0, -1, false))
+  eq(true, child.api.nvim_get_option_value("modified", { buf = buf }))
+  eq({ "original" }, h.read(files["B.md"]))
+  eq({ "unrelated" }, h.read(files["D.md"]))
 end
 
 T["rename current note does not insert frontmatter when disabled"] = function()
@@ -80,10 +128,11 @@ T["rename current note does not insert frontmatter when disabled"] = function()
 
   child.lua [[Obsidian.opts.frontmatter.enabled = false]]
   child.cmd("edit " .. files["plain.md"])
+  local buf = child.api.nvim_get_current_buf()
   child.cmd "Obsidian rename renamed-plain"
-  h.child_wait_for_path(child, new_target_path)
+  h.child_wait_for_buf_name(child, new_target_path)
   eq(true, new_target_path:exists())
-  local lines = child.api.nvim_buf_get_lines(1, 0, -1, false)
+  local lines = child.api.nvim_buf_get_lines(buf, 0, -1, false)
   eq("hello\nworld", table.concat(lines, "\n"))
 end
 
@@ -523,6 +572,23 @@ end
 
   child.cmd "wa"
   eq(content, table.concat(h.read(files["A.md"]), "\n"))
+end
+
+T["rename uses draft positions without writing buffers to discover references"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["A.md"] = "Text ^old",
+    ["B.md"] = "No disk reference",
+  })
+  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.cmd("edit " .. files["B.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.api.nvim_buf_set_lines(buf, 0, -1, false, { "draft", "[[A#^old]]" })
+  child.cmd("edit " .. files["A.md"])
+  child.api.nvim_win_set_cursor(0, { 1, 7 })
+  rename "fresh"
+  eq({ "draft", "[[A#^fresh]]" }, child.api.nvim_buf_get_lines(buf, 0, -1, false))
+  eq({ "No disk reference" }, h.read(files["B.md"]))
+  eq({ "Text ^old" }, h.read(files["A.md"]))
 end
 
 T["rename block id edits a modified buffer of another note"] = function()
