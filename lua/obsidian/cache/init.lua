@@ -37,6 +37,7 @@ local fs_util = require "obsidian.util.fs"
 ---@class obsidian.cache.NoteRow
 ---@field kind "note"
 ---@field stat obsidian.cache.FileStat
+---@field id? string|integer Only when it differs from the file name.
 ---@field aliases? string[]
 ---@field tags? string[]
 ---@field properties? table<string, any>

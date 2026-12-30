@@ -1,3 +1,4 @@
+local api = require "obsidian.api"
 local completion = require "obsidian.completion.refs"
 local docs = require "obsidian.completion.docs"
 local util = require "obsidian.util"
@@ -413,6 +414,43 @@ local function cached_heading_notes(query)
   return notes
 end
 
+---Cached notes whose file name, ID or an alias contains `query`. A query with a
+---slash matches the path from the vault root instead of the file name.
+---@param query string
+---@param dir string
+---@return obsidian.Note[]
+local function cached_named_notes(query, dir)
+  local Note = require "obsidian.note"
+  local templates = api.templates_dir(Workspace.find(dir))
+  local needle = vim.fn.tolower(query)
+  local by_path = query:find("/", 1, true) ~= nil
+
+  ---@param path string
+  ---@param row obsidian.cache.NoteRow
+  ---@return boolean
+  local function matches(path, row)
+    local file = by_path and path:sub(#dir + 2) or vim.fs.basename(path)
+    local names = { (file:gsub("%.[^.]*$", "")), row.id and tostring(row.id) or nil }
+    for _, name in ipairs(vim.list_extend(names, row.aliases or {})) do
+      if vim.fn.tolower(name):find(needle, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+
+  local notes = {}
+  for path, row in pairs(cache.notes.all()) do
+    if matches(path, row) and is_note(path) and not (templates and fs_util.is_subpath(path, tostring(templates))) then
+      notes[#notes + 1] = Note.from_cache(path, row, { collect_anchor_links = true })
+    end
+  end
+  table.sort(notes, function(a, b)
+    return tostring(a.path) < tostring(b.path)
+  end)
+  return notes
+end
+
 ---@param note obsidian.Note
 ---@return obsidian.note.HeaderAnchor[]
 local function note_headings(note)
@@ -772,6 +810,13 @@ function M.process_completion(completion_resolve_callback, request)
   if cc.search == "" and cc.anchor_link then
     local note = require("obsidian.note").from_buffer(cc.request.bufnr, { collect_anchor_links = true })
     process_search_results(cc, { note })
+    return
+  end
+
+  local dir = Workspace.dir(source_path)
+  if cc.anchor_link and cache.is_enabled(dir) and cache.is_ready() then
+    local notes = cached_named_notes(cc.search, dir)
+    process_search_results(cc, include_loaded_notes(notes, dir, { collect_anchor_links = true }, false))
   else
     local search_opts = {
       sort = false,
@@ -782,7 +827,7 @@ function M.process_completion(completion_resolve_callback, request)
     search.find_notes_async(cc.search, function(results)
       process_search_results(cc, results)
     end, {
-      dir = Workspace.dir(source_path),
+      dir = dir,
       search = search_opts,
       notes = { collect_anchor_links = cc.anchor_link ~= nil },
     })
