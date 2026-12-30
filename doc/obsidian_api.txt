@@ -56,6 +56,7 @@ Class ~
 Fields ~
 {disk_only} `(optional)` `(boolean)` Read the saved version of a path even if a buffer is loaded.
 {max_lines} `(integer|)`?
+{fragment} `(optional)` `(string)` Prepare the index needed for a `#heading` or `#^block` destination.
 {collect_anchor_links} `(boolean|)`?
 {collect_blocks} `(boolean|)`?
 {collect_block_candidates} `(boolean|)`?
@@ -374,38 +375,6 @@ Return ~
 `(string)`
 
 ------------------------------------------------------------------------------
-                                                                 *Note.exists()*
-                             `Note.exists`({self})
-Check if the note exists on the file system.
-
-Return ~
-`(boolean)`
-
-------------------------------------------------------------------------------
-                                                                  *Note.fname()*
-                              `Note.fname`({self})
-Get the filename associated with the note.
-
-Return ~
-`(string| `(optional))``
-
-------------------------------------------------------------------------------
-                                                                    *Note.uri()*
-                               `Note.uri`({self})
-Get file uri
-
-Return ~
-`(string)` `(optional)`
-
-------------------------------------------------------------------------------
-                                                              *Note._location()*
-                       `Note._location`({self}, {range})
-Parameters ~
-{range} `(optional)` `(obsidian.Range)`
-Return ~
-`(lsp.Location)`
-
-------------------------------------------------------------------------------
                                                           *Note.reference_ids()*
                       `Note.reference_ids`({self}, {opts})
 Get a list of all of the different string that can identify this note via references,
@@ -423,28 +392,6 @@ Parameters ~
 {opts} `(optional)` `({ urlencode: boolean|? })`
 Return ~
 `(string[])`
-
-------------------------------------------------------------------------------
-                                                              *Note.has_alias()*
-                       `Note.has_alias`({self}, {alias})
-Check if a note has a given alias.
-
-Parameters ~
-{alias} `(string)`
-
-Return ~
-`(boolean)`
-
-------------------------------------------------------------------------------
-                                                                *Note.has_tag()*
-                         `Note.has_tag`({self}, {tag})
-Check if a note has a given tag.
-
-Parameters ~
-{tag} `(string)`
-
-Return ~
-`(boolean)`
 
 ------------------------------------------------------------------------------
                                                               *Note.add_alias()*
@@ -669,15 +616,6 @@ Return ~
 `(obsidian.note.Block| `(optional))``
 
 ------------------------------------------------------------------------------
-                                                         *Note._fragment_opts()*
-                       `Note._fragment_opts`({fragment})
-Load only the index needed by this destination, using the same snapshot as the note.
-Parameters ~
-{fragment} `(optional)` `(string)`
-Return ~
-`(obsidian.note.LoadOpts)`
-
-------------------------------------------------------------------------------
                                                         *Note.resolve_section()*
                    `Note.resolve_section`({self}, {fragment})
 Resolve a `#Heading`, `#Parent#Child` or `#^block` fragment to its full extent.
@@ -736,17 +674,6 @@ Return ~
 `(string)`
 
 ------------------------------------------------------------------------------
-                                                                 *Note.status()*
-             `Note.status`({self}, {update_backlinks}, {callback})
-Return note status counts, like obsidian's status bar.
-
-Parameters ~
-{update_backlinks} `(boolean|? Set)` to false to skip computing backlinks.
-{callback} `(fun(status: { words: integer, chars: integer, properties: integer, backlinks: integer? })|)`?
-Return ~
-`({ words: integer, chars: integer, properties: integer, backlinks: integer? }?)`
-
-------------------------------------------------------------------------------
                                                              *Note.body_lines()*
                            `Note.body_lines`({self})
 Return ~
@@ -770,6 +697,50 @@ Parameters ~
 {other} `(obsidian.Note)`
 Return ~
 `(obsidian.Note)`
+
+------------------------------------------------------------------------------
+                                                                 *Note.exists()*
+                             `Note.exists`({self})
+Check for a file on disk. A never-written buffer does not count.
+Return ~
+`(boolean)`
+
+------------------------------------------------------------------------------
+                                                                  *Note.fname()*
+                              `Note.fname`({self})
+Get the filename, including its extension.
+Return ~
+`(string)` `(optional)`
+
+------------------------------------------------------------------------------
+                                                                    *Note.uri()*
+                               `Note.uri`({self})
+Get the file URI.
+Return ~
+`(string)`
+
+------------------------------------------------------------------------------
+                                                              *Note.has_alias()*
+                       `Note.has_alias`({self}, {alias})
+Check for an exact alias.
+Parameters ~
+{alias} `(string)`
+Return ~
+`(boolean)`
+
+------------------------------------------------------------------------------
+                                                                *Note.has_tag()*
+                         `Note.has_tag`({self}, {tag})
+Check for an exact tag.
+Parameters ~
+{tag} `(string)`
+Return ~
+`(boolean)`
+
+------------------------------------------------------------------------------
+                                                                 *Note.status()*
+Return footer counts or pass them to a callback. Set `update_backlinks` to false to skip backlinks.
+             `Note.status`({self}, {update_backlinks}, {callback})
 
 
 ==============================================================================
