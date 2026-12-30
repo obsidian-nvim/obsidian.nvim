@@ -1,5 +1,5 @@
 local is_note = require("obsidian.filetypes").is_note
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 local tag = require "obsidian.tag"
 local volatile = require "obsidian.cache.volatile"
 
@@ -15,7 +15,7 @@ local function normalize(path)
 end
 
 local function in_scope(path, context)
-  if not fs_util.is_subpath(path, context.dir) then
+  if not vim.fs.relpath(context.dir, path) then
     return false
   end
   if context.search and context.search.include_templates then
@@ -25,8 +25,7 @@ local function in_scope(path, context)
   elseif not is_note(path, context.workspace) then
     return false
   end
-  local relative = fs_util.relpath(context.workspace_root, path)
-  return relative ~= nil and (not context.ignore_checker or not context.ignore_checker:check(relative))
+  return not context.ignore_checker or not context.ignore_checker:check(fs.relpath(context.workspace_root, path))
 end
 
 local index = volatile.vault_index {
@@ -36,7 +35,7 @@ local index = volatile.vault_index {
   matches = function(_, events, context)
     for _, event in ipairs(events) do
       for _, path in pairs { event.path, event.old_path, event.new_path } do
-        if path and fs_util.is_subpath(normalize(path), context.dir) then
+        if path and vim.fs.relpath(context.dir, normalize(path)) then
           return true
         end
       end
@@ -69,7 +68,7 @@ local index = volatile.vault_index {
         end
       elseif event.path then
         local path = normalize(event.path)
-        if fs_util.is_subpath(path, context.dir) then
+        if vim.fs.relpath(context.dir, path) then
           if event_deleted(event) or not in_scope(path, context) then
             value.by_path[path] = nil
           else

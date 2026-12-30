@@ -7,7 +7,6 @@ local api = require "obsidian.api"
 local Workspace = require "obsidian.workspace"
 local parser = require "obsidian.link.parser"
 local uri = require "obsidian.uri"
-local fs_util = require "obsidian.util.fs"
 
 local operations = require "obsidian.link.operations"
 
@@ -79,7 +78,7 @@ local function missing_attachment_path(target, source_file)
 
   for _, candidate in ipairs(candidates) do
     local abs = vim.fs.normalize(tostring(candidate:resolve()))
-    if fs_util.is_subpath(abs, root) then
+    if vim.fs.relpath(root, abs) then
       return abs
     end
   end

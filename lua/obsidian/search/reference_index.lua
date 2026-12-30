@@ -1,7 +1,6 @@
 local vim_uri = require("obsidian.compat").uri
 local Workspace = require "obsidian.workspace"
 local filetypes = require "obsidian.filetypes"
-local fs_util = require "obsidian.util.fs"
 local volatile = require "obsidian.cache.volatile"
 local link_parser = require "obsidian.link.parser"
 
@@ -68,7 +67,7 @@ local function candidate(ref, source, source_dir, root)
       and target:find("/", 1, true)
       and vim.fs.normalize(vim.fs.joinpath(source_dir, target))
     or nil
-  if relative and (not source_path or not fs_util.is_subpath(source_path, root)) then
+  if relative and (not source_path or not vim.fs.relpath(root, source_path)) then
     return
   end
   local destination = relative and source_path or target:gsub("^/+", "")
@@ -83,7 +82,7 @@ local function candidate(ref, source, source_dir, root)
   local attachment_path
   if attachment then
     attachment_path = require("obsidian.link").missing_destination_path(target, source)
-    if not attachment_path or not fs_util.is_subpath(attachment_path, root) then
+    if not attachment_path or not vim.fs.relpath(root, attachment_path) then
       return
     end
     key = attachment_path:lower()

@@ -7,7 +7,6 @@ local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
 local fs = require "obsidian.fs"
 local is_note = require("obsidian.filetypes").is_note
-local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
 local string, table = string, table
 local Path = require "obsidian.path"
@@ -92,11 +91,7 @@ local function format_path(path, style, base_dir)
       local name = vim.api.nvim_buf_get_name(0)
       base_dir = name ~= "" and vim.fs.dirname(name) or nil
     end
-    local relpath = assert(
-      fs_util.relpath(tostring(base_dir or Workspace.dir()), path),
-      "failed to resolve link path against current note"
-    )
-    return relpath
+    return fs.relpath(tostring(base_dir or Workspace.dir()), path)
   else
     return vim.fs.basename(path)
   end
@@ -553,9 +548,9 @@ M.create_new_note = function(location, callback, opts)
   local creation_location = location
   if source_path and (vim.startswith(location, "./") or vim.startswith(location, "../")) then
     local target = vim.fs.normalize(vim.fs.joinpath(vim.fs.dirname(source_path), location))
-    local root = Workspace.dir(source_path)
-    if fs_util.is_subpath(target, root) then
-      creation_location = assert(fs_util.relpath(root, target))
+    local relative = vim.fs.relpath(Workspace.dir(source_path), target)
+    if relative then
+      creation_location = relative
       if not creation_location:find("/", 1, true) then
         creation_location = "/" .. creation_location
       end

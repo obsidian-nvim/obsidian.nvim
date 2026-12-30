@@ -40,6 +40,14 @@ local function with_open_failure(failure, run)
   return close_called
 end
 
+T["relpath"] = function()
+  eq(".", fs.relpath("/a", "/a/"))
+  eq("b", fs.relpath("/a", "/a/b"))
+  eq("../d/e", fs.relpath("/a/b/", "/a/d/e"))
+  eq("../..", fs.relpath("/a/b/c", "/a"))
+  eq("../../d/e", fs.relpath("/a/b/c", "/a/d/e"))
+end
+
 T["read_file preserves exact bytes"] = function()
   local path = vim.fn.tempname()
   local bytes = "\239\187\191first\0line\r\n\nlast"

@@ -79,7 +79,7 @@ local function resolve_attachment_source(src, done)
 
   local expanded = vim.fn.expand(src)
   ---@cast expanded string
-  local path = vim.fs.normalize(vim.fn.fnamemodify(expanded, ":p"))
+  local path = vim.fs.normalize(vim.fs.abspath(expanded))
   local stat = vim.uv.fs_stat(path)
   if stat and stat.type == "directory" then
     picker.find_files {

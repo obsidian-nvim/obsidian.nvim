@@ -1,7 +1,7 @@
 local vim_uri = require("obsidian.compat").uri
 local search = require "obsidian.search"
 local async = require "obsidian.async"
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 local Range = require "obsidian.range"
 local Workspace = require "obsidian.workspace"
 local SymbolKind = vim.lsp.protocol.SymbolKind
@@ -15,11 +15,8 @@ local SymbolKind = vim.lsp.protocol.SymbolKind
 ---@param abs_path string|obsidian.Path
 ---@return string
 local function relative_path_no_ext(abs_path)
-  local rel = fs_util.relpath(Workspace.dir(abs_path), tostring(abs_path))
-  if rel and vim.endswith(rel, ".md") then
-    rel = rel:sub(1, -4)
-  end
-  return rel or tostring(abs_path)
+  local rel = fs.relpath(Workspace.dir(abs_path), tostring(abs_path))
+  return (rel:gsub("%.md$", ""))
 end
 
 ---@param note obsidian.Note

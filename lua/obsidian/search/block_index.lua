@@ -1,6 +1,6 @@
 local is_note = require("obsidian.filetypes").is_note
 local block_ids = require "obsidian.parse.block_id"
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 local volatile = require "obsidian.cache.volatile"
 
 local M = {}
@@ -166,8 +166,7 @@ local function path_is_allowed(value, path)
   if not is_note(path, value.workspace) then
     return false
   end
-  local relative = fs_util.relpath(value.dir, path)
-  return relative ~= nil and (not value.ignore_checker or not value.ignore_checker:check(relative))
+  return not value.ignore_checker or not value.ignore_checker:check(fs.relpath(value.dir, path))
 end
 
 local function path_is_indexable(value, path)
@@ -212,7 +211,7 @@ end
 local function events_touch_dir(dir, events)
   for _, event in ipairs(events) do
     for _, path in pairs { event.path, event.old_path, event.new_path } do
-      if path and fs_util.is_subpath(normalize_path(path), dir) then
+      if path and vim.fs.relpath(dir, normalize_path(path)) then
         return true
       end
     end
@@ -243,16 +242,16 @@ local index = volatile.vault_index {
         local old_path = normalize_path(event.old_path)
         local new_path = normalize_path(event.new_path)
         local note_index
-        if fs_util.is_subpath(old_path, value.dir) then
+        if vim.fs.relpath(value.dir, old_path) then
           note_index = remove_owner(value, old_path)
           changed = note_index ~= nil or changed
         end
-        if fs_util.is_subpath(new_path, value.dir) then
+        if vim.fs.relpath(value.dir, new_path) then
           changed = refresh_owner(value, new_path, note_index) or changed
         end
       elseif event.path then
         local path = normalize_path(event.path)
-        if fs_util.is_subpath(path, value.dir) then
+        if vim.fs.relpath(value.dir, path) then
           if event_deleted(event) then
             changed = remove_owner(value, path) ~= nil or changed
           else
