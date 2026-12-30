@@ -6,6 +6,7 @@ local Workspace = require "obsidian.workspace"
 local log = require "obsidian.log"
 local refs = require "obsidian.parse.refs"
 local search = require "obsidian.search"
+local source = require "obsidian._source"
 local uri = require "obsidian.uri"
 
 ---@param new_name string
@@ -134,9 +135,7 @@ M.validate = function(note, new_name, opts)
 
   local old_path = opts.old_path or tostring(note.path)
   local new_path = opts.new_path or (vim.fs.joinpath(vim.fs.dirname(old_path), new_name) .. ".md")
-  if
-    tostring(new_path) ~= old_path and (Path.new(new_path):exists() or require("obsidian._source").buffer(new_path))
-  then
+  if tostring(new_path) ~= old_path and (Path.new(new_path):exists() or source.buffer(new_path)) then
     return false, "Note with same name exists"
   end
 
@@ -281,7 +280,17 @@ local function finish_rename(note, new_name, meta)
   local new_path = meta.new_path
   local old_path = meta.old_path
 
-  note.bufnr = vim.fn.bufnr(new_path, true)
+  -- Neovim 0.12 on Windows can move the file but miss the loaded buffer
+  -- when comparing native paths with slash-normalized buffer names.
+  local buf = source.buffer(new_path)
+  local moved_buf
+  if not buf and not vim.uv.fs_stat(old_path) and vim.uv.fs_stat(new_path) then
+    moved_buf = source.buffer(old_path)
+    if moved_buf then
+      vim.api.nvim_buf_set_name(moved_buf, new_path)
+    end
+  end
+  note.bufnr = buf or moved_buf or vim.fn.bufnr(new_path, true)
 
   -- Ensure files with renamed refs display correctly.
   for _, bufnr in ipairs(meta.buf_list) do
@@ -295,7 +304,8 @@ local function finish_rename(note, new_name, meta)
   note:update_frontmatter(note.bufnr)
 
   vim.api.nvim_buf_call(note.bufnr, function()
-    vim.cmd "silent update"
+    -- After nvim_buf_set_name the moved file would trigger E13 on :write.
+    vim.cmd(moved_buf and "silent write!" or "silent update")
   end)
   require("obsidian.cache").notes.rename(old_path, new_path)
 
@@ -360,8 +370,9 @@ M.rename = function(note, new_name, opts, callback)
       -- Run after the edit has been applied. With opts.apply=false the caller is
       -- expected to apply the returned edit synchronously from the callback.
       vim.schedule(function()
-        save()
+        -- Move the buffer before saving references so self-links don't recreate the old file.
         finish_rename(note, new_name, meta)
+        save()
       end)
     end
   end)

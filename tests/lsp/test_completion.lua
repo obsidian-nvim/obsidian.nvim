@@ -1554,6 +1554,7 @@ T["completion"]["restarts a bare vault block warm-up invalidated while loading"]
     ["target.md"] = "Stale target block",
   })
   child.lua [[
+    Obsidian.opts.file.watch = false -- The test injects the watched-file event itself.
     Obsidian.opts.completion.min_chars = 2
     _G.block_search_scans = 0
     local search = require "obsidian.search"
@@ -1599,6 +1600,7 @@ T["completion"]["rebuilds a vault block index invalidated while loading"] = func
     ["target.md"] = "Stale target",
   })
   child.lua [[
+    Obsidian.opts.file.watch = false -- The test injects the watched-file event itself.
     local target_path = tostring(Obsidian.dir / "target.md")
     vim.fn.bufload(vim.fn.bufadd(target_path))
 
