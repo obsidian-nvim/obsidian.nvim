@@ -1,7 +1,7 @@
 local vim_uri = require("obsidian.compat").uri
 local api = require "obsidian.api"
 local log = require "obsidian.log"
-local Note = require "obsidian.note"
+local Range = require "obsidian.range"
 local search = require "obsidian.search"
 local link_parser = require "obsidian.link.parser"
 local uri_util = require "obsidian.uri"
@@ -78,6 +78,16 @@ local function destination(ref)
   return location
 end
 
+---@param note obsidian.Note
+---@param range? obsidian.Range
+---@return lsp.Location
+local function note_location(note, range)
+  return {
+    uri = vim_uri.from_fname(tostring(assert(note.path, "note without path"))),
+    range = Range.to_lsp(range or Range.new(0, 0, 0, 0), "utf-8"),
+  }
+end
+
 ---@param notes obsidian.Note[]
 ---@param location string
 ---@param fragment? string
@@ -88,7 +98,7 @@ local function note_locations(notes, location, fragment)
     for _, note in ipairs(notes) do
       local section = note:resolve_section(fragment)
       if section then
-        matches[#matches + 1] = note:_location(section.range)
+        matches[#matches + 1] = note_location(note, section.range)
       end
     end
     if #matches > 0 then
@@ -99,7 +109,7 @@ local function note_locations(notes, location, fragment)
     log.warn("Link target '%s' does not exist in note '%s'", target, location)
   end
   return vim.tbl_map(function(note)
-    return note:_location()
+    return note_location(note)
   end, notes)
 end
 
@@ -122,10 +132,10 @@ function M.follow_link(ref, callback, source_bufnr)
     end
   end
   if location == "" and fragment then
-    local note = api.current_note(bufnr, Note._fragment_opts(fragment))
+    local note = api.current_note(bufnr, { fragment = fragment })
     local section = note and note:resolve_section(fragment)
     if note and section then
-      return callback(nil, { note:_location(section.range) })
+      return callback(nil, { note_location(note, section.range) })
     end
     return callback(nil, {})
   end
@@ -161,7 +171,7 @@ function M.follow_link(ref, callback, source_bufnr)
     })
   end, {
     buf_dir = source ~= "" and vim.fs.dirname(source) or nil,
-    notes = Note._fragment_opts(fragment),
+    notes = { fragment = fragment },
   })
 end
 

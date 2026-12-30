@@ -86,6 +86,7 @@ T["semantic queries replace disk matches and include hidden never-written buffer
     local disk = require("obsidian.note").get(root .. "/saved.md")
     local saved, buf = edit("saved.md", { "---", "aliases: [FreshAlias]", "---", "# Fresh", "[[New]]" })
     local new = edit("draft.md", { "# Brand new", "`[[New]]`", "  [[New]]", "#tag" })
+    assert(not require("obsidian.note").get(new):exists())
     vim.cmd.enew()
     assert(#search.find_notes("OldAlias") == 0)
     local alias = assert(search.resolve_note("freshalias")[1])

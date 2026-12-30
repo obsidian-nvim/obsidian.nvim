@@ -22,6 +22,38 @@ T["follow wiki links"] = function()
   eq({ 1, 0 }, child.api.nvim_win_get_cursor(0))
 end
 
+T["definition locations contain the target URI and full section range"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["referencer.md"] = "[[target]]\n[[target#Heading]]\n[[#Local]]\n# Local\nbody",
+    ["target.md"] = "Intro\n# Heading\nbody\n# Next\nend",
+  })
+  child.cmd("edit " .. files["referencer.md"])
+  h.child_wait_for_lsp_client(child, "obsidian-ls")
+  local function definition(line)
+    return h.child_lsp_request(
+      child,
+      "obsidian-ls",
+      "textDocument/definition",
+      ([=[{
+      textDocument = { uri = require("obsidian.compat").uri.from_buf(0) },
+      position = { line = %d, character = 3 },
+    }]=]):format(line)
+    )
+  end
+
+  local top = definition(0)[1]
+  fs_eq(files["target.md"], require("obsidian.compat").uri.to_fname(top.uri))
+  eq({ start = { line = 0, character = 0 }, ["end"] = { line = 0, character = 0 } }, top.range)
+
+  local section = definition(1)[1]
+  fs_eq(files["target.md"], require("obsidian.compat").uri.to_fname(section.uri))
+  eq({ start = { line = 1, character = 0 }, ["end"] = { line = 3, character = 0 } }, section.range)
+
+  local local_section = definition(2)[1]
+  fs_eq(files["referencer.md"], require("obsidian.compat").uri.to_fname(local_section.uri))
+  eq({ start = { line = 3, character = 0 }, ["end"] = { line = 5, character = 0 } }, local_section.range)
+end
+
 T["follow wiki links with missing headings without creating a note"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["referencer.md"] = "[[target#missing-heading]]",

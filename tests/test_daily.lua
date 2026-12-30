@@ -49,7 +49,7 @@ T["daily_note_path"]["should be able to initialize a daily note"] = function()
   local note = M.today()
   eq(true, note.path ~= nil)
   note:write()
-  eq(true, note:exists())
+  eq(true, note.path:is_file())
 end
 
 T["daily_note_path"]["should not add frontmatter for today when disabled"] = function()

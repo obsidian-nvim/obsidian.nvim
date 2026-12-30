@@ -325,6 +325,7 @@ M.find_notes_async = function(term, callback, opts)
 
   _search_async(term, dir, opts.search, workspace_opts, function(paths)
     local Note = require "obsidian.note"
+    ---@type table<string, obsidian._source.Draft>
     local drafts = not load_opts.disk_only and source.overlays(dir, opts.search) or {}
     -- Use the captured drafts; don't look up a live buffer for every disk hit.
     local disk_opts = vim.tbl_extend("force", load_opts, { disk_only = true })

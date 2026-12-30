@@ -75,6 +75,15 @@ T["didRenameFiles skips applyEdit when confirmation is declined"] = function()
   eq(nil, result.method)
 end
 
+T["didRenameFiles updates references to a renamed note"] = function()
+  local root = child.Obsidian.dir
+  h.mock_vault_contents(root, { ["old.md"] = "# Old", ["ref.md"] = "[[old]] [Old](old.md)" })
+  local result = rename("old.md", "new.md")
+  eq({ "[[new]] [Old](new.md)" }, result.lines)
+  eq(true, (root / "new.md"):is_file())
+  eq(false, (root / "old.md"):exists())
+end
+
 T["didRenameFiles updates folder-relative links only"] = function()
   h.child_mock_vault_contents(child, {
     ["old/index.md"] = "# Index",

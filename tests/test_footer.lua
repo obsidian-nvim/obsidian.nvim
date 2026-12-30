@@ -1,173 +1,131 @@
 local eq = MiniTest.expect.equality
 local h = dofile "tests/helpers.lua"
 
-local T, child = h.child_vault()
+local T, child = h.child_vault {
+  pre_case = [[
+    Obsidian.opts.file.watch = false
+    Obsidian.opts.footer.format = "{{words}} words, {{backlinks}} backlinks"
+    Obsidian.opts.statusline.enabled = false
+    local path = tostring(Obsidian.dir / "current.md")
+    vim.fn.writefile({ "# Current" }, path)
+    vim.cmd.edit(vim.fn.fnameescape(path))
+    buf = vim.api.nvim_get_current_buf()
+    footer = require "obsidian.footer"
+    function changed(name, old_name)
+      require("obsidian.lsp.watchfiles").handle { {
+        path = tostring(Obsidian.dir / name),
+        old_path = old_name and tostring(Obsidian.dir / old_name),
+        new_path = old_name and tostring(Obsidian.dir / name),
+        type = old_name and "renamed" or "changed",
+      } }
+    end
+  ]],
+}
+
+-- Read the rendered status after the scheduled update, including when an event
+-- should leave the previous status untouched.
+local function update(action)
+  return h.child_await(child, action .. [[
+      vim.schedule(function() done(vim.b[buf].obsidian_status) end)
+    ]], { desc = "footer update" })
+end
+
+local function count_searches()
+  h.child_setup_cache(child, { enabled = false })
+  child.lua [[
+    searches = 0
+    require("obsidian.search").find_backlinks_async = function(_, callback)
+      searches = searches + 1
+      callback(vim.fn.range(searches))
+    end
+  ]]
+end
 
 T["refreshes backlinks only for changes in other files"] = function()
-  child.lua [[
-    local path = vim.fs.joinpath(tostring(Obsidian.dir), "current.md")
-    vim.fn.writefile({ "# Current" }, path)
-    vim.cmd("edit " .. vim.fn.fnameescape(path))
-
-    local original_schedule = vim.schedule
-    vim.schedule = function(fn)
-      fn()
-    end
-
-    local Note = require "obsidian.note"
-    local original_status = Note.status
-    local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback({ words = 1, chars = 2, properties = 0, backlinks = update_backlinks and 3 or nil })
-    end
-
-    require("obsidian.footer").start(0)
-    vim.api.nvim_exec_autocmds("TextChanged", { buffer = 0 })
-
-    local watchfiles = require "obsidian.lsp.watchfiles"
-    watchfiles.handle { {
-      path = path,
-      type = vim.lsp.protocol.FileChangeType.Changed,
-    } }
-    _G.calls_after_current_file = #calls
-
-    watchfiles.handle { {
-      path = vim.fs.joinpath(tostring(Obsidian.dir), "other.md"),
-      type = vim.lsp.protocol.FileChangeType.Changed,
-    } }
-
-    _G.initial_update_backlinks = calls[1]
-    _G.text_update_backlinks = calls[2]
-    _G.external_update_backlinks = calls[3]
-    _G.footer_update_interval = vim.g.obsidian_footer_update_interval
-    Note.status = original_status
-    vim.schedule = original_schedule
+  count_searches()
+  eq("2 words, 1 backlinks", update "footer.start(0)")
+  eq(
+    "3 words, 1 backlinks",
+    update [[
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "one two three" })
+    vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
   ]]
-
-  eq(true, child.lua_get "initial_update_backlinks")
-  eq(false, child.lua_get "text_update_backlinks")
-  eq(2, child.lua_get "calls_after_current_file")
-  eq(true, child.lua_get "external_update_backlinks")
-  eq(vim.NIL, child.lua_get "footer_update_interval")
+  )
+  eq("3 words, 1 backlinks", update [[changed("current.md")]])
+  eq("3 words, 2 backlinks", update [[changed("other.md")]])
+  eq(vim.NIL, child.lua_get "vim.g.obsidian_footer_update_interval")
 end
 
 T["does not refresh backlinks for non-note or hidden file events"] = function()
-  child.lua [[
-    local path = vim.fs.joinpath(tostring(Obsidian.dir), "current.md")
-    vim.fn.writefile({ "# Current" }, path)
-    vim.cmd("edit " .. vim.fn.fnameescape(path))
-
-    local original_schedule = vim.schedule
-    vim.schedule = function(fn)
-      fn()
-    end
-
-    local Note = require "obsidian.note"
-    local original_status = Note.status
-    local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback({ words = 1, chars = 2, properties = 0, backlinks = update_backlinks and 3 or nil })
-    end
-
-    require("obsidian.footer").start(0)
-
-    local watchfiles = require "obsidian.lsp.watchfiles"
-    local function fire(p)
-      watchfiles.handle { {
-        path = p,
-        type = vim.lsp.protocol.FileChangeType.Changed,
-      } }
-    end
-
-    fire(vim.fs.joinpath(tostring(Obsidian.dir), "image.png"))
-    _G.calls_after_png = #calls
-    fire(vim.fs.joinpath(tostring(Obsidian.dir), ".conform.123.current.md"))
-    _G.calls_after_hidden = #calls
-    fire(vim.fs.joinpath(tostring(Obsidian.dir), "other.md"))
-    _G.calls_after_note = #calls
-    _G.note_update_backlinks = calls[#calls]
-    watchfiles.handle { {
-      old_path = vim.fs.joinpath(tostring(Obsidian.dir), "old.md"),
-      new_path = vim.fs.joinpath(tostring(Obsidian.dir), "new.md"),
-      type = vim.lsp.protocol.FileChangeType.Changed,
-    } }
-    _G.calls_after_rename = #calls
-    _G.rename_update_backlinks = calls[#calls]
-
-    Note.status = original_status
-    vim.schedule = original_schedule
-  ]]
-
-  eq(1, child.lua_get "calls_after_png")
-  eq(1, child.lua_get "calls_after_hidden")
-  eq(2, child.lua_get "calls_after_note")
-  eq(true, child.lua_get "note_update_backlinks")
-  eq(3, child.lua_get "calls_after_rename")
-  eq(true, child.lua_get "rename_update_backlinks")
+  count_searches()
+  eq("2 words, 1 backlinks", update "footer.start(buf)")
+  eq("2 words, 1 backlinks", update [[changed("image.png")]])
+  eq("2 words, 1 backlinks", update [[changed(".conform.123.current.md")]])
+  eq("2 words, 2 backlinks", update [[changed("other.md")]])
+  eq("2 words, 3 backlinks", update [[changed("new.md", "old.md")]])
 end
 
 T["event filter ignores hidden components above the workspace root"] = function()
   child.lua [[
     local Path = require "obsidian.path"
-    -- A workspace root under a dot-prefixed directory, derived from the test
-    -- vault's (existing) parent so that path resolution behaves the same on
-    -- every platform.
-    local root = Path.new(vim.fs.joinpath(vim.fs.dirname(tostring(Obsidian.dir)), ".vaults", "main")):resolve()
+    local parent = vim.fs.dirname(tostring(Obsidian.dir))
+    local root = Path.new(vim.fs.joinpath(parent, ".vaults", "main")):resolve()
     local ws = { root = root, name = "main" }
-    local affects = require("obsidian.footer")._event_affects_backlinks
-
-    _G.note_in_dotdir_vault = affects({ path = vim.fs.joinpath(tostring(root), "note.md") }, ws)
-    _G.hidden_file_in_vault = affects({ path = vim.fs.joinpath(tostring(root), ".conform.1.note.md") }, ws)
-    _G.hidden_dir_in_vault = affects({ path = vim.fs.joinpath(tostring(root), ".trash", "note.md") }, ws)
-    _G.non_note_in_vault = affects({ path = vim.fs.joinpath(tostring(root), "image.png") }, ws)
-    _G.outside_workspace =
-      affects({ path = vim.fs.joinpath(vim.fs.dirname(tostring(Obsidian.dir)), "elsewhere", "note.md") }, ws)
+    function affects(name)
+      return footer._event_affects_backlinks({ path = vim.fs.joinpath(tostring(root), name) }, ws)
+    end
+    outside = footer._event_affects_backlinks({ path = vim.fs.joinpath(parent, "elsewhere", "note.md") }, ws)
   ]]
-
-  eq(true, child.lua_get "note_in_dotdir_vault")
-  eq(false, child.lua_get "hidden_file_in_vault")
-  eq(false, child.lua_get "hidden_dir_in_vault")
-  eq(false, child.lua_get "non_note_in_vault")
-  eq(false, child.lua_get "outside_workspace")
+  eq(true, child.lua_get [[affects("note.md")]])
+  eq(false, child.lua_get [[affects(".conform.1.note.md")]])
+  eq(false, child.lua_get [[affects(".trash/note.md")]])
+  eq(false, child.lua_get [[affects("image.png")]])
+  eq(false, child.lua_get "outside")
 end
 
 T["does not compute backlinks when no display format uses them"] = function()
+  count_searches()
+  child.lua [[Obsidian.opts.footer.format = "{{words}} words"]]
+  eq("2 words", update "footer.start(buf)")
+  eq("2 words", update [[changed("other.md")]])
+  eq(0, child.lua_get "searches")
+end
+
+T["uses cached backlinks and retains them on text updates"] = function()
+  h.write("[[current]]", child.Obsidian.dir / "other.md")
+  h.child_setup_cache(child)
   child.lua [[
-    local path = vim.fs.joinpath(tostring(Obsidian.dir), "current.md")
-    vim.fn.writefile({ "# Current" }, path)
-    vim.cmd("edit " .. vim.fn.fnameescape(path))
-    Obsidian.opts.footer.format = "{{words}} words"
-    Obsidian.opts.statusline.enabled = false
-
-    local original_schedule = vim.schedule
-    vim.schedule = function(fn)
-      fn()
+    require("obsidian.search").find_backlinks_async = function() error("unexpected backlink search") end
+    local cache = require "obsidian.cache"
+    local ready = cache.is_ready
+    cache.is_ready = function() return false end
+    cache.when_ready = function(callback)
+      resume = function()
+        cache.is_ready = ready
+        callback()
+      end
     end
-
-    local Note = require "obsidian.note"
-    local original_status = Note.status
-    local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback { words = 1, chars = 2, properties = 0 }
-    end
-
-    require("obsidian.footer").start(0)
-    require("obsidian.lsp.watchfiles").handle { {
-      path = vim.fs.joinpath(tostring(Obsidian.dir), "other.md"),
-      type = vim.lsp.protocol.FileChangeType.Changed,
-    } }
-
-    _G.initial_update_backlinks = calls[1]
-    _G.call_count = #calls
-    Note.status = original_status
-    vim.schedule = original_schedule
   ]]
+  update "footer.start(buf)"
+  eq("2 words, 1 backlinks", update "resume()")
+  child.lua [[
+    vim.cmd.edit(vim.fn.fnameescape(tostring(Obsidian.dir / "other.md")))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "removed link" })
+  ]]
+  eq("2 words, 1 backlinks", update [[vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })]])
+  eq("2 words, 0 backlinks", update [[changed("other.md")]])
+end
 
-  eq(false, child.lua_get "initial_update_backlinks")
-  eq(1, child.lua_get "call_count")
+T["counts words in the attached buffer after changing focus"] = function()
+  child.lua [[Obsidian.opts.footer.format = "{{words}} words"]]
+  eq(
+    "2 words",
+    update [[
+    footer.start(0)
+    vim.cmd.enew()
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "different" })
+  ]]
+  )
 end
 
 return T

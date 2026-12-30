@@ -89,7 +89,7 @@ end
 ---Open a daily note, creating it only if there is no existing file or draft.
 ---@param note obsidian.Note
 M.open = function(note)
-  if not note.bufnr and not note:exists() then
+  if not note.bufnr and (not note.path or not require("obsidian._source").exists(note.path)) then
     note:write()
   end
   note:open()

@@ -130,7 +130,7 @@ M.nav_link = function(direction, include_hints)
     return { line = link.line, start = link.start }
   end, note:links())
   if include_hints and require("obsidian.cache").is_enabled() then
-    for _, hint in ipairs(note:link_suggestions()) do
+    for _, hint in ipairs(link_suggestion.find(note)) do
       matches[#matches + 1] = {
         line = hint.range.start_row + 1,
         start = hint.range.start_col,

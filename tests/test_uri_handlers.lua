@@ -109,7 +109,7 @@ T["daily persists content without opening"] = function()
   local result = uri.handle "obsidian://daily?content=journal&silent"
 
   eq(true, result.ok)
-  eq(true, result.note:exists())
+  eq(true, result.note.path:is_file())
   eq({ "journal" }, h.read(result.note.path))
   eq(false, vim.api.nvim_buf_get_name(0) == tostring(result.note.path))
 end

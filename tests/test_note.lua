@@ -530,8 +530,12 @@ T["add_alias"] = new_set()
 T["add_alias"]["should be able to add an alias"] = function()
   local note = from_str(foo, "foo.md")
   eq(#note.aliases, 2)
-  note:add_alias "Foo Bar"
+  eq(true, note:add_alias "Foo Bar")
+  eq(false, note:add_alias "Foo Bar")
   eq(#note.aliases, 3)
+  eq(true, note:add_tag "tag")
+  eq(false, note:add_tag "tag")
+  eq({ "tag" }, note.tags)
 end
 
 T["get"] = new_set()
@@ -573,7 +577,7 @@ T["from_lines"]["should work from a lines"] = function()
   eq(note.aliases[1], "foo")
   eq(note.aliases[2], "Foo")
   eq({ id = "foo", aliases = { "foo", "Foo" }, tags = {} }, note.metadata)
-  eq(note:fname(), "foo.md")
+  eq("foo.md", vim.fs.basename(tostring(note.path)))
   eq(true, note.has_frontmatter)
   eq(#note.tags, 0)
 end
@@ -694,11 +698,7 @@ T["from_lines"]["should resolve anchor locations to full section ranges"] = func
   local section = assert(note:resolve_section "#header-2")
   eq(note.anchor_links["#header-2#sub-header-3-a"].section, note:resolve_section "#Header 2#Sub Header 3 A")
   eq(nil, note:resolve_section "#missing")
-  local location = note:_location(section.range)
-  eq({
-    start = { line = 8, character = 0 },
-    ["end"] = { line = 13, character = 0 },
-  }, location.range)
+  eq({ start_row = 8, start_col = 0, end_row = 13, end_col = 0 }, section.range)
 end
 
 T["from_lines"]["should collect setext header anchors"] = function()
@@ -712,10 +712,7 @@ T["from_lines"]["should collect setext header anchors"] = function()
     header = "Title",
     level = 1,
   }, anchor_fields(note.anchor_links["#title"]))
-  eq({
-    start = { line = 0, character = 0 },
-    ["end"] = { line = 4, character = 0 },
-  }, note:_location(note:resolve_section("#title").range).range)
+  eq({ start_row = 0, start_col = 0, end_row = 4, end_col = 0 }, note:resolve_section("#title").range)
 end
 
 local note_with_blocks = [[---
@@ -771,7 +768,7 @@ T["from_lines"]["should work from a file w/o frontmatter"] = function()
   eq(nil, note.metadata.id)
   eq(#note.aliases, 0)
   eq(#note.tags, 0)
-  not_eq(note:fname(), nil)
+  not_eq(note.path, nil)
   eq(false, note.has_frontmatter)
 end
 
@@ -819,8 +816,8 @@ extra:
 
   base_note:merge(other_note)
 
-  eq(true, base_note:has_alias "beta")
-  eq(true, base_note:has_tag "two")
+  eq({ "alpha", "beta" }, base_note.aliases)
+  eq({ "one", "two" }, base_note.tags)
   eq({ "bar", "baz" }, base_note.metadata.foo)
   eq({ 1, 2 }, base_note.metadata.extra)
 end
@@ -849,17 +846,40 @@ foo: baz
 
   base_note:merge(other_note)
 
-  eq(true, base_note:has_alias "beta")
-  eq(true, base_note:has_tag "two")
+  eq({ "beta" }, base_note.aliases)
+  eq({ "two" }, base_note.tags)
   eq("baz", base_note.metadata.foo)
   eq(true, base_note.has_frontmatter)
+end
+
+T["get"]["a fragment prepares only the requested index"] = function()
+  local path = Obsidian.dir / "target.md"
+  h.write("# Heading\nbody ^block", path)
+  local heading = M.get(path, { fragment = "#Heading" })
+  local block = M.get(path, { fragment = "#^block" })
+  eq(1, heading.anchor_links["#heading"].line)
+  eq(nil, heading.blocks)
+  eq(2, block.blocks["^block"].line)
+  eq(nil, block.anchor_links)
+end
+
+T["documented compatibility methods"] = function()
+  local note = M.new("target", { "Alias" }, { "tag" }, Obsidian.dir / "target.md")
+  eq(false, note:exists())
+  h.write("# Target", note.path)
+  eq(true, note:exists())
+  eq("target.md", note:fname())
+  eq(require("obsidian.compat").uri.from_fname(tostring(note.path)), note:uri())
+  eq(true, note:has_alias "Alias")
+  eq(true, note:has_tag "tag")
+  eq(false, M.new("pathless"):exists())
 end
 
 T["get"]["should work from a README"] = function()
   local note = M.get "README.md"
   eq(note.id, "README")
   eq(#note.tags, 0)
-  eq(note:fname(), "README.md")
+  eq("README.md", vim.fs.basename(tostring(note.path)))
   eq(false, note:should_save_frontmatter())
 end
 
@@ -887,71 +907,33 @@ T["get"]["disk reads keep the same line limit as from_lines"] = function()
   eq(expected.raw_contents, note.raw_contents)
 end
 
-T["_is_frontmatter_boundary()"] = function()
-  eq(true, M._is_frontmatter_boundary "---")
-  eq(true, M._is_frontmatter_boundary "----")
-end
+T["resolve_path"] = new_set()
 
---- @type obsidian.config.CustomTemplateOpts
-local zettelConfig = {
-  notes_subdir = "/custom/path/to/zettels",
-  note_id_func = function()
-    return "hummus"
-  end,
-}
-
-T["_get_note_creation_opts"] = new_set {
-  hooks = {
-    pre_case = function()
-      Obsidian.opts.templates.customizations = {
-        Zettel = zettelConfig,
-      }
-    end,
-  },
-}
-
-T["_get_note_creation_opts"]["should not load customizations for non-existent templates"] = function()
-  local spec = M._get_creation_opts { template = "zettel" }
-
-  eq(spec.notes_subdir, Obsidian.opts.notes_subdir)
-  eq(spec.note_id_func, Obsidian.opts.note_id_func)
-  eq(spec.new_notes_location, Obsidian.opts.new_notes_location)
-end
-
-T["_get_note_creation_opts"]["should load customizations for existing template"] = function()
-  local temp_template = api.templates_dir() / "zettel"
-  vim.fn.writefile({}, tostring(temp_template))
-
-  local spec = assert(M._get_creation_opts { template = "zettel" })
-
-  eq(spec.notes_subdir, zettelConfig.notes_subdir)
-  eq(spec.note_id_func, zettelConfig.note_id_func)
-end
-
-T["_get_note_creation_opts"]["should fallback to global note_id_func if customization omits it"] = function()
-  local partialConfig = {
-    notes_subdir = "partials",
-  }
-  Obsidian.opts.templates.customizations = {
-    Partial = partialConfig,
-  }
-  local temp_template = api.templates_dir() / "Partial"
-  vim.fn.writefile({}, tostring(temp_template))
-  local spec = assert(M._get_creation_opts { template = "Partial" })
-  eq(spec.notes_subdir, "partials")
-  eq(spec.note_id_func, Obsidian.opts.note_id_func)
-end
-
-T["new_note_path"] = new_set()
-
-T["new_note_path"]['should only append one ".md" at the end of the path'] = function()
-  Obsidian.opts.note_path_func = function(spec)
-    return (spec.dir / "foo-bar-123"):with_suffix ".md.md.md"
+T["resolve_path"]["only applies customizations to existing templates"] = function()
+  Obsidian.opts.note_id_func = function()
+    return "default"
   end
+  Obsidian.opts.templates.customizations = {
+    Zettel = {
+      notes_subdir = "zettels",
+      note_id_func = function()
+        return "custom"
+      end,
+    },
+    Partial = { notes_subdir = "partials" },
+  }
+  eq(Obsidian.dir / "default.md", M.resolve_path { template = "zettel" })
+  h.write("", api.templates_dir() / "zettel")
+  h.write("", api.templates_dir() / "Partial")
+  eq(Obsidian.dir / "zettels/custom.md", M.resolve_path { template = "zettel" })
+  eq(Obsidian.dir / "partials/default.md", M.resolve_path { template = "Partial" })
+end
 
-  -- Okay to set `id` and `dir` to default values because `note_path_func` is set
-  local path = M._generate_path("", Path:new())
-  eq(Path:new() / "foo-bar-123.md", path) -- TODO: ?
+T["resolve_path"]["keeps only one .md suffix from note_path_func"] = function()
+  Obsidian.opts.note_path_func = function(spec)
+    return spec.dir / "foo.md.md.md"
+  end
+  eq(Obsidian.dir / "foo.md", M.resolve_path { id = "foo" })
 end
 
 T["resolve_id_path"] = new_set {
@@ -1296,6 +1278,16 @@ T["format_link"]["markdown should respect link.format"] = function()
 end
 
 T["frontmatter_lines"] = new_set()
+
+T["frontmatter_lines"]["preserves key order with long delimiters"] = function()
+  local lines = { "----", "z: last", "a: first", "----" }
+  local note = M.from_lines(lines)
+  Obsidian.opts.frontmatter.sort = vim.NIL
+  Obsidian.opts.frontmatter.func = function()
+    return { a = "first", z = "last" }
+  end
+  eq({ "---", "z: last", "a: first", "---" }, note:frontmatter_lines(lines))
+end
 
 T["frontmatter_lines"]["respects opts.frontmatter.sort over parsed key order"] = function()
   -- Regression test for #818: when a note already has frontmatter, the parsed

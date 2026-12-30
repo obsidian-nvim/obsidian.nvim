@@ -64,7 +64,7 @@ require("obsidian").setup {
 
       local link = note:format_link { label = label }
       local daily = require("obsidian.daily").today()
-      if not daily:exists() then
+      if not daily.bufnr and not daily.path:is_file() then
         daily = daily:write()
       end
 
@@ -83,7 +83,7 @@ Plugins or scripts that call `Note.create` can set their own scope:
 -- you can build your own action/command/keymap around this, and then script custom hooks in opt.callbacks.create_note
 local note = require("obsidian.note").create {
   title = "The Wire",
-  template = "TV show.md"
+  template = "TV show.md",
   scope = "media",
 }
 ```

@@ -123,8 +123,8 @@ M.validate = function(note, new_name, opts)
   opts = opts or {}
   new_name = normalize_name(new_name)
 
-  local Note = require "obsidian.note"
-  local valid, reason = Note.is_valid_filename(new_name)
+  local util = require "obsidian.util"
+  local valid, reason = util.is_valid_filename(new_name)
   if not valid then
     return false, ("Invalid filename %q: %s"):format(new_name, reason)
   end

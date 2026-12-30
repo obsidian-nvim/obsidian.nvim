@@ -8,7 +8,6 @@
 ---
 ---@toc
 
-local vim_uri = require("obsidian.compat").uri
 local Document = require "obsidian.parse.document"
 local Path = require "obsidian.path"
 local yaml = require "obsidian.yaml"
@@ -27,7 +26,6 @@ local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
 local ignore = require "obsidian.ignore"
 local Section = require "obsidian.section"
-local Range = require "obsidian.range"
 
 local SKIP_UPDATING_FRONTMATTER = { "README.md", "CONTRIBUTING.md", "CHANGELOG.md" }
 
@@ -97,6 +95,7 @@ local Note = {}
 ---@class (exact) obsidian.note.LoadOpts
 ---@field disk_only? boolean Read the saved version of a path even if a buffer is loaded.
 ---@field max_lines integer|?
+---@field fragment? string Prepare the index needed for a `#heading` or `#^block` destination.
 ---@field collect_anchor_links boolean|?
 ---@field collect_blocks boolean|?
 ---@field collect_block_candidates boolean|?
@@ -365,11 +364,7 @@ Note.__tostring = function(self)
 end
 
 Note.is_note_obj = function(note)
-  if getmetatable(note) == Note then
-    return true
-  else
-    return false
-  end
+  return getmetatable(note) == Note
 end
 
 --- Generate a unique ID for a new note. This respects the user's `note_id_func` if configured,
@@ -410,34 +405,19 @@ local function prompt_for_valid_filename(invalid_name)
   end
 end
 
-Note.is_valid_filename = util.is_valid_filename
-Note.prompt_for_valid_filename = prompt_for_valid_filename
-
---- Generate the file path for a new note given its ID, parent directory, and title.
---- This respects the user's `note_path_func` if configured, otherwise essentially falls back to
---- `note_opts.dir / (note_opts.id .. ".md")`.
----
----@param id string The note ID
----@param dir obsidian.Path The note path
----@param note_path_func? fun(spec: { id: string, dir: obsidian.Path }): string|obsidian.Path
+---@param id string
+---@param dir obsidian.Path
+---@param note_path_func fun(spec: { id: string, dir: obsidian.Path }): string|obsidian.Path
 ---@return obsidian.Path
 ---@private
-Note._generate_path = function(id, dir, note_path_func)
-  ---@type obsidian.Path
-  local path
+local function generate_path(id, dir, note_path_func)
+  local path = Path.new(note_path_func { id = id, dir = dir })
 
-  note_path_func = note_path_func or Obsidian.opts.note_path_func
-  path = Path.new(note_path_func { id = id, dir = dir })
-
-  -- NOTE: `opts.dir` should always be absolute, but for extra safety we handle the case where
-  if not path:is_absolute() and (dir:is_absolute() or not dir:is_parent_of(path)) then
+  if not path:is_absolute() then
     path = dir / path
   end
 
-  -- TODO: automatically cleanup instead of call with_suffix in default and in cleanup
-
-  -- Ensure there is only one ".md" suffix. This might arise if `note_path_func`
-  -- supplies an unusual implementation returning something like /bad/note/id.md.md.md
+  -- Custom path functions may already have appended one or more suffixes.
   while path.filename:match "%.md$" do
     path.filename = path.filename:gsub("%.md$", "")
   end
@@ -448,9 +428,9 @@ end
 --- Selects the strategy to use when resolving the note title, id, and path
 ---@param opts obsidian.note.NoteOpts The note creation options
 ---@param workspace obsidian.Workspace|?
----@return obsidian.note.NoteCreationOpts The strategy to use for creating the note
+---@return obsidian.note.NoteCreationOpts
 ---@private
-Note._get_creation_opts = function(opts, workspace)
+local function creation_options(opts, workspace)
   local workspace_opts = Workspace.options(workspace)
   --- @type obsidian.note.NoteCreationOpts
   local ret = {
@@ -537,7 +517,7 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename, predictions)
   local id, dir = opts.id, opts.dir
   local workspace = Workspace.find(opts.source_path) or Workspace.current()
   local workspace_opts = Workspace.options(workspace)
-  local creation_opts = Note._get_creation_opts(opts or {}, workspace)
+  local creation_opts = creation_options(opts, workspace)
   local workspace_dir = workspace.root
 
   if id then
@@ -622,7 +602,7 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename, predictions)
 
   -- Generate path.
   ---@cast id string
-  local path = Note._generate_path(id, dir, creation_opts.note_path_func)
+  local path = generate_path(id, dir, creation_opts.note_path_func)
 
   -- Reject generated filenames that are invalid on any platform.
   local valid, reason = util.is_valid_filename(path.stem)
@@ -632,7 +612,7 @@ Note._resolve_id_path = function(opts, prompt_invalid_filename, predictions)
         error(("invalid note filename %q: %s"):format(path.stem, reason), 2)
       end
       id = prompt_for_valid_filename(path.stem)
-      path = Note._generate_path(id, dir, creation_opts.note_path_func)
+      path = generate_path(id, dir, creation_opts.note_path_func)
       valid, reason = util.is_valid_filename(path.stem)
     end
   end
@@ -768,39 +748,6 @@ Note.display_info = function(self, opts)
   return table.concat(info, "\n")
 end
 
---- Check if the note exists on the file system.
----
----@return boolean
-Note.exists = function(self)
-  ---@diagnostic disable-next-line: return-type-mismatch
-  return self.path ~= nil and self.path:is_file()
-end
-
---- Get the filename associated with the note.
----
----@return string|?
-Note.fname = function(self)
-  if self.path == nil then
-    return nil
-  else
-    return vim.fs.basename(tostring(self.path))
-  end
-end
-
---- Get file uri
----
----@return string?
-Note.uri = function(self)
-  assert(self.path, "getting uri for note without path")
-  return vim_uri.from_fname(tostring(self.path))
-end
-
----@param range? obsidian.Range
----@return lsp.Location
-Note._location = function(self, range)
-  return { uri = self:uri(), range = Range.to_lsp(range or Range.new(0, 0, 0, 0), "utf-8") }
-end
-
 --- Get a list of all of the different string that can identify this note via references,
 --- including the ID, aliases, and filename.
 ---@param opts { lowercase: boolean|? }|?
@@ -871,31 +818,13 @@ Note.get_reference_paths = function(self, opts)
   end
 end
 
---- Check if a note has a given alias.
----
----@param alias string
----
----@return boolean
-Note.has_alias = function(self, alias)
-  return vim.list_contains(self.aliases, alias)
-end
-
---- Check if a note has a given tag.
----
----@param tag string
----
----@return boolean
-Note.has_tag = function(self, tag)
-  return vim.list_contains(self.tags, tag)
-end
-
 --- Add an alias to the note.
 ---
 ---@param alias string
 ---
 ---@return boolean added True if the alias was added, false if it was already present.
 Note.add_alias = function(self, alias)
-  if not self:has_alias(alias) then
+  if not vim.list_contains(self.aliases, alias) then
     table.insert(self.aliases, alias)
     return true
   else
@@ -909,7 +838,7 @@ end
 ---
 ---@return boolean added True if the tag was added, false if it was already present.
 Note.add_tag = function(self, tag)
-  if not self:has_tag(tag) then
+  if not vim.list_contains(self.tags, tag) then
     table.insert(self.tags, tag)
     return true
   else
@@ -1104,12 +1033,15 @@ Note.from_lines = function(lines, path, opts)
     end
   end
 
+  local block_fragment = opts.fragment and vim.startswith(opts.fragment, "#^")
+  local collect_blocks = opts.collect_blocks or block_fragment
+  local collect_anchors = opts.collect_anchor_links or (opts.fragment ~= nil and not block_fragment)
   ---@type obsidian.Section[]|?, table<string, obsidian.note.Block>|?, obsidian.Section[]|?
   local sections, blocks, block_candidates
-  if opts.collect_sections or opts.collect_anchor_links or opts.collect_blocks or opts.collect_block_candidates then
+  if opts.collect_sections or collect_anchors or collect_blocks or opts.collect_block_candidates then
     sections, blocks, block_candidates = Section.parse(contents, {
       start_row = document:body_start_row(),
-      collect_blocks = opts.collect_blocks,
+      collect_blocks = collect_blocks,
       collect_block_candidates = opts.collect_block_candidates,
       document = document,
     })
@@ -1117,7 +1049,7 @@ Note.from_lines = function(lines, path, opts)
 
   ---@type table<string, obsidian.note.HeaderAnchor>|?
   local anchor_links
-  if opts.collect_anchor_links then
+  if collect_anchors then
     local headings = {}
     for _, section in ipairs(assert(sections, "sections must be parsed when collecting anchor links")) do
       if section.header then
@@ -1166,17 +1098,6 @@ Note.from_lines = function(lines, path, opts)
   return n, warnings
 end
 
---- Check if a line matches a frontmatter boundary.
----
----@param line string
----
----@return boolean
----
----@private
-Note._is_frontmatter_boundary = function(line)
-  return Document.parse({ line }).frontmatter ~= nil
-end
-
 Note.frontmatter = require("obsidian.builtin").frontmatter
 
 --- Get frontmatter lines that can be written to a buffer.
@@ -1191,37 +1112,26 @@ Note.frontmatter_lines = function(self, current_lines)
     ---@cast configured_order string[]|fun(a: any, b: any): boolean
     order = configured_order
   end
-  local syntax_ok
-  local has_frontmatter = current_lines and not vim.tbl_isempty(current_lines)
-
-  if has_frontmatter then
-    local yaml_body_lines = vim.tbl_filter(function(line)
-      return not Note._is_frontmatter_boundary(line)
-    end, current_lines or {})
-    -- Preserve the existing frontmatter's key order only when the user hasn't
-    -- configured an explicit sort. Otherwise the user's `frontmatter.sort`
-    -- would be silently overwritten by the parsed order on every save.
-    local parse_result = { pcall(yaml.loads, table.concat(yaml_body_lines, "\n")) }
-    syntax_ok = parse_result[1]
-    local parsed_order = parse_result[3]
-    if order == nil then
-      order = parsed_order
+  if current_lines and #current_lines > 0 then
+    local region = Document.parse(current_lines).frontmatter
+    local body = region and region.body_range
+    local lines = body and vim.list_slice(current_lines, body.start_row + 1, body.end_row) or current_lines
+    local ok, _, parsed_order = pcall(yaml.loads, table.concat(lines, "\n"))
+    if not ok then
+      log.info "invalid yaml syntax in frontmatter"
+      return current_lines
     end
+    -- Preserve source order unless the user configured an explicit sort.
+    order = order or parsed_order
   end
-  if syntax_ok or not has_frontmatter then -- if parse success or there's no frontmatter (and should insert)
-    local frontmatter_func = frontmatter_opts.func
-    ---@cast frontmatter_func -nil
-    ---@diagnostic disable-next-line: param-type-mismatch
-    local frontmatter_properties = frontmatter_func(self)
-    if frontmatter_properties and not vim.tbl_isempty(frontmatter_properties) then
-      return Frontmatter.dump(frontmatter_properties, order)
-    else
-      return current_lines or {}
-    end
-  else
-    log.info "invalid yaml syntax in frontmatter"
-    return current_lines or {}
+  local frontmatter_func = frontmatter_opts.func
+  ---@cast frontmatter_func -nil
+  ---@diagnostic disable-next-line: param-type-mismatch
+  local properties = frontmatter_func(self)
+  if properties and not vim.tbl_isempty(properties) then
+    return Frontmatter.dump(properties, order)
   end
+  return current_lines or {}
 end
 
 --- Update the frontmatter in a buffer for the note.
@@ -1243,8 +1153,7 @@ end
 --- @param note obsidian.Note The note
 --- @return boolean true if so
 local is_in_frontmatter_blacklist = function(note)
-  local fname = note:fname()
-  return (fname ~= nil and vim.list_contains(SKIP_UPDATING_FRONTMATTER, fname))
+  return note.path ~= nil and vim.list_contains(SKIP_UPDATING_FRONTMATTER, vim.fs.basename(tostring(note.path)))
 end
 
 --- Determines whether a note's frontmatter is managed by obsidian.nvim.
@@ -1572,18 +1481,6 @@ Note.resolve_block = function(self, block_id)
   return blocks[block_id]
 end
 
---- Load only the index needed by this destination, using the same snapshot as the note.
----@param fragment? string
----@return obsidian.note.LoadOpts
-Note._fragment_opts = function(fragment)
-  if not fragment then
-    return {}
-  elseif vim.startswith(fragment, "#^") then
-    return { collect_blocks = true }
-  end
-  return { collect_anchor_links = true }
-end
-
 ---@param note obsidian.Note
 ---@param fragment string
 ---@return obsidian.note.HeaderAnchor|obsidian.note.Block|nil
@@ -1615,8 +1512,7 @@ Note.open = function(self, opts)
     if opts.anchor or opts.block then
       -- Resolve against the current source, not anchors cached before an edit.
       local fragment = opts.block and link_parser.format("", nil, opts.block) or link_parser.format("", opts.anchor)
-      local load_opts = Note._fragment_opts(fragment)
-      local current = Note.get(self.path, load_opts)
+      local current = Note.get(self.path, { fragment = fragment })
       opened_note = current
       -- Opening by ID lands on the marker, which may follow the paragraph.
       local target = resolve_fragment(current, fragment)
@@ -1692,53 +1588,6 @@ Note.format_link = function(self, opts)
     dir = opts.dir,
   }
   return api.format_link(new_opts)
-end
-
---- Return note status counts, like obsidian's status bar.
----
----@param update_backlinks boolean|? Set to false to skip computing backlinks.
----@param callback fun(status: { words: integer, chars: integer, properties: integer, backlinks: integer? })|?
----@return { words: integer, chars: integer, properties: integer, backlinks: integer? }?
-Note.status = function(self, update_backlinks, callback)
-  local status = {}
-  local wc = vim.fn.wordcount()
-  status.words = wc.visual_words or wc.words
-  status.chars = wc.visual_chars or wc.chars
-  status.properties = vim.tbl_count(self:frontmatter()) -- TODO: should be zero if no frontmatter
-
-  local function finish(num_backlinks)
-    status.backlinks = num_backlinks
-    if callback then
-      callback(status)
-    else
-      return status
-    end
-  end
-
-  if update_backlinks == false then
-    return finish(nil)
-  end
-
-  local cache = require "obsidian.cache"
-  if cache.is_enabled(self.path) then
-    local function cached_status()
-      local rows = require("obsidian._source").rows(Workspace.dir(self.path))
-      return finish(cache.notes.backlink_count(self, rows))
-    end
-    if cache.is_ready() then
-      return cached_status()
-    elseif callback then
-      return cache.when_ready(cached_status)
-    end
-  end
-
-  if callback then
-    self:backlinks_async({}, function(matches)
-      finish(#matches)
-    end)
-  else
-    return finish(#self:backlinks {})
-  end
 end
 
 ---@return string[]
@@ -1826,14 +1675,45 @@ Note.merge = function(self, other)
   return self
 end
 
-Note.link_suggestions = function(note, opts)
-  return require("obsidian.note.link_suggestion").find(note, opts)
+Note.rename = require("obsidian.note.rename").rename
+
+-- TODO: remove these documented compatibility methods in 4.0.0.
+
+--- Check for a file on disk. A never-written buffer does not count.
+---@return boolean
+Note.exists = function(self)
+  return self.path ~= nil and self.path:is_file()
 end
 
-local rename = require "obsidian.note.rename"
+--- Get the filename, including its extension.
+---@return string?
+Note.fname = function(self)
+  return self.path and vim.fs.basename(tostring(self.path))
+end
 
-Note.build_rename_edit = rename.build_edit
-Note.rename = rename.rename
-Note.validate_rename = rename.validate
+--- Get the file URI.
+---@return string
+Note.uri = function(self)
+  return require("obsidian.compat").uri.from_fname(tostring(assert(self.path, "getting uri for note without path")))
+end
+
+--- Check for an exact alias.
+---@param alias string
+---@return boolean
+Note.has_alias = function(self, alias)
+  return vim.list_contains(self.aliases, alias)
+end
+
+--- Check for an exact tag.
+---@param tag string
+---@return boolean
+Note.has_tag = function(self, tag)
+  return vim.list_contains(self.tags, tag)
+end
+
+--- Return footer counts or pass them to a callback. Set `update_backlinks` to false to skip backlinks.
+---@tag Note.status()
+---@signature Note.status(self, update_backlinks, callback)
+Note.status = require "obsidian.footer.status"
 
 return Note

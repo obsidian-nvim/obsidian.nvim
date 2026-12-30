@@ -154,7 +154,6 @@ T["heading embeds render the full section without truncation"] = function()
   local ok, err = pcall(function()
     mock_resolve_note(function(note_id, opts)
       eq("target", note_id)
-      eq(true, opts.notes.collect_anchor_links)
       return {
         Note.from_lines({
           "# Other",
@@ -196,7 +195,6 @@ T["block embeds render the full block without truncation"] = function()
   local ok, err = pcall(function()
     mock_resolve_note(function(note_id, opts)
       eq("target", note_id)
-      eq(true, opts.notes.collect_blocks)
       return {
         Note.from_lines({
           "one",
@@ -236,10 +234,7 @@ T["missing heading and block embeds render fallback text"] = function()
   local original_resolve_note = search.resolve_note_async
   local ok, err = pcall(function()
     mock_resolve_note(function(_, opts)
-      if opts.notes.collect_blocks then
-        return { Note.from_lines({ "text ^other" }, nil, opts.notes) }
-      end
-      return { Note.from_lines({ "# Other", "text" }, nil, opts.notes) }
+      return { Note.from_lines({ "# Other", "text ^other" }, nil, opts.notes) }
     end)
 
     local heading_buf = vim.api.nvim_create_buf(false, true)
