@@ -15,11 +15,19 @@ T["refreshes backlinks only for changes in other files"] = function()
     end
 
     local Note = require "obsidian.note"
-    local original_status = Note.status
+    local original_from_buffer = Note.from_buffer
+    local cache = require "obsidian.cache"
+    local original_is_enabled = cache.is_enabled
+    cache.is_enabled = function() return false end
     local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback({ words = 1, chars = 2, properties = 0, backlinks = update_backlinks and 3 or nil })
+    Note.from_buffer = function(buf)
+      local note = original_from_buffer(buf)
+      calls[#calls + 1] = false
+      note.backlinks_async = function(_, _, callback)
+        calls[#calls] = true
+        callback({ {}, {}, {} })
+      end
+      return note
     end
 
     require("obsidian.footer").start(0)
@@ -41,7 +49,8 @@ T["refreshes backlinks only for changes in other files"] = function()
     _G.text_update_backlinks = calls[2]
     _G.external_update_backlinks = calls[3]
     _G.footer_update_interval = vim.g.obsidian_footer_update_interval
-    Note.status = original_status
+    Note.from_buffer = original_from_buffer
+    cache.is_enabled = original_is_enabled
     vim.schedule = original_schedule
   ]]
 
@@ -64,11 +73,19 @@ T["does not refresh backlinks for non-note or hidden file events"] = function()
     end
 
     local Note = require "obsidian.note"
-    local original_status = Note.status
+    local original_from_buffer = Note.from_buffer
+    local cache = require "obsidian.cache"
+    local original_is_enabled = cache.is_enabled
+    cache.is_enabled = function() return false end
     local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback({ words = 1, chars = 2, properties = 0, backlinks = update_backlinks and 3 or nil })
+    Note.from_buffer = function(buf)
+      local note = original_from_buffer(buf)
+      calls[#calls + 1] = false
+      note.backlinks_async = function(_, _, callback)
+        calls[#calls] = true
+        callback({ {}, {}, {} })
+      end
+      return note
     end
 
     require("obsidian.footer").start(0)
@@ -96,7 +113,8 @@ T["does not refresh backlinks for non-note or hidden file events"] = function()
     _G.calls_after_rename = #calls
     _G.rename_update_backlinks = calls[#calls]
 
-    Note.status = original_status
+    Note.from_buffer = original_from_buffer
+    cache.is_enabled = original_is_enabled
     vim.schedule = original_schedule
   ]]
 
@@ -147,11 +165,13 @@ T["does not compute backlinks when no display format uses them"] = function()
     end
 
     local Note = require "obsidian.note"
-    local original_status = Note.status
-    local calls = {}
-    Note.status = function(_, update_backlinks, callback)
-      calls[#calls + 1] = update_backlinks
-      callback { words = 1, chars = 2, properties = 0 }
+    local original_from_buffer = Note.from_buffer
+    local calls, searches = 0, 0
+    Note.from_buffer = function(buf)
+      calls = calls + 1
+      local note = original_from_buffer(buf)
+      note.backlinks_async = function() searches = searches + 1 end
+      return note
     end
 
     require("obsidian.footer").start(0)
@@ -160,14 +180,97 @@ T["does not compute backlinks when no display format uses them"] = function()
       type = vim.lsp.protocol.FileChangeType.Changed,
     } }
 
-    _G.initial_update_backlinks = calls[1]
-    _G.call_count = #calls
-    Note.status = original_status
+    _G.call_count = calls
+    _G.search_count = searches
+    _G.status = vim.b.obsidian_status
+    Note.from_buffer = original_from_buffer
     vim.schedule = original_schedule
   ]]
 
-  eq(false, child.lua_get "initial_update_backlinks")
   eq(1, child.lua_get "call_count")
+  eq(0, child.lua_get "search_count")
+  eq("2 words", child.lua_get "status")
+end
+
+T["uses cached backlinks and retains them on text updates"] = function()
+  child.lua [[
+    local path = vim.fs.joinpath(tostring(Obsidian.dir), "current.md")
+    vim.fn.writefile({ "# Current" }, path)
+    vim.cmd("edit " .. vim.fn.fnameescape(path))
+    Obsidian.opts.footer.format = "{{words}} words, {{backlinks}} backlinks"
+    Obsidian.opts.statusline.enabled = false
+
+    local original_schedule = vim.schedule
+    vim.schedule = function(fn) fn() end
+    local Note = require "obsidian.note"
+    local original_backlinks = Note.backlinks_async
+    Note.backlinks_async = function() error("unexpected backlink search") end
+    local cache = require "obsidian.cache"
+    local is_enabled, is_ready, when_ready, backlink_count =
+      cache.is_enabled, cache.is_ready, cache.when_ready, cache.notes.backlink_count
+    local source = require "obsidian._source"
+    local original_rows = source.rows
+    local rows = {}
+    source.rows = function(dir)
+      assert(tostring(dir) == tostring(Obsidian.dir))
+      return rows
+    end
+    local ready_callback
+    local count_calls = 0
+    cache.is_enabled = function() return true end
+    cache.is_ready = function() return false end
+    cache.when_ready = function(callback) ready_callback = callback end
+    cache.notes.backlink_count = function(note, actual_rows)
+      assert(tostring(note.path) == path and actual_rows == rows)
+      count_calls = count_calls + 1
+      return 3
+    end
+
+    require("obsidian.footer").start(0)
+    assert(ready_callback)
+    ready_callback()
+    _G.initial_status = vim.b.obsidian_status
+    vim.api.nvim_exec_autocmds("TextChanged", { buffer = 0 })
+    _G.text_status = vim.b.obsidian_status
+    cache.is_ready = function() return true end
+    require("obsidian.lsp.watchfiles").handle { {
+      path = vim.fs.joinpath(tostring(Obsidian.dir), "other.md"),
+      type = vim.lsp.protocol.FileChangeType.Changed,
+    } }
+    _G.ready_status = vim.b.obsidian_status
+    _G.count_calls = count_calls
+
+    cache.is_enabled, cache.is_ready, cache.when_ready, cache.notes.backlink_count =
+      is_enabled, is_ready, when_ready, backlink_count
+    source.rows = original_rows
+    Note.backlinks_async = original_backlinks
+    vim.schedule = original_schedule
+  ]]
+
+  eq("2 words, 3 backlinks", child.lua_get "initial_status")
+  eq("2 words, 3 backlinks", child.lua_get "text_status")
+  eq("2 words, 3 backlinks", child.lua_get "ready_status")
+  eq(2, child.lua_get "count_calls")
+end
+
+T["counts words in the attached buffer"] = function()
+  child.lua [[
+    local path = vim.fs.joinpath(tostring(Obsidian.dir), "background.md")
+    vim.fn.writefile({ "one two three" }, path)
+    vim.cmd("edit " .. vim.fn.fnameescape(path))
+    local buf = vim.api.nvim_get_current_buf()
+    Obsidian.opts.footer.format = "{{words}} words"
+    Obsidian.opts.statusline.enabled = false
+    vim.cmd("enew")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "different" })
+    local original_schedule = vim.schedule
+    vim.schedule = function(fn) fn() end
+    require("obsidian.footer").start(buf)
+    _G.background_status = vim.b[buf].obsidian_status
+    vim.schedule = original_schedule
+  ]]
+
+  eq("3 words", child.lua_get "background_status")
 end
 
 return T

@@ -354,7 +354,7 @@ M.dispatch = function(parsed)
     local resolved = handler(parsed, resolve_target(parsed))
     local note = resolved.note
     if note then
-      local existed = note.bufnr ~= nil or note:exists()
+      local existed = note.bufnr ~= nil or (note.path ~= nil and require("obsidian._source").exists(note.path))
       local content = parsed.content
       if not existed then
         if parsed.action == "new" and content ~= nil and not parsed.heading then

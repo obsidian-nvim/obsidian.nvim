@@ -75,6 +75,38 @@ T["didRenameFiles skips applyEdit when confirmation is declined"] = function()
   eq(nil, result.method)
 end
 
+T["didRenameFiles updates references to a renamed note"] = function()
+  local root = child.Obsidian.dir
+  local old_path, new_path = root / "old.md", root / "new.md"
+  h.mock_vault_contents(root, {
+    ["old.md"] = "# Old",
+    ["ref.md"] = "[[old]] [Old](old.md)",
+  })
+
+  child.lua(([[
+    assert(vim.uv.fs_rename(%q, %q))
+    Obsidian.opts.link.auto_update = true
+    _G._obsidian_note_rename_done = false
+    require("obsidian.lsp.handlers.did_rename_files")({
+      files = { {
+        oldUri = require("obsidian.compat").uri.from_fname(%q),
+        newUri = require("obsidian.compat").uri.from_fname(%q),
+      } },
+    }, {
+      server_request = function(_, params)
+        vim.lsp.util.apply_workspace_edit(params.edit, "utf-8")
+        _G._obsidian_note_rename_done = true
+      end,
+    })
+  ]]):format(tostring(old_path), tostring(new_path), tostring(old_path), tostring(new_path)))
+
+  h.child_wait(child, [[return _G._obsidian_note_rename_done]], { desc = "note rename" })
+  child.cmd "wa"
+  eq(true, vim.list_contains(h.read(root / "ref.md"), "[[new]] [Old](new.md)"))
+  eq(true, vim.uv.fs_stat(tostring(new_path)) ~= nil)
+  eq(false, vim.uv.fs_stat(tostring(old_path)) ~= nil)
+end
+
 T["didRenameFiles updates folder-relative links only"] = function()
   h.child_mock_vault_contents(child, {
     ["old/index.md"] = "# Index",

@@ -64,7 +64,7 @@ require("obsidian").setup {
 
       local link = note:format_link { label = label }
       local daily = require("obsidian.daily").today()
-      if not daily:exists() then
+      if not daily.path or not vim.uv.fs_stat(tostring(daily.path)) then
         daily = daily:write()
       end
 

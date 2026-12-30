@@ -47,13 +47,19 @@ local function note_status(buf, update_backlinks, callback)
   if note == nil then
     return callback(nil)
   end
-  note:status(update_backlinks, function(info)
+  local wc = vim.api.nvim_buf_call(buf, vim.fn.wordcount)
+  local info = {
+    words = wc.visual_words or wc.words,
+    chars = wc.visual_chars or wc.chars,
+    properties = vim.tbl_count(note:frontmatter()),
+  }
+  local function finish(backlinks)
     local state = attached_bufs[buf]
     if not state then
       return callback(nil)
     end
-    if info.backlinks ~= nil then
-      state.backlinks = info.backlinks
+    if backlinks ~= nil then
+      state.backlinks = backlinks
     end
     callback {
       words = info.words,
@@ -61,6 +67,24 @@ local function note_status(buf, update_backlinks, callback)
       properties = info.properties,
       backlinks = state.backlinks or 0,
     }
+  end
+
+  if not update_backlinks then
+    return finish(nil)
+  end
+  local cache = require "obsidian.cache"
+  if cache.is_enabled(note.path) then
+    local function cached_status()
+      local rows = require("obsidian._source").rows(Workspace.dir(note.path))
+      return finish(cache.notes.backlink_count(note, rows))
+    end
+    if cache.is_ready() then
+      return cached_status()
+    end
+    return cache.when_ready(cached_status)
+  end
+  note:backlinks_async({}, function(matches)
+    finish(#matches)
   end)
 end
 

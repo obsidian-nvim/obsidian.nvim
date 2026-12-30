@@ -250,16 +250,7 @@ T["cache backends"]["computes backlink counts from cached links"] = function()
   end)
 
   local note = require("obsidian.note").new("A", {}, {}, note_path)
-  note.backlinks_async = function()
-    error "backlink search should not run"
-  end
-  local status
-  note:status(true, function(result)
-    status = result
-  end)
-
   eq(5, cache.notes.backlink_count(note))
-  eq(5, status.backlinks)
 end
 
 T["cache backends"]["queries headings with original text and locations"] = function()

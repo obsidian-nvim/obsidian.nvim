@@ -530,8 +530,12 @@ T["add_alias"] = new_set()
 T["add_alias"]["should be able to add an alias"] = function()
   local note = from_str(foo, "foo.md")
   eq(#note.aliases, 2)
-  note:add_alias "Foo Bar"
+  eq(true, note:add_alias "Foo Bar")
+  eq(false, note:add_alias "Foo Bar")
   eq(#note.aliases, 3)
+  eq(true, note:add_tag "tag")
+  eq(false, note:add_tag "tag")
+  eq({ "tag" }, note.tags)
 end
 
 T["get"] = new_set()
@@ -573,7 +577,7 @@ T["from_lines"]["should work from a lines"] = function()
   eq(note.aliases[1], "foo")
   eq(note.aliases[2], "Foo")
   eq({ id = "foo", aliases = { "foo", "Foo" }, tags = {} }, note.metadata)
-  eq(note:fname(), "foo.md")
+  eq("foo.md", vim.fs.basename(tostring(note.path)))
   eq(true, note.has_frontmatter)
   eq(#note.tags, 0)
 end
@@ -694,11 +698,7 @@ T["from_lines"]["should resolve anchor locations to full section ranges"] = func
   local section = assert(note:resolve_section "#header-2")
   eq(note.anchor_links["#header-2#sub-header-3-a"].section, note:resolve_section "#Header 2#Sub Header 3 A")
   eq(nil, note:resolve_section "#missing")
-  local location = note:_location(section.range)
-  eq({
-    start = { line = 8, character = 0 },
-    ["end"] = { line = 13, character = 0 },
-  }, location.range)
+  eq({ start_row = 8, start_col = 0, end_row = 13, end_col = 0 }, section.range)
 end
 
 T["from_lines"]["should collect setext header anchors"] = function()
@@ -712,10 +712,7 @@ T["from_lines"]["should collect setext header anchors"] = function()
     header = "Title",
     level = 1,
   }, anchor_fields(note.anchor_links["#title"]))
-  eq({
-    start = { line = 0, character = 0 },
-    ["end"] = { line = 4, character = 0 },
-  }, note:_location(note:resolve_section("#title").range).range)
+  eq({ start_row = 0, start_col = 0, end_row = 4, end_col = 0 }, note:resolve_section("#title").range)
 end
 
 local note_with_blocks = [[---
@@ -771,7 +768,7 @@ T["from_lines"]["should work from a file w/o frontmatter"] = function()
   eq(nil, note.metadata.id)
   eq(#note.aliases, 0)
   eq(#note.tags, 0)
-  not_eq(note:fname(), nil)
+  not_eq(note.path, nil)
   eq(false, note.has_frontmatter)
 end
 
@@ -819,8 +816,8 @@ extra:
 
   base_note:merge(other_note)
 
-  eq(true, base_note:has_alias "beta")
-  eq(true, base_note:has_tag "two")
+  eq({ "alpha", "beta" }, base_note.aliases)
+  eq({ "one", "two" }, base_note.tags)
   eq({ "bar", "baz" }, base_note.metadata.foo)
   eq({ 1, 2 }, base_note.metadata.extra)
 end
@@ -849,8 +846,8 @@ foo: baz
 
   base_note:merge(other_note)
 
-  eq(true, base_note:has_alias "beta")
-  eq(true, base_note:has_tag "two")
+  eq({ "beta" }, base_note.aliases)
+  eq({ "two" }, base_note.tags)
   eq("baz", base_note.metadata.foo)
   eq(true, base_note.has_frontmatter)
 end
@@ -859,7 +856,7 @@ T["get"]["should work from a README"] = function()
   local note = M.get "README.md"
   eq(note.id, "README")
   eq(#note.tags, 0)
-  eq(note:fname(), "README.md")
+  eq("README.md", vim.fs.basename(tostring(note.path)))
   eq(false, note:should_save_frontmatter())
 end
 

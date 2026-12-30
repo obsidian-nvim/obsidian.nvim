@@ -538,7 +538,12 @@ M.create_new_note = function(location, callback, opts)
     update_link(note)
     update_references(note)
     if callback then
-      callback { note:_location() }
+      callback {
+        {
+          uri = require("obsidian.compat").uri.from_fname(tostring(assert(note.path, "note without path"))),
+          range = Range.to_lsp(Range.new(0, 0, 0, 0), "utf-8"),
+        },
+      }
     end
   end
 

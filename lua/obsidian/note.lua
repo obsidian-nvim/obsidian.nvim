@@ -8,7 +8,6 @@
 ---
 ---@toc
 
-local vim_uri = require("obsidian.compat").uri
 local Document = require "obsidian.parse.document"
 local Path = require "obsidian.path"
 local yaml = require "obsidian.yaml"
@@ -27,7 +26,6 @@ local Frontmatter = require "obsidian.frontmatter"
 local search = require "obsidian.search"
 local ignore = require "obsidian.ignore"
 local Section = require "obsidian.section"
-local Range = require "obsidian.range"
 
 local SKIP_UPDATING_FRONTMATTER = { "README.md", "CONTRIBUTING.md", "CHANGELOG.md" }
 
@@ -410,7 +408,6 @@ local function prompt_for_valid_filename(invalid_name)
   end
 end
 
-Note.is_valid_filename = util.is_valid_filename
 Note.prompt_for_valid_filename = prompt_for_valid_filename
 
 --- Generate the file path for a new note given its ID, parent directory, and title.
@@ -768,39 +765,6 @@ Note.display_info = function(self, opts)
   return table.concat(info, "\n")
 end
 
---- Check if the note exists on the file system.
----
----@return boolean
-Note.exists = function(self)
-  ---@diagnostic disable-next-line: return-type-mismatch
-  return self.path ~= nil and self.path:is_file()
-end
-
---- Get the filename associated with the note.
----
----@return string|?
-Note.fname = function(self)
-  if self.path == nil then
-    return nil
-  else
-    return vim.fs.basename(tostring(self.path))
-  end
-end
-
---- Get file uri
----
----@return string?
-Note.uri = function(self)
-  assert(self.path, "getting uri for note without path")
-  return vim_uri.from_fname(tostring(self.path))
-end
-
----@param range? obsidian.Range
----@return lsp.Location
-Note._location = function(self, range)
-  return { uri = self:uri(), range = Range.to_lsp(range or Range.new(0, 0, 0, 0), "utf-8") }
-end
-
 --- Get a list of all of the different string that can identify this note via references,
 --- including the ID, aliases, and filename.
 ---@param opts { lowercase: boolean|? }|?
@@ -871,31 +835,13 @@ Note.get_reference_paths = function(self, opts)
   end
 end
 
---- Check if a note has a given alias.
----
----@param alias string
----
----@return boolean
-Note.has_alias = function(self, alias)
-  return vim.list_contains(self.aliases, alias)
-end
-
---- Check if a note has a given tag.
----
----@param tag string
----
----@return boolean
-Note.has_tag = function(self, tag)
-  return vim.list_contains(self.tags, tag)
-end
-
 --- Add an alias to the note.
 ---
 ---@param alias string
 ---
 ---@return boolean added True if the alias was added, false if it was already present.
 Note.add_alias = function(self, alias)
-  if not self:has_alias(alias) then
+  if not vim.list_contains(self.aliases, alias) then
     table.insert(self.aliases, alias)
     return true
   else
@@ -909,7 +855,7 @@ end
 ---
 ---@return boolean added True if the tag was added, false if it was already present.
 Note.add_tag = function(self, tag)
-  if not self:has_tag(tag) then
+  if not vim.list_contains(self.tags, tag) then
     table.insert(self.tags, tag)
     return true
   else
@@ -1243,8 +1189,7 @@ end
 --- @param note obsidian.Note The note
 --- @return boolean true if so
 local is_in_frontmatter_blacklist = function(note)
-  local fname = note:fname()
-  return (fname ~= nil and vim.list_contains(SKIP_UPDATING_FRONTMATTER, fname))
+  return note.path ~= nil and vim.list_contains(SKIP_UPDATING_FRONTMATTER, vim.fs.basename(tostring(note.path)))
 end
 
 --- Determines whether a note's frontmatter is managed by obsidian.nvim.
@@ -1694,53 +1639,6 @@ Note.format_link = function(self, opts)
   return api.format_link(new_opts)
 end
 
---- Return note status counts, like obsidian's status bar.
----
----@param update_backlinks boolean|? Set to false to skip computing backlinks.
----@param callback fun(status: { words: integer, chars: integer, properties: integer, backlinks: integer? })|?
----@return { words: integer, chars: integer, properties: integer, backlinks: integer? }?
-Note.status = function(self, update_backlinks, callback)
-  local status = {}
-  local wc = vim.fn.wordcount()
-  status.words = wc.visual_words or wc.words
-  status.chars = wc.visual_chars or wc.chars
-  status.properties = vim.tbl_count(self:frontmatter()) -- TODO: should be zero if no frontmatter
-
-  local function finish(num_backlinks)
-    status.backlinks = num_backlinks
-    if callback then
-      callback(status)
-    else
-      return status
-    end
-  end
-
-  if update_backlinks == false then
-    return finish(nil)
-  end
-
-  local cache = require "obsidian.cache"
-  if cache.is_enabled(self.path) then
-    local function cached_status()
-      local rows = require("obsidian._source").rows(Workspace.dir(self.path))
-      return finish(cache.notes.backlink_count(self, rows))
-    end
-    if cache.is_ready() then
-      return cached_status()
-    elseif callback then
-      return cache.when_ready(cached_status)
-    end
-  end
-
-  if callback then
-    self:backlinks_async({}, function(matches)
-      finish(#matches)
-    end)
-  else
-    return finish(#self:backlinks {})
-  end
-end
-
 ---@return string[]
 Note.body_lines = function(self)
   if not self.has_frontmatter then
@@ -1830,10 +1728,12 @@ Note.link_suggestions = function(note, opts)
   return require("obsidian.note.link_suggestion").find(note, opts)
 end
 
-local rename = require "obsidian.note.rename"
-
-Note.build_rename_edit = rename.build_edit
-Note.rename = rename.rename
-Note.validate_rename = rename.validate
+---@param note obsidian.Note
+---@param new_name string
+---@param opts? obsidian.note.RenameOpts
+---@param callback? fun(err: string|nil, edit: lsp.WorkspaceEdit|nil, meta: obsidian.note.RenameMeta|nil)
+Note.rename = function(note, new_name, opts, callback)
+  return require("obsidian.note.rename").rename(note, new_name, opts, callback)
+end
 
 return Note
