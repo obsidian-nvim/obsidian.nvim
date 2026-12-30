@@ -13,14 +13,14 @@ Table of contents
   obsidian.Path ....................................................... |Path|
   
 ------------------------------------------------------------------------------
-                                                           *new_header_anchor()*
-               `new_header_anchor`({section}, {parent}, {anchor})
+                                                              *index_headings()*
+                          `index_headings`({headings})
+headings by anchor, e.g. '#header2'. Nested ones are also indexed with their
+e.g. '#header1#header2'.
 Parameters ~
-{section} `(obsidian.Section)`
-{parent} `(obsidian.note.HeaderAnchor|)`?
-{anchor} `(string|)`?
+{headings} `(obsidian.note.HeaderAnchor[])` In document order, without parents.
 Return ~
-`(obsidian.note.HeaderAnchor)`
+`(table<string, obsidian.note.HeaderAnchor>)`
 
 ------------------------------------------------------------------------------
                                                                           *Note*
@@ -501,12 +501,13 @@ Return ~
 
 ------------------------------------------------------------------------------
                                                              *Note.from_cache()*
-                        `Note.from_cache`({path}, {row})
+                    `Note.from_cache`({path}, {row}, {opts})
 Initialize a note from a cache row without reading the file.
 
 Parameters ~
 {path} `(string|obsidian.Path)`
 {row} `(table)`
+{opts} `({ collect_anchor_links: boolean? }|)`?
 
 Return ~
 `(obsidian.Note)`
