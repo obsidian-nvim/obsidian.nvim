@@ -67,7 +67,7 @@ local function bookmark_to_picker_entry(bookmark)
   end
 
   if bookmark.subpath and vim.startswith(bookmark.subpath, "#") and path and vim.uv.fs_stat(path) ~= nil then
-    local ok, note = pcall(Note.from_file, path, Note._fragment_opts(bookmark.subpath))
+    local ok, note = pcall(Note.get, path, Note._fragment_opts(bookmark.subpath))
     if ok and note then
       ---@cast note -string
       local section = note:resolve_section(bookmark.subpath)

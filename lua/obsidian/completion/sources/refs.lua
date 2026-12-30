@@ -1,8 +1,7 @@
-local api = require "obsidian.api"
 local completion = require "obsidian.completion.refs"
 local docs = require "obsidian.completion.docs"
 local util = require "obsidian.util"
-local fs_util = require "obsidian.util.fs"
+local source = require "obsidian._source"
 local link_parser = require "obsidian.link.parser"
 local header_parser = require "obsidian.parse.header"
 local targets = require "obsidian.completion.targets"
@@ -213,40 +212,6 @@ local function make_block_completion_item(cc, range, placeholder, spec)
   return item
 end
 
----@param results obsidian.Note[]
----@param dir string
----@param note_opts obsidian.note.LoadOpts
----@param include_unmatched boolean|?
----@return obsidian.Note[]
-local function include_loaded_notes(results, dir, note_opts, include_unmatched)
-  local path_to_idx = {}
-  for idx, note in ipairs(results) do
-    path_to_idx[tostring(note.path)] = idx
-  end
-
-  local Note = require "obsidian.note"
-  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(bufnr) then
-      local path = vim.uv.fs_realpath(vim.fn.resolve(vim.api.nvim_buf_get_name(bufnr)))
-      path = path and vim.fs.normalize(path)
-      if path and fs_util.is_subpath(path, dir) and is_note(path) then
-        local idx = path_to_idx[path]
-        if not idx or vim.bo[bufnr].modified then
-          local note = Note.from_buffer(bufnr, note_opts)
-          idx = path_to_idx[tostring(note.path)]
-          if idx then
-            results[idx] = note
-          elseif include_unmatched ~= false then
-            results[#results + 1] = note
-            path_to_idx[tostring(note.path)] = #results
-          end
-        end
-      end
-    end
-  end
-  return results
-end
-
 ---@param cc obsidian.completion.sources.refs.Context
 ---@param scope "current"|"note"|"vault"
 ---@param matches obsidian.search.BlockSearchMatch[]
@@ -377,8 +342,9 @@ local function process_block_search(cc, scope, query, target)
 end
 
 ---@param query string
+---@param dir string
 ---@return obsidian.Note[]
-local function cached_heading_notes(query)
+local function cached_heading_notes(query, dir)
   local Note = require "obsidian.note"
   ---@type obsidian.Note[]
   local notes = {}
@@ -387,12 +353,14 @@ local function cached_heading_notes(query)
   ---@type table<string, table<string, obsidian.note.HeaderAnchor>>
   local path_to_anchors = {}
 
-  for _, heading in ipairs(cache.notes.find_headings(query)) do
-    if is_note(heading.path) then
+  local rows = source.rows(dir)
+  local workspace = Workspace.find(dir)
+  for _, heading in ipairs(cache.notes.find_headings(query, rows)) do
+    if is_note(heading.path, workspace) then
       local note = path_to_note[heading.path]
       local anchors = path_to_anchors[heading.path]
       if not note then
-        local row = cache.notes.get(heading.path)
+        local row = rows[heading.path]
         local created = Note.from_cache(heading.path, row)
         local created_anchors = {}
         rawset(created, "anchor_links", created_anchors)
@@ -421,7 +389,7 @@ end
 ---@return obsidian.Note[]
 local function cached_named_notes(query, dir)
   local Note = require "obsidian.note"
-  local templates = api.templates_dir(Workspace.find(dir))
+  local workspace = Workspace.find(dir)
   local needle = vim.fn.tolower(query)
   local by_path = query:find("/", 1, true) ~= nil
 
@@ -440,8 +408,10 @@ local function cached_named_notes(query, dir)
   end
 
   local notes = {}
-  for path, row in pairs(cache.notes.all()) do
-    if matches(path, row) and is_note(path) and not (templates and fs_util.is_subpath(path, tostring(templates))) then
+  -- Match against the same revision as the headings: a draft can change
+  -- the ID or aliases, or introduce a note that has no disk row yet.
+  for path, row in pairs(source.rows(dir)) do
+    if matches(path, row) and is_note(path, workspace) then
       notes[#notes + 1] = Note.from_cache(path, row, { collect_anchor_links = true })
     end
   end
@@ -553,11 +523,11 @@ local function process_heading_search(cc, query)
   local dir = Workspace.dir(source_name ~= "" and source_name or nil)
   local note_opts = { max_lines = ALL_LINES, collect_sections = true }
   local function finish(results)
-    process_heading_search_results(cc, query, include_loaded_notes(results, dir, note_opts, true))
+    process_heading_search_results(cc, query, results)
   end
 
   if cache.is_enabled(dir) and cache.is_ready() then
-    finish(cached_heading_notes(query))
+    finish(cached_heading_notes(query, dir))
   else
     -- Heading queries also match normalized anchors, which cannot be mapped
     -- reliably back to raw file text (e.g. `http-api` vs `HTTP API`). Enumerate
@@ -815,8 +785,7 @@ function M.process_completion(completion_resolve_callback, request)
 
   local dir = Workspace.dir(source_path)
   if cc.anchor_link and cache.is_enabled(dir) and cache.is_ready() then
-    local notes = cached_named_notes(cc.search, dir)
-    process_search_results(cc, include_loaded_notes(notes, dir, { collect_anchor_links = true }, false))
+    process_search_results(cc, cached_named_notes(cc.search, dir))
   else
     local search_opts = {
       sort = false,

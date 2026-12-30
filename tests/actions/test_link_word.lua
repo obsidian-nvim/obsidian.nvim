@@ -55,12 +55,15 @@ T["insert_link uses the originating note after the picker changes buffers"] = fu
 end
 
 T["creates and links a note from the word under cursor"] = function()
-  open_source "Make Fresh now"
+  local files = open_source "Make Fresh now"
+  child.api.nvim_buf_set_lines(0, -1, -1, false, { "unrelated draft" })
   child.api.nvim_win_set_cursor(0, { 1, 7 })
 
   child.lua [[require("obsidian.actions").link_new()]]
 
   eq(true, child.api.nvim_get_current_line():match "^Make %[%[%d+%-[A-Z]+|Fresh%]%] now$" ~= nil)
+  eq(true, child.bo.modified)
+  eq({ "Make Fresh now" }, h.read(files["source.md"]))
 end
 
 T["link accepts a suggestion under the cursor"] = function()

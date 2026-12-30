@@ -18,10 +18,12 @@ return function(data)
     return log.warn "Aborted"
   end
 
-  -- Same as the LSP handler: ripgrep must see the saved contents.
-  local ok, err = pcall(vim.cmd.wall)
-  if not ok then
-    return log.err(err or "failed writing all buffers before renaming, abort")
+  -- A filesystem rename needs a file, not a save of the whole editor.
+  if note.path and not note.path:is_file() then
+    local ok, err = pcall(vim.cmd.write)
+    if not ok then
+      return log.err(err or "failed writing the note before renaming, abort")
+    end
   end
 
   -- The no-op callback makes name collisions log instead of raising.

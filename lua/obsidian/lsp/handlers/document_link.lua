@@ -1,6 +1,6 @@
 local vim_uri = require("obsidian.compat").uri
 local Range = require "obsidian.range"
-local fs = require "obsidian.fs"
+local source = require "obsidian._source"
 local link = require "obsidian.link"
 local parse_refs = require "obsidian.parse.refs"
 
@@ -8,22 +8,15 @@ local parse_refs = require "obsidian.parse.refs"
 ---@param handler fun(_: any, res: lsp.DocumentLink[])
 return function(params, handler)
   local fname = vim_uri.to_fname(params.textDocument.uri)
-  local bufnr = vim_uri.to_buf(params.textDocument.uri)
-
-  local lines
-  if bufnr ~= 0 and vim.api.nvim_buf_is_loaded(bufnr) then
-    lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-  else
-    lines = fs.read_lines(fname)
-    if not lines then
-      return handler(nil, {})
-    end
+  local document = source.document(fname)
+  if not document then
+    return handler(nil, {})
   end
 
   ---@type lsp.DocumentLink[]
   local res = {}
-  for i, line in ipairs(lines) do
-    for _, ref in ipairs(parse_refs.extract(line, { row = i - 1 })) do
+  for i = 1, #document.lines do
+    for _, ref in ipairs(parse_refs.on_row(document, i - 1)) do
       -- Footnotes reference in-file definitions, not documents.
       if ref.kind ~= "footnote" then
         local location = ref.target

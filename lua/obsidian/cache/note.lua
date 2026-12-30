@@ -76,7 +76,19 @@ function M.build(abs_path)
     return nil
   end
 
-  local document = Document.parse(lines)
+  local row = M.from_document(abs_path, Document.parse(lines))
+  if row then
+    row.stat = { mtime_sec = stat.mtime.sec, mtime_nsec = stat.mtime.nsec, size = stat.size }
+  end
+  return row
+end
+
+---The same metadata for disk and draft snapshots. Only disk rows have stat.
+---@param abs_path string
+---@param document obsidian.parse.Document
+---@return table?
+function M.from_document(abs_path, document)
+  local lines = document.lines
   local ok, note = pcall(Note.from_lines, lines, abs_path, {
     collect_sections = true,
     max_lines = #lines,
@@ -150,14 +162,7 @@ function M.build(abs_path)
     end
   end
 
-  local row = {
-    kind = "note",
-    stat = {
-      mtime_sec = stat.mtime.sec,
-      mtime_nsec = stat.mtime.nsec,
-      size = stat.size,
-    },
-  }
+  local row = { kind = "note" }
   local basename = vim.fn.fnamemodify(abs_path, ":t:r")
   if tostring(note.id) ~= basename then
     row.id = note.id

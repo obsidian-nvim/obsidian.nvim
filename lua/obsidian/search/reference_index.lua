@@ -6,7 +6,7 @@ local volatile = require "obsidian.cache.volatile"
 local link_parser = require "obsidian.link.parser"
 
 local files = require "obsidian.search.reference_files"
-local M = { did_save = files.did_save }
+local M = {}
 
 ---@class obsidian.search.ReferenceView
 ---@field root string

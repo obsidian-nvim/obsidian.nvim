@@ -134,7 +134,9 @@ M.validate = function(note, new_name, opts)
 
   local old_path = opts.old_path or tostring(note.path)
   local new_path = opts.new_path or (vim.fs.joinpath(vim.fs.dirname(old_path), new_name) .. ".md")
-  if tostring(new_path) ~= old_path and Path.new(new_path):exists() then
+  if
+    tostring(new_path) ~= old_path and (Path.new(new_path):exists() or require("obsidian._source").buffer(new_path))
+  then
     return false, "Note with same name exists"
   end
 
@@ -276,13 +278,10 @@ end
 ---@param new_name string
 ---@param meta obsidian.note.RenameMeta
 local function finish_rename(note, new_name, meta)
-  local current_file = vim.api.nvim_buf_get_name(0)
   local new_path = meta.new_path
   local old_path = meta.old_path
 
-  if not note.bufnr then
-    note.bufnr = vim.fn.bufnr(new_path, true)
-  end
+  note.bufnr = vim.fn.bufnr(new_path, true)
 
   -- Ensure files with renamed refs display correctly.
   for _, bufnr in ipairs(meta.buf_list) do
@@ -295,13 +294,10 @@ local function finish_rename(note, new_name, meta)
   note.path = Path.new(new_path)
   note:update_frontmatter(note.bufnr)
 
-  vim.cmd "silent! wall"
+  vim.api.nvim_buf_call(note.bufnr, function()
+    vim.cmd "silent update"
+  end)
   require("obsidian.cache").notes.rename(old_path, new_path)
-  if current_file == old_path then
-    vim.cmd("edit " .. vim.fn.fnameescape(new_path))
-  elseif current_file ~= "" then
-    vim.cmd("edit " .. vim.fn.fnameescape(current_file))
-  end
 
   require("obsidian.lsp").start(note.bufnr or vim.api.nvim_get_current_buf())
 
@@ -350,6 +346,8 @@ M.rename = function(note, new_name, opts, callback)
   end
 
   M.build_edit(note, new_name, opts, function(edit, meta)
+    local save = opts.update_buffers ~= false
+      and require("obsidian.util.rename").save_clean_references(meta.path_lookup)
     if opts.apply ~= false and edit then
       vim.lsp.util.apply_workspace_edit(edit, "utf-8")
     end
@@ -358,10 +356,11 @@ M.rename = function(note, new_name, opts, callback)
       callback(nil, edit, meta)
     end
 
-    if opts.update_buffers ~= false then
+    if save then
       -- Run after the edit has been applied. With opts.apply=false the caller is
       -- expected to apply the returned edit synchronously from the callback.
       vim.schedule(function()
+        save()
         finish_rename(note, new_name, meta)
       end)
     end

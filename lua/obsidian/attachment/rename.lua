@@ -4,7 +4,6 @@ local M = {}
 local attachment = require "obsidian.attachment"
 local log = require "obsidian.log"
 local Path = require "obsidian.path"
-local util = require "obsidian.util"
 local uri = require "obsidian.uri"
 
 ---@class (exact) obsidian.attachment.RenameOpts
@@ -113,87 +112,67 @@ local function build_edit(old_path, new_path, callback)
     }
     vim.list.unique(terms)
 
-    local matches = {}
-    require("obsidian.search").search_async(
-      require("obsidian.workspace").dir(old_path),
-      terms,
-      { fixed_strings = true, ignore_case = true },
-      function(match)
-        matches[#matches + 1] = match
-      end,
-      function()
-        vim.schedule(function()
-          local refs = require "obsidian.parse.refs"
-          local files = {}
-          local file_order = {}
-          local processed_lines = {}
-          local count = 0
-
-          for _, match in ipairs(matches) do
-            local match_path = tostring(Path.new(match.path.text):resolve { strict = true })
-            local line = match.line_number - 1
-            local line_key = match_path .. ":" .. line
-            if not processed_lines[line_key] then
-              processed_lines[line_key] = true
-              for _, ref in ipairs(refs.extract(util.rstrip_whitespace(match.lines.text))) do
-                if ref.kind == "wiki" or ref.kind == "markdown" then
-                  local resolved = attachment._resolve_reference(ref.target, { filename = match_path }, attachments)
-                  if resolved and vim.fs.normalize(resolved) == vim.fs.normalize(tostring(old_path)) then
-                    if not files[match_path] then
-                      files[match_path] = {}
-                      file_order[#file_order + 1] = match_path
-                    end
-                    for _, edit in ipairs(reference_edits(ref, old_path, new_path)) do
-                      files[match_path][#files[match_path] + 1] = {
-                        range = {
-                          start = { line = line, character = edit.start },
-                          ["end"] = { line = line, character = edit.end_col },
-                        },
-                        newText = edit.new_text,
-                      }
-                      count = count + 1
-                    end
-                  end
-                end
-              end
-            end
-          end
-
-          local document_changes = {}
-          local path_lookup = {}
-          for _, path in ipairs(file_order) do
-            table.sort(files[path], function(a, b)
-              if a.range.start.line == b.range.start.line then
-                return a.range.start.character > b.range.start.character
-              end
-              return a.range.start.line > b.range.start.line
-            end)
-            document_changes[#document_changes + 1] = {
-              textDocument = {
-                uri = vim_uri.from_fname(path),
-                version = vim.NIL,
-              },
-              edits = files[path],
-            }
-            path_lookup[path] = true
-          end
-
-          document_changes[#document_changes + 1] = {
-            kind = "rename",
-            oldUri = vim_uri.from_fname(tostring(old_path)),
-            newUri = vim_uri.from_fname(tostring(new_path)),
-            options = {},
-          }
-
-          callback({ documentChanges = document_changes }, {
-            count = count,
-            path_lookup = path_lookup,
-            old_path = tostring(old_path),
-            new_path = tostring(new_path),
-          })
-        end)
+    local files = {}
+    local file_order = {}
+    local count = 0
+    local dir = require("obsidian.workspace").dir(old_path)
+    require("obsidian.search").each_ref_async(dir, terms, function(path, ref)
+      if ref.kind ~= "wiki" and ref.kind ~= "markdown" then
+        return
       end
-    )
+      local resolved = attachment._resolve_reference(ref.target, { filename = path }, attachments)
+      if not resolved or vim.fs.normalize(resolved) ~= vim.fs.normalize(tostring(old_path)) then
+        return
+      end
+      if not files[path] then
+        files[path] = {}
+        file_order[#file_order + 1] = path
+      end
+      local line = ref.range.start_row
+      for _, edit in ipairs(reference_edits(ref, old_path, new_path)) do
+        files[path][#files[path] + 1] = {
+          range = {
+            start = { line = line, character = edit.start },
+            ["end"] = { line = line, character = edit.end_col },
+          },
+          newText = edit.new_text,
+        }
+        count = count + 1
+      end
+    end, function()
+      local document_changes = {}
+      local path_lookup = {}
+      for _, path in ipairs(file_order) do
+        table.sort(files[path], function(a, b)
+          if a.range.start.line == b.range.start.line then
+            return a.range.start.character > b.range.start.character
+          end
+          return a.range.start.line > b.range.start.line
+        end)
+        document_changes[#document_changes + 1] = {
+          textDocument = {
+            uri = vim_uri.from_fname(path),
+            version = vim.NIL,
+          },
+          edits = files[path],
+        }
+        path_lookup[path] = true
+      end
+
+      document_changes[#document_changes + 1] = {
+        kind = "rename",
+        oldUri = vim_uri.from_fname(tostring(old_path)),
+        newUri = vim_uri.from_fname(tostring(new_path)),
+        options = {},
+      }
+
+      callback({ documentChanges = document_changes }, {
+        count = count,
+        path_lookup = path_lookup,
+        old_path = tostring(old_path),
+        new_path = tostring(new_path),
+      })
+    end)
   end)
 end
 
@@ -232,8 +211,9 @@ function M.rename(src, new_name, opts, callback)
 
     build_edit(old_path, new_path, function(edit, meta)
       if opts.apply ~= false then
+        local save = require("obsidian.util.rename").save_clean_references(meta.path_lookup)
         vim.lsp.util.apply_workspace_edit(edit, "utf-8")
-        vim.cmd "silent! wall"
+        save()
       end
       if callback then
         callback(nil, edit, meta)

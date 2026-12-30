@@ -181,7 +181,9 @@ local find_files = function(opts)
       return
     end
 
-    M.select(paths, {
+    local source = require "obsidian._source"
+    local drafts = source.overlays(dir, { include_templates = true })
+    M.select(source.paths(paths, drafts), {
       prompt = opts.prompt_title,
       allow_multiple = true,
       query = opts.query,

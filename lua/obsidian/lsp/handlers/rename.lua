@@ -2,7 +2,6 @@ local obsidian = require "obsidian"
 local rename = require "obsidian.lsp.handlers._rename"
 
 local search = obsidian.search
-local log = obsidian.log
 local Workspace = obsidian.Workspace
 
 ---@param params lsp.RenameParams
@@ -11,12 +10,6 @@ return function(params, handler, _)
   local bufnr, position = rename.resolve_params(params)
   local source_path = vim.api.nvim_buf_get_name(bufnr)
   local workspace_dir = Workspace.dir(source_path)
-
-  local ok, error = pcall(vim.cmd.wall)
-
-  if not ok then
-    return log.err(error and error or "failed writing all buffers before renaming, abort")
-  end
 
   local target = rename.target_at(bufnr, position)
   if not target then

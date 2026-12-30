@@ -539,7 +539,7 @@ M.link = function(context, bufnr)
       if not path then
         return
       end
-      local note = require("obsidian.note").from_file(path)
+      local note = Note.get(path)
       local range = selection_range(viz, bufnr)
       if range then
         Link.replace(bufnr, range, note:format_link { label = query, dir = source_dir })
@@ -593,8 +593,6 @@ M.link_new = function(label, context, bufnr)
     local note = Note.create { id = label, source_path = vim.api.nvim_buf_get_name(bufnr) }
     Link.replace(bufnr, range, note:format_link { label = label })
     require("obsidian.ui").update(bufnr)
-    -- Save the source so backlinks search can find the new link.
-    vim.cmd "silent! write"
   end)
 end
 
@@ -635,11 +633,12 @@ M.extract_note = function(label)
     require("obsidian.ui").update(0)
   end
 
-  -- Save file so backlinks search (ripgrep) can find the new link
-  vim.cmd "silent! write"
-
-  -- add the selected text to the end of the new note
-  note:open { sync = true }
+  -- With 'nohidden', replacing this window would abandon the modified source.
+  local strategy = opts.open_notes_in
+  if not vim.o.hidden and vim.trim(api.get_open_strategy(strategy)) == "e" then
+    strategy = "vsplit_force"
+  end
+  note:open { sync = true, open_strategy = strategy }
   vim.api.nvim_buf_set_lines(0, -1, -1, false, content)
 end
 
@@ -1398,7 +1397,7 @@ M.insert_link = function(query)
         return
       end
       vim.api.nvim_buf_call(bufnr, function()
-        local note = Note.from_file(path)
+        local note = Note.get(path)
         vim.api.nvim_put({ note:format_link() }, "", true, true)
         require("obsidian.ui").update(bufnr)
       end)
@@ -1685,7 +1684,7 @@ local function list_properties_async(callback)
   local cache = require "obsidian.cache"
   if cache.is_enabled() then
     cache.when_ready(function()
-      local records = property_records_from_cache(cache.notes.all())
+      local records = property_records_from_cache(require("obsidian._source").rows(Workspace.dir()))
       callback(collect_property_keys(records), records)
     end)
     return

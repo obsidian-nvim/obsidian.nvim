@@ -6,6 +6,7 @@ local block_id = require "obsidian.parse.block_id"
 local log = require "obsidian.log"
 local async = require "obsidian.async"
 local fs = require "obsidian.fs"
+local source = require "obsidian._source"
 local filetypes = require "obsidian.filetypes"
 local gitignore = require("obsidian.lib.glob").gitignore
 local Workspace = require "obsidian.workspace"
@@ -66,7 +67,7 @@ end
 
 M.Patterns = {
   -- Tags
-  TagCharsRequiredRg = [[[\p{L}\p{N}_/-]+[\p{L}\p{N}_/-]*[\p{L}_/-]+[\p{L}\p{N}_/-]*]],
+  TagCharsRequiredRg = [[[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*]],
   TagCharsOptionalRg = [[[\p{L}\p{N}_/-]*]],
 }
 
@@ -247,17 +248,17 @@ end
 ---@param dir string|obsidian.Path?
 ---@param search_opts obsidian.search.Policy?
 ---@param workspace_opts obsidian.config.Internal
----@param exit_callback fun(paths: obsidian.Path[])
+---@param exit_callback fun(paths: string[])
 local _search_async = function(term, dir, search_opts, workspace_opts, exit_callback)
   local found = {}
   local result = {}
   local cmds_done = 0
 
   local function dedup_send(path)
-    local key = tostring(path:resolve { strict = true })
+    local key = tostring(path:resolve())
     if not found[key] then
       found[key] = true
-      result[#result + 1] = path
+      result[#result + 1] = key
     end
   end
 
@@ -274,7 +275,9 @@ local _search_async = function(term, dir, search_opts, workspace_opts, exit_call
   local function on_exit()
     cmds_done = cmds_done + 1
     if cmds_done == 2 then
-      exit_callback(result)
+      vim.schedule(function()
+        exit_callback(result)
+      end)
     end
   end
 
@@ -286,69 +289,64 @@ local _search_async = function(term, dir, search_opts, workspace_opts, exit_call
     on_exit
   )
 
-  M.find_async(dir, term, Opts._prepare(nil, { ignore_case = true }, workspace_opts), on_find_match, on_exit)
+  M.find_async(dir, term, Opts._prepare(search_opts, { ignore_case = true }, workspace_opts), on_find_match, on_exit)
 end
 
 ---@class obsidian.search.FindNotesOpts
+---@field _disk_only? boolean Internal: build the disk base of a vault index.
 ---@field notes? obsidian.note.LoadOpts
 ---@field search? obsidian.search.Policy
 ---@field dir? string|obsidian.Path
 ---@field timeout? integer Synchronous wait in milliseconds.
 
---- An async version of `find_notes()` using coroutines.
+--- An async version of `find_notes()`.
 ---
 ---@param term string The term to search for
 ---@param callback fun(notes: obsidian.Note[])
 ---@param opts? obsidian.search.FindNotesOpts
 M.find_notes_async = function(term, callback, opts)
-  callback = vim.schedule_wrap(callback)
-  async.run(function()
-    opts = opts or {}
-    local dir = opts.dir or Workspace.dir()
-    local workspace_opts = Workspace.options(Workspace.find(dir))
-    local load_opts = vim.tbl_extend("keep", opts.notes or {}, { max_lines = workspace_opts.search.max_lines })
+  opts = opts or {}
+  local dir = opts.dir or Workspace.dir()
+  local workspace_opts = Workspace.options(Workspace.find(dir))
+  local load_opts = vim.tbl_extend("keep", opts.notes or {}, { max_lines = workspace_opts.search.max_lines })
+  local ignore_case = opts.search and opts.search.ignore_case
+  local lower = vim.fn.tolower(term)
+  local needle = ignore_case and lower or term
+  local function matches(draft)
+    if vim.fn.tolower(vim.fs.basename(draft.path)):find(lower, 1, true) then
+      return true
+    end
+    for _, line in ipairs(draft.document.lines) do
+      if (ignore_case and vim.fn.tolower(line) or line):find(needle, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
 
+  _search_async(term, dir, opts.search, workspace_opts, function(paths)
     local Note = require "obsidian.note"
-
-    ---@type table<string, integer>
-    local paths = {}
-    local num_results = 0
+    local drafts = not opts._disk_only and source.overlays(dir, opts.search) or {}
+    ---@param path string
+    ---@return obsidian.Note
+    local function read_note(path)
+      local draft = drafts[path]
+      return draft and draft:note(load_opts) or Note.from_file(path, load_opts)
+    end
+    local notes = {}
     local err_count = 0
     local first_err, first_err_path
-    local notes = {}
-
-    -- Awaitable wrapper for loading a single note from path
-    ---@param path obsidian.Path
-    local function load_note_async(path)
-      local ok, res = pcall(Note.from_file, path, load_opts)
+    for _, path in ipairs(source.paths(paths, drafts, matches)) do
+      local ok, res = pcall(read_note, path)
       if ok then
-        num_results = num_results + 1
-        paths[tostring(path)] = num_results
         notes[#notes + 1] = res
       else
         err_count = err_count + 1
         if not first_err then
-          first_err = res
-          first_err_path = path
+          first_err, first_err_path = tostring(res), path
         end
       end
     end
-
-    local paths_found = async.await(5, _search_async, term, dir, opts.search, workspace_opts)
-
-    async.join(
-      10,
-      vim.tbl_map(function(path)
-        return function()
-          load_note_async(path)
-        end
-      end, paths_found)
-    )
-
-    -- Sort notes by search order
-    table.sort(notes, function(a, b)
-      return paths[tostring(a.path)] < paths[tostring(b.path)]
-    end)
 
     -- Report any errors
     if first_err ~= nil and first_err_path ~= nil then
@@ -438,16 +436,13 @@ M.find_blocks_async = function(term, callback, opts)
         done(notes)
       end, {
         dir = dir,
+        _disk_only = true,
         search = { sort = false, include_templates = false, ignore_case = true },
         notes = note_opts,
       })
     end,
     parse_path = function(path)
       local ok, note = pcall(Note.from_file, path, note_opts)
-      return ok and note or nil
-    end,
-    parse_buffer = function(bufnr)
-      local ok, note = pcall(Note.from_buffer, bufnr, note_opts)
       return ok and note or nil
     end,
   })
@@ -468,13 +463,14 @@ M.resolve_note_async = function(query, callback, opts)
   local workspace_dir = Path.new(opts.dir or Workspace.dir(opts.buf_dir))
   local workspace_opts = Workspace.options(Workspace.find(opts.buf_dir or workspace_dir))
   local load_opts = vim.tbl_extend("keep", opts.notes or {}, { max_lines = workspace_opts.search.max_lines })
+
   local Note = require "obsidian.note"
 
   -- Autocompletion for command args will have this format.
   local note_path, count = string.gsub(query, "^.*  ", "")
   if count > 0 then
     local full_path = workspace_dir / note_path
-    callback { Note.from_file(full_path, load_opts) }
+    callback { Note.get(full_path, load_opts) }
     return
   end
 
@@ -515,8 +511,8 @@ M.resolve_note_async = function(query, callback, opts)
   paths_lookup[workspace_dir / fname] = true
 
   for path in pairs(paths_lookup) do
-    if Path.new(path):is_file() then
-      paths_found[#paths_found + 1] = Note.from_file(path, load_opts)
+    if Path.new(path):is_file() or source.buffer(path) then
+      paths_found[#paths_found + 1] = Note.get(path, load_opts)
     end
   end
 
@@ -591,11 +587,10 @@ M.find_links = function(note)
   ---@type table<string, boolean>
   local found = {}
   local path = assert(note.path, "note has no path")
-  local lines = assert(fs.read_lines(path))
-  local document = Document.parse(lines)
+  local document = assert(source.document(path))
 
   local parse_refs = require "obsidian.parse.refs"
-  for row = 0, #lines - 1 do
+  for row = 0, #document.lines - 1 do
     for _, ref in ipairs(parse_refs.on_row(document, row)) do
       local link = ref.embed and ref.raw:sub(2) or ref.raw
       if not found[link] then
@@ -692,7 +687,7 @@ local function get_in_note_backlink(note, term)
   end
 
   local patterns = build_in_note_search_term(term)
-  local document = Document.parse(note.raw_contents or note.contents or {})
+  local document = note:parsed_document()
 
   for lnum, line in ipairs(note.contents or {}) do
     local matched = false
@@ -722,130 +717,116 @@ local function get_in_note_backlink(note, term)
   return matches
 end
 
----@param note obsidian.Note|?
----@param callback fun(matches: obsidian.search.BacklinkMatch[])
----@param opts? obsidian.search.BacklinkOpts
----@return vim.SystemObj handle
-M.find_backlinks_async = function(note, callback, opts)
-  -- vim.validate("note", note, "table")
-  -- vim.validate("callback", callback, "function")
-  callback = vim.schedule_wrap(callback)
-  opts = opts or {}
-  local dir = opts.dir or Workspace.dir(note and note.path)
-  local block = opts.block and block_id.normalize(opts.block) or nil
-  local anchor = opts.anchor and header.normalize_anchor(opts.anchor) or nil
-  local anchor_obj
-  if anchor and note then
-    anchor_obj = note:resolve_anchor_link(anchor)
-  end
-  ---@type obsidian.search.BacklinkMatch[]
-  local results = {}
-  ---@type table<string, obsidian.parse.Document>
-  local documents = {}
+---Visit references containing a literal term. rg only selects candidate rows;
+---never apply disk offsets to a draft or miss a draft with no disk hits.
+---@param dir string|obsidian.Path
+---@param terms string[]
+---@param visit fun(path: string, ref: obsidian.parse.Ref, line: string)
+---@param done fun()
+---@return vim.SystemObj
+function M.each_ref_async(dir, terms, visit, done)
+  local needles = vim.tbl_map(vim.fn.tolower, terms)
+  local parse_refs = require "obsidian.parse.refs"
 
-  if note then
-    vim.list_extend(results, get_in_note_backlink(note, block or anchor))
-  end
-
-  ---@param submatches obsidian.search.ripgrep.Submatch[]
-  ---@param ref_start integer
-  ---@param ref_end integer
-  ---@return boolean
-  local function _submatch_in_ref(submatches, ref_start, ref_end)
-    for _, submatch in ipairs(submatches) do
-      -- Convert 0-indexed submatch positions to 1-indexed for comparison
-      local submatch_start_1idx = submatch.start + 1
-      local submatch_end_1idx = submatch["end"]
-      if submatch_start_1idx >= ref_start and submatch_end_1idx <= ref_end then
+  local function matches(raw)
+    local lower = vim.fn.tolower(raw)
+    for _, needle in ipairs(needles) do
+      if lower:find(needle, 1, true) then
         return true
       end
     end
     return false
   end
 
-  ---@param match obsidian.search.ripgrep.MatchData
-  local _on_match = function(match)
-    local path = Path.new(match.path.text):resolve { strict = true }
-    local path_key = tostring(path)
-    local document = documents[path_key]
-    if document == nil then
-      local lines = fs.read_lines(path_key)
-      if not lines then
-        return
-      end
-      document = Document.parse(lines)
-      documents[path_key] = document
-    end
-    local parse_refs = require "obsidian.parse.refs"
-    local row = match.line_number - 1
-    local line_text = document.lines[row + 1]
-    if line_text == nil then
-      return
-    end
-    for _, ref in ipairs(parse_refs.on_row(document, row)) do
-      local ref_start_1idx = ref.range.start_col + (ref.embed and 2 or 1)
-      local ref_start = ref_start_1idx - 1
-      local ref_end = ref.range.end_col
-      if _submatch_in_ref(match.submatches, ref_start_1idx, ref_end) then
-        local matched_anchor = ref.block and ("#^" .. ref.block) or (ref.anchor and ("#" .. ref.anchor) or nil)
-        local include = true
-        if anchor and note then
-          if not matched_anchor then
-            include = false
-          else
-            local std_matched = header.normalize_anchor(matched_anchor)
-            local is_direct_match = std_matched == anchor
-            local is_resolved_match = false
-            if not is_direct_match and anchor_obj ~= nil then
-              local resolved = note:resolve_anchor_link(matched_anchor)
-              if resolved and resolved.header == anchor_obj.header then
-                is_resolved_match = true
-              end
-            end
-            if not (is_direct_match or is_resolved_match) then
-              include = false
-            end
-          end
-        end
-        if block and include then
-          if not matched_anchor or block_id.normalize(matched_anchor) ~= block then
-            include = false
-          end
-        end
-        if include then
-          results[#results + 1] = {
-            link = ref.embed and ref.raw:sub(2) or ref.raw,
-            path = path,
-            line = match.line_number,
-            text = line_text,
-            start = ref_start,
-            ["end"] = ref_end,
-          }
+  local function collect(path, document, row)
+    local line = document.lines[row + 1]
+    if line then
+      for _, ref in ipairs(parse_refs.on_row(document, row)) do
+        if matches(ref.raw) then
+          visit(path, ref, line)
         end
       end
     end
   end
 
-  local refs
-  if note then
-    refs = note:get_reference_paths { urlencode = true }
-  else
-    refs = opts.refs
-  end
-
-  if not refs then
-    error "no valid refs for backlinks search"
-  end
-
+  local hits = {}
+  local flags = Opts._prepare(nil, { fixed_strings = true, ignore_case = true }, Workspace.options(Workspace.find(dir)))
   return M.search_async(
     dir,
-    build_backlink_search_term(refs, anchor, block),
-    { fixed_strings = true, ignore_case = true },
-    _on_match,
-    function()
-      callback(results)
-    end
+    terms,
+    flags,
+    function(match)
+      local path = vim.fs.normalize(match.path.text)
+      hits[path] = hits[path] or {}
+      table.insert(hits[path], match.line_number - 1)
+    end,
+    vim.schedule_wrap(function()
+      local drafts = source.overlays(dir)
+      for path in pairs(drafts) do
+        hits[path] = {}
+      end
+      local paths = vim.tbl_keys(hits)
+      table.sort(paths)
+      for _, path in ipairs(paths) do
+        local draft = drafts[path]
+        if draft then
+          for row = 0, #draft.document.lines - 1 do
+            collect(path, draft.document, row)
+          end
+        else
+          local lines = fs.read_lines(path)
+          if lines then
+            local document = Document.parse(lines)
+            for _, row in ipairs(hits[path]) do
+              collect(path, document, row)
+            end
+          end
+        end
+      end
+      done()
+    end)
   )
+end
+
+---@param note obsidian.Note|?
+---@param callback fun(matches: obsidian.search.BacklinkMatch[])
+---@param opts? obsidian.search.BacklinkOpts
+---@return vim.SystemObj handle
+M.find_backlinks_async = function(note, callback, opts)
+  opts = opts or {}
+  local dir = opts.dir or Workspace.dir(note and note.path)
+  local block = opts.block and block_id.normalize(opts.block) or nil
+  local anchor = opts.anchor and header.normalize_anchor(opts.anchor) or nil
+  if note and note.path and (anchor or block) and source.buffer(note.path) then
+    note = require("obsidian.note").get(note.path, { collect_anchor_links = anchor ~= nil })
+  end
+  local anchor_obj = anchor and note and note:resolve_anchor_link(anchor)
+  local results = note and get_in_note_backlink(note, block or anchor) or {}
+  local refs = note and note:get_reference_paths { urlencode = true } or opts.refs
+  assert(refs, "no valid refs for backlinks search")
+  local terms = build_backlink_search_term(refs, anchor, block)
+  return M.each_ref_async(dir, terms, function(path, ref, line)
+    local fragment = ref.block and ("#^" .. ref.block) or (ref.anchor and ("#" .. ref.anchor) or nil)
+    if anchor and note and (not fragment or header.normalize_anchor(fragment) ~= anchor) then
+      local resolved = fragment and anchor_obj and note:resolve_anchor_link(fragment)
+      if not anchor_obj or not resolved or resolved.header ~= anchor_obj.header then
+        return
+      end
+    end
+    if block and (not fragment or block_id.normalize(fragment) ~= block) then
+      return
+    end
+    results[#results + 1] = {
+      link = ref.embed and ref.raw:sub(2) or ref.raw,
+      path = Path.new(path),
+      line = ref.range.start_row + 1,
+      text = line,
+      start = ref.range.start_col + (ref.embed and 1 or 0),
+      ["end"] = ref.range.end_col,
+    }
+  end, function()
+    callback(results)
+  end)
 end
 
 ---@param note obsidian.Note
@@ -874,11 +855,12 @@ end
 ---@param path string
 ---@param symbols obsidian.note.LinkSuggestionSymbol[]
 ---@param results obsidian.search.BacklinkSuggestion[]
-local function scan_note_for_mentions(path, symbols, results)
+---@param draft? obsidian._source.Draft
+local function scan_note_for_mentions(path, symbols, results, draft)
   local link_suggestion = require "obsidian.note.link_suggestion"
 
   -- Fast pre-filter: check if any symbol text appears in the raw file before a full parse.
-  local raw_content = fs.read_file(path)
+  local raw_content = draft and table.concat(draft.document.lines, "\n") or fs.read_file(path)
   if not raw_content then
     return
   end
@@ -895,7 +877,9 @@ local function scan_note_for_mentions(path, symbols, results)
     return
   end
 
-  local ok_note, other_note = pcall(require("obsidian.note").from_file, path)
+  local ok_note, other_note = pcall(function()
+    return draft and draft:note() or require("obsidian.note").from_file(path)
+  end)
   if not ok_note or not other_note then
     return
   end
@@ -905,7 +889,7 @@ local function scan_note_for_mentions(path, symbols, results)
   local code_fence = nil
 
   local function path_exists(p)
-    return vim.uv.fs_stat(p) ~= nil
+    return vim.uv.fs_stat(p) ~= nil or source.buffer(p) ~= nil
   end
 
   for row = body_first, #other_note.contents do
@@ -947,16 +931,16 @@ M.find_backlinks_suggestions_async = function(note, opts, callback)
 
   local current_path = vim.fs.normalize(tostring(note.path))
   local symbols = require("obsidian.note.link_suggestion").symbols_for_path(current_path)
-  local ok, cached_rows = pcall(cache.notes.all)
-  if #symbols == 0 or not ok or not cached_rows then
+  if #symbols == 0 or not cache.is_ready() then
     return callback(results)
   end
 
   local dir = opts.dir and vim.fs.normalize(tostring(opts.dir)):gsub("/+$", "") or nil
-  for path, _ in pairs(cached_rows) do
+  local drafts = source.overlays(Workspace.dir(current_path), { include_templates = true })
+  for _, path in ipairs(source.paths(vim.tbl_keys(cache.notes.all()), drafts)) do
     local norm_path = vim.fs.normalize(path)
     if norm_path ~= current_path and (not dir or vim.startswith(norm_path, dir .. "/")) then
-      scan_note_for_mentions(path, symbols, results)
+      scan_note_for_mentions(path, symbols, results, drafts[path])
     end
   end
 
@@ -1023,11 +1007,10 @@ local function parse_tag_path(path, max_lines)
   return tag_locations(note, path)
 end
 
----@param bufnr integer
+---@param draft obsidian._source.Draft
 ---@return obsidian.search.TagLocation[]
-local function parse_tag_buffer(bufnr)
-  local Note = require "obsidian.note"
-  local ok, note = pcall(Note.from_buffer, bufnr)
+local function parse_tag_draft(draft)
+  local ok, note = pcall(draft.note, draft)
   if not ok then
     return {}
   end
@@ -1075,7 +1058,7 @@ local function scan_tags_async(callback, opts)
     Opts._prepare(opts.search, { ignore_case = true }, opts.config),
     on_match,
     function(code)
-      if code ~= 0 then
+      if code ~= 0 and code ~= 1 then
         callback({}, "tag search failed with exit code " .. tostring(code))
         return
       end
@@ -1098,36 +1081,6 @@ local function scan_tags_async(callback, opts)
   )
 end
 
----@param locations obsidian.search.TagLocation[]
----@param term string|string[]
----@param mode "exact"|"subtree"|"prefix"|?
----@return obsidian.search.TagLocation[]
-local function filter_tag_locations(locations, term, mode)
-  ---@type string[]
-  local input
-  if type(term) == "string" then
-    input = { term }
-  else
-    input = term
-  end
-  local queries, seen = {}, {}
-  for _, value in ipairs(input) do
-    value = tags.normalize(value)
-    if not seen[value] then
-      queries[#queries + 1] = value
-      seen[value] = true
-    end
-  end
-  return vim.tbl_filter(function(location)
-    for _, query in ipairs(queries) do
-      if tags.matches(location.tag, query, mode or "prefix") then
-        return true
-      end
-    end
-    return false
-  end, locations)
-end
-
 --- An async version of 'find_tags()'.
 ---@param term string|string[] The search term.
 ---@param callback fun(tags: obsidian.search.TagLocation[])
@@ -1140,14 +1093,8 @@ M.find_tags_async = function(term, callback, opts)
   local workspace = Workspace.find(dir)
   local workspace_opts = Workspace.options(workspace)
   local max_lines = workspace_opts.search.max_lines
-  if opts.search then
-    scan_tags_async(function(locations, err)
-      callback(err and {} or filter_tag_locations(locations, term, opts.match))
-    end, { search = opts.search, dir = dir, config = workspace_opts })
-    return
-  end
-
   local version = vim.inspect {
+    search = opts.search,
     max_lines = max_lines,
     ignore_filters = workspace_opts.file and workspace_opts.file.ignore_filters or {},
   }
@@ -1167,7 +1114,8 @@ M.find_tags_async = function(term, callback, opts)
     parse_path = function(path)
       return parse_tag_path(path, max_lines)
     end,
-    parse_buffer = parse_tag_buffer,
+    search = opts.search,
+    parse_draft = parse_tag_draft,
   })
 end
 

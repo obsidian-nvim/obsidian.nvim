@@ -226,27 +226,10 @@ local index = volatile.vault_index {
   end,
 }
 
-function M.did_save(path)
-  index:handle { { path = vim.fs.normalize(path), type = "changed" } }
-end
-
-local buffers = volatile.buffer_values {}
-
 local function overlay(files)
   local active = {}
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified then
-      local path = vim.fs.normalize(vim.api.nvim_buf_get_name(buf))
-      if filetypes.kind(path) == "note" and visible(files, path) then
-        local version = { epoch = path, revision = vim.api.nvim_buf_get_changedtick(buf) }
-        local row = buffers:get(buf, "references", version)
-        if not row then
-          row = parse(path, vim.api.nvim_buf_get_lines(buf, 0, -1, false), true) or {}
-          buffers:set(buf, "references", version, row)
-        end
-        active[path] = row
-      end
-    end
+  for path, draft in pairs(require("obsidian._source").overlays(files.root, { include_templates = true })) do
+    active[path] = draft:row()
   end
   local previous = files.overlays
   files.overlays = active

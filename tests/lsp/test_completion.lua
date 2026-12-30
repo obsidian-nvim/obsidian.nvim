@@ -998,9 +998,17 @@ T["completion"]["completes named-note headings from the cache"] = function()
   eq({ "[[nested#Child]]" }, complete "[[dir/nested#chi")
 
   child.cmd("edit " .. files["target.md"])
-  child.api.nvim_buf_set_lines(0, -1, -1, false, { "# Unsaved" })
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "---", "id: draft-id", "aliases: [Fresh]", "---", "# Unsaved" })
+  child.cmd("edit " .. tostring(child.Obsidian.dir / "unwritten.md"))
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "# Brand new" })
   child.cmd("buffer " .. files["source.md"])
-  eq(true, vim.list_contains(complete "[[target#uns", "[[target#Unsaved]]"))
+  for _, name in ipairs { "target", "fresh", "draft-id" } do
+    eq(true, vim.list_contains(complete("[[" .. name .. "#uns"), "[[target#Unsaved]]"))
+  end
+  eq({}, complete "[[élan#uns")
+  -- An unmatched prefix can still be inserted literally, but the saved heading is gone.
+  eq(false, vim.list_contains(complete "[[target#oth", "[[target#Other]]"))
+  eq({ "[[unwritten#Brand new]]" }, complete "[[unwritten#bra")
 end
 
 T["completion"]["lists vault headings with an empty query"] = function()

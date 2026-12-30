@@ -50,7 +50,7 @@ is first used:
 - note-name and alias lookup symbols used by link suggestions
 
 Vault indexes react to normalized create, change, delete, and rename events.
-Loaded modified buffers overlay their on-disk entries where applicable.
+The editor applies unsaved changes at query time, without changing these disk indexes.
 Per-buffer values use the buffer's changed tick and are removed when the buffer
 is detached. Workspace and relevant configuration changes invalidate these
 values automatically.
@@ -59,6 +59,12 @@ The `memory` backend is different: it is an in-memory implementation of the
 persistent metadata store and still performs that store's startup scan.
 Volatile indexes do not perform work at startup and cannot be replaced with a
 custom backend.
+
+## Unsaved notes
+
+Navigation, completion, and vault queries such as backlinks and tags see unsaved edits in named note buffers, even when hidden or not yet written. This works with the cache on or off.
+
+External grep pickers, `:Obsidian check`, sync, and the Obsidian app see saved files only. Unsaved text never goes into the JSON cache.
 
 ## Quick Switch Options
 

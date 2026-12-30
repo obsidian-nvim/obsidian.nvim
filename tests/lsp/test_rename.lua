@@ -70,6 +70,30 @@ T["rename current note"] = function()
   eq(target_expected, table.concat(lines, "\n"))
 end
 
+T["file rename saves clean references but not user drafts"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["A.md"] = "target",
+    ["B.md"] = "original",
+    ["C.md"] = "[[A]]",
+    ["D.md"] = "unrelated",
+  })
+  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.cmd("edit " .. files["D.md"])
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "other draft" })
+  child.cmd("edit " .. files["B.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.api.nvim_buf_set_lines(buf, 0, -1, false, { "[[A]]" })
+  child.cmd("edit " .. files["A.md"])
+  child.cmd "Obsidian rename renamed"
+  h.child_wait(child, [=[return vim.fn.readfile(tostring(Obsidian.dir / "C.md"))[1] == "[[renamed]]"]=], {
+    desc = "clean reference persisted",
+  })
+  eq({ "[[renamed]]" }, child.api.nvim_buf_get_lines(buf, 0, -1, false))
+  eq(true, child.api.nvim_get_option_value("modified", { buf = buf }))
+  eq({ "original" }, h.read(files["B.md"]))
+  eq({ "unrelated" }, h.read(files["D.md"]))
+end
+
 T["rename current note does not insert frontmatter when disabled"] = function()
   local root = child.Obsidian.dir
   local files = h.mock_vault_contents(root, {
@@ -523,6 +547,23 @@ end
 
   child.cmd "wa"
   eq(content, table.concat(h.read(files["A.md"]), "\n"))
+end
+
+T["rename uses draft positions without writing buffers to discover references"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["A.md"] = "Text ^old",
+    ["B.md"] = "No disk reference",
+  })
+  child.lua [[Obsidian.opts.frontmatter.enabled = false]]
+  child.cmd("edit " .. files["B.md"])
+  local buf = child.api.nvim_get_current_buf()
+  child.api.nvim_buf_set_lines(buf, 0, -1, false, { "draft", "[[A#^old]]" })
+  child.cmd("edit " .. files["A.md"])
+  child.api.nvim_win_set_cursor(0, { 1, 7 })
+  rename "fresh"
+  eq({ "draft", "[[A#^fresh]]" }, child.api.nvim_buf_get_lines(buf, 0, -1, false))
+  eq({ "No disk reference" }, h.read(files["B.md"]))
+  eq({ "Text ^old" }, h.read(files["A.md"]))
 end
 
 T["rename block id edits a modified buffer of another note"] = function()
