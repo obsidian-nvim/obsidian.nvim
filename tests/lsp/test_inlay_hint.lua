@@ -524,12 +524,14 @@ T["formats relative suggestions from the source note directory"] = function()
   local source = child.api.nvim_get_current_buf()
   child.cmd("edit " .. files["target.md"])
 
-  eq(
-    "[[../target|target]]",
-    child.lua_get(
-      ([[require("obsidian.api").current_note(%d):link_suggestions()[1].candidates[1].new_text]]):format(source)
-    )
+  local text = child.lua(
+    [[
+    local note = require("obsidian.note").get(...)
+    return require("obsidian.note.link_suggestion").find(note)[1].candidates[1].new_text
+  ]],
+    { source }
   )
+  eq("[[../target|target]]", text)
 end
 
 T["does not suggest inside fenced code blocks"] = function()

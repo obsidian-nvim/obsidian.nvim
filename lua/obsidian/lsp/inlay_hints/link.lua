@@ -1,4 +1,5 @@
 local Range = require "obsidian.range"
+local link_suggestion = require "obsidian.note.link_suggestion"
 
 ---@param range lsp.Range|?
 ---@param position lsp.Position
@@ -70,9 +71,9 @@ local function get_hints(note, range)
     return {}
   end
 
-  local suggestions = note:link_suggestions {
+  local suggestions = link_suggestion.find(note, {
     range = range and Range.from_lsp(range, "utf-8") or nil,
-  }
+  })
   local seen_suggestion_ranges = {}
 
   ---@type lsp.InlayHint[]

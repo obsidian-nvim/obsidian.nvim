@@ -12,7 +12,7 @@ T["create a unique note with timestamp"] = function()
   local expected_id = date.format(timestamp, Obsidian.opts.unique_note.format)
 
   eq(expected_id, note.id)
-  eq(true, vim.uv.fs_stat(tostring(note.path)) ~= nil)
+  eq(true, note.path:is_file())
 end
 
 T["create a unique note in specific folder"] = function()
@@ -101,9 +101,9 @@ T["build a unique note without persisting it"] = function()
   local note = M.new_unique_note(os.time(), { dir = path, write = false, create_dir = true })
   eq(path, note.path:parent())
   eq(true, path:is_dir())
-  eq(false, vim.uv.fs_stat(tostring(note.path)) ~= nil)
+  eq(false, note.path:is_file())
   note:write()
-  eq(true, vim.uv.fs_stat(tostring(note.path)) ~= nil)
+  eq(true, note.path:is_file())
 end
 
 return T

@@ -1,7 +1,6 @@
 local vim_uri = require("obsidian.compat").uri
 local api = require "obsidian.api"
 local log = require "obsidian.log"
-local Note = require "obsidian.note"
 local Range = require "obsidian.range"
 local search = require "obsidian.search"
 local link_parser = require "obsidian.link.parser"
@@ -133,7 +132,7 @@ function M.follow_link(ref, callback, source_bufnr)
     end
   end
   if location == "" and fragment then
-    local note = api.current_note(bufnr, Note._fragment_opts(fragment))
+    local note = api.current_note(bufnr, { fragment = fragment })
     local section = note and note:resolve_section(fragment)
     if note and section then
       return callback(nil, { note_location(note, section.range) })
@@ -172,7 +171,7 @@ function M.follow_link(ref, callback, source_bufnr)
     })
   end, {
     buf_dir = source ~= "" and vim.fs.dirname(source) or nil,
-    notes = Note._fragment_opts(fragment),
+    notes = { fragment = fragment },
   })
 end
 

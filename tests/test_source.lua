@@ -86,6 +86,7 @@ T["semantic queries replace disk matches and include hidden never-written buffer
     local disk = require("obsidian.note").get(root .. "/saved.md")
     local saved, buf = edit("saved.md", { "---", "aliases: [FreshAlias]", "---", "# Fresh", "[[New]]" })
     local new = edit("draft.md", { "# Brand new", "`[[New]]`", "  [[New]]", "#tag" })
+    assert(not require("obsidian.note").get(new):exists())
     vim.cmd.enew()
     assert(#search.find_notes("OldAlias") == 0)
     local alias = assert(search.resolve_note("freshalias")[1])
@@ -145,17 +146,11 @@ T["metadata consumers see drafts without mutating persistent rows"] = function()
     local generation = cache.generation()
     local target = require("obsidian.note").get(path)
     assert(#suggestions.symbols_for_path(path) == 2)
-    local _, target_buf = edit("target.md", { "---", "aliases: [After]", "state: draft", "---" })
+    edit("target.md", { "---", "aliases: [After]", "state: draft", "---" })
     local new = edit("new.md", { "[[target]]", "After" })
     local rows = source.rows(root)
     assert(rows[path].properties.state == "draft" and rows[new].links_out[1].target == "target")
-    Obsidian.opts.footer.format = "{{backlinks}} backlinks"
-    Obsidian.opts.statusline.enabled = false
-    local schedule = vim.schedule
-    vim.schedule = function(fn) fn() end
-    require("obsidian.footer").start(target_buf)
-    vim.schedule = schedule
-    assert(vim.b[target_buf].obsidian_status == "1 backlinks")
+    assert(target:status().backlinks == 1)
     local symbols = suggestions.symbols_for_path(path)
     assert(vim.iter(symbols):any(function(s) return s.text == "After" end))
     assert(not vim.iter(symbols):any(function(s) return s.text == "Before" end))

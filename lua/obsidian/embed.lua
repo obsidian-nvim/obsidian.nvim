@@ -205,8 +205,7 @@ local function resolve_context(match, buf, source_dir)
   local target, fragment = target_parts(match.target)
   local Note = require "obsidian.note"
   local subpath = fragment and "#" .. fragment or nil
-  local note_opts = Note._fragment_opts(subpath)
-  note_opts.max_lines = MAX_NOTE_LINES
+  local note_opts = { fragment = subpath, max_lines = MAX_NOTE_LINES }
 
   ---@type obsidian.Note|nil
   local note
