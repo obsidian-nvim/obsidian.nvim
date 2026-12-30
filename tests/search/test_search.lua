@@ -5,19 +5,11 @@ local T, child = h.child_vault()
 T["find_links"] = new_set()
 
 T["find_links"]["should find all links in a file"] = function()
-  local root = child.lua_get [[tostring(Obsidian.dir)]]
-  local filepath = vim.fs.joinpath(root, "test.md")
-  local file = [==[
-[[link]]
-  https://neovim.io <- barelinks should not work
-]==]
-  vim.fn.writefile(vim.split(file, "\n"), filepath)
-  child.lua [[
-local search = require"obsidian.search"
-local note = require"obsidian.note".from_file(tostring(Obsidian.dir / "test.md"))
-_G.res = search.find_links(note, {})
+  h.write("[[link]]\n  https://neovim.io", child.Obsidian.dir / "test.md")
+  local res = child.lua [[
+    local note = require("obsidian.note").get(Obsidian.dir / "test.md")
+    return require("obsidian.search").find_links(note, {})
   ]]
-  local res = child.lua_get [[res]]
 
   eq({
     {
@@ -30,13 +22,10 @@ _G.res = search.find_links(note, {})
 end
 
 T["find_links"]["should find links in frontmatter"] = function()
-  local root = child.lua_get [[tostring(Obsidian.dir)]]
-  local filepath = vim.fs.joinpath(root, "frontmatter.md")
-  vim.fn.writefile({ "---", 'related: "[[Target]]"', "---" }, filepath)
-  child.lua [[
-local search = require"obsidian.search"
-local note = require"obsidian.note".from_file(tostring(Obsidian.dir / "frontmatter.md"))
-_G.res = search.find_links(note)
+  h.write('---\nrelated: "[[Target]]"\n---', child.Obsidian.dir / "frontmatter.md")
+  local res = child.lua [[
+    local note = require("obsidian.note").get(Obsidian.dir / "frontmatter.md")
+    return require("obsidian.search").find_links(note)
   ]]
 
   eq({
@@ -46,7 +35,7 @@ _G.res = search.find_links(note)
       link = "[[Target]]",
       start = 10,
     },
-  }, child.lua_get [[res]])
+  }, res)
 end
 
 T["search defaults do not mutate reusable options"] = function()

@@ -34,7 +34,7 @@ end
 ---@param params lsp.CodeActionParams
 return function(params, handler)
   local buf = vim_uri.to_buf(params.textDocument.uri)
-  local note = require("obsidian.note").from_buffer(buf)
+  local note = require("obsidian.note").get(buf)
   local res = get_commands_by_context(actions, note, params)
   handler(nil, res)
 end

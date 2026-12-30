@@ -29,7 +29,7 @@ T["extract_note keeps first line in downward linewise visual mode V"] = function
   local path = child.api.nvim_buf_get_name(source)
   eq({ "A", "B", "C" }, h.read(path))
   local backlink = child.lua [[
-    local target = require("obsidian.note").from_buffer(0)
+    local target = require("obsidian.note").get(0)
     return tostring(target:backlinks()[1].path)
   ]]
   eq(path, backlink)

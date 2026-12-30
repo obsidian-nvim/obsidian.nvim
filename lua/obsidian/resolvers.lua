@@ -125,6 +125,7 @@ M.builtin.date = function(ctx, done)
   ---@type obsidian.picker.Entry[]
   local dailies = {}
   local daily = require "obsidian.daily"
+  local source = require "obsidian._source"
   local options = Obsidian.opts
   for offset = ctx.offset_end, ctx.offset_start, -1 do
     local datetime = os.time() + (offset * 3600 * 24)
@@ -139,7 +140,7 @@ M.builtin.date = function(ctx, done)
     elseif offset == 1 then
       label = label .. " @tomorrow"
     end
-    if not daily_path:is_file() then
+    if not source.exists(daily_path) then
       label = label .. " ➡️ create"
     end
     dailies[#dailies + 1] = {
@@ -156,7 +157,7 @@ M.builtin.date = function(ctx, done)
   picker.select(dailies, {
     prompt = "Dailies",
     preview_item = function(entry)
-      if vim.uv.fs_stat(entry.filename) then
+      if source.exists(entry.filename) then
         return picker.preview_path(entry.filename)
       end
 

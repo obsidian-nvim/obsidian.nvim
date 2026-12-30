@@ -211,7 +211,7 @@ local function resolve_context(match, buf, source_dir)
   ---@type obsidian.Note|nil
   local note
   if target == "" then
-    local ok, result = pcall(Note.from_buffer, buf, note_opts)
+    local ok, result = pcall(Note.get, buf, note_opts)
     if not ok then
       return nil
     end

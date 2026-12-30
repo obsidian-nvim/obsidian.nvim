@@ -43,12 +43,12 @@ T["scans only vault notes and reports warnings and parser errors"] = function()
   })
   child.lua [[
     local Note = require "obsidian.note"
-    local read = Note.from_file
-    Note.from_file = function(path)
+    local read = Note.get
+    Note.get = function(path, opts)
       if vim.fs.basename(path) == "broken.md" then
         error("invalid 100%", 0)
       end
-      return read(path)
+      return read(path, opts)
     end
   ]]
   local summary = check "failed"
@@ -56,6 +56,15 @@ T["scans only vault notes and reports warnings and parser errors"] = function()
   eq(true, summary:find("'no-frontmatter.md' missing frontmatter", 1, true) ~= nil)
   eq(true, summary:find("Failed to parse note 'broken.md': invalid 100%", 1, true) ~= nil)
   eq(vim.log.levels.ERROR, child.lua_get "severity")
+end
+
+T["checks saved frontmatter even when a draft fixes it"] = function()
+  h.write("body", child.Obsidian.dir / "saved.md")
+  child.lua [[
+    vim.cmd.edit(vim.fn.fnameescape(tostring(Obsidian.dir / "saved.md")))
+    vim.api.nvim_buf_set_lines(0, 0, 0, false, { "---", "id: saved", "---" })
+  ]]
+  eq(true, check("success"):find("'saved.md' missing frontmatter", 1, true) ~= nil)
 end
 
 T["check and the note iterator include deeply nested notes"] = function()
@@ -91,7 +100,7 @@ T["yields during parsing with a known total and no busy buffers"] = function()
     end
     local Note = require "obsidian.note"
     local count = 0
-    Note.from_file = function()
+    Note.get = function()
       assert(vim.bo.busy == 0)
       count = count + 1
       if count == 1 then
@@ -133,7 +142,7 @@ T["cancellation between batches stops parsing"] = function()
       vim.fn.writefile({"note"}, tostring(Obsidian.dir / (i .. ".md")))
     end
     count = 0
-    require("obsidian.note").from_file = function()
+    require("obsidian.note").get = function()
       count = count + 1
       if count == 1 then
         vim.schedule(function()

@@ -112,12 +112,12 @@ T["from_cache"]["does not put partial sections into a buffer note"] = function()
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "# Fresh heading", "Body" })
   vim.b[bufnr].note = M.from_cache(path, { headings = { { header = "Old heading", level = 1, line = 1 } } })
 
-  local note = M.from_buffer(bufnr)
+  local note = M.get(bufnr)
   eq(nil, note.sections)
   local out = require("obsidian.resolvers").default_note_preview { scope = "lsp.completion", note = note }
   eq(true, out:find("**title:** Fresh heading", 1, true) ~= nil)
 
-  local parsed = M.from_buffer(bufnr, { collect_sections = true })
+  local parsed = M.get(bufnr, { collect_sections = true })
   eq(nil, parsed.sections[1].header)
   eq("Fresh heading", parsed.sections[2].header)
   eq(true, parsed.sections[2].range ~= nil and parsed.sections[2].content_range ~= nil)
@@ -325,8 +325,7 @@ T["save"]["should preserve eol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
   fs.write_file(temp_path, "# Test\n\nContent here\n")
 
-  local note = M.from_file(temp_path)
-  note:save()
+  M.get(temp_path):save()
 
   -- Verify the trailing newline is still present.
   local file = io.open(temp_path, "rb")
@@ -341,8 +340,7 @@ T["save"]["should preserve noeol status"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
   fs.write_file(temp_path, "# Test\n\nContent here")
 
-  local note = M.from_file(temp_path)
-  note:save()
+  M.get(temp_path):save()
 
   -- Verify the trailing newline is still absent.
   local file = io.open(temp_path, "rb")
@@ -354,9 +352,9 @@ T["save"]["should preserve noeol status"] = function()
 end
 
 T["save"]["should preserve unsaved changes in an open buffer"] = function()
-  local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
+  local temp_path = vim.fn.tempname() .. ".md"
   fs.write_file(temp_path, "original\n")
-  local note = M.from_file(temp_path)
+  local note = M.get(temp_path)
 
   vim.cmd.edit(vim.fn.fnameescape(temp_path))
   local bufnr = vim.api.nvim_get_current_buf()
@@ -374,9 +372,9 @@ T["save"]["should preserve unsaved changes in an open buffer"] = function()
 end
 
 T["save"]["keeps the source buffer dirty when the file cannot be closed"] = function()
-  local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
+  local temp_path = vim.fn.tempname() .. ".md"
   fs.write_file(temp_path, "original\n")
-  local note = M.from_file(temp_path)
+  local note = M.get(temp_path)
 
   vim.cmd.edit(vim.fn.fnameescape(temp_path))
   local bufnr = vim.api.nvim_get_current_buf()
@@ -452,7 +450,7 @@ T["delete"]["should prompt for linked attachments"] = function()
   local attachment_path = attachments_dir / "image.png"
   h.write("image", attachment_path)
   h.write("![[image.png]]", Obsidian.dir / "with-attachment.md")
-  local note = M.from_file(Obsidian.dir / "with-attachment.md")
+  local note = M.get(Obsidian.dir / "with-attachment.md")
   local prompt
 
   api.confirm = function(p)
@@ -495,8 +493,7 @@ T["write"]["should not add default frontmatter template when frontmatter is disa
   local note = M.create { id = "Foo", template = Obsidian.opts.note.template }
   note:write()
 
-  local saved_note = M.from_file(note.path)
-  eq(false, saved_note.has_frontmatter)
+  eq(false, M.get(note.path).has_frontmatter)
 end
 
 T["write"]["should not call frontmatter function when frontmatter is disabled"] = function()
@@ -511,8 +508,7 @@ T["write"]["should not call frontmatter function when frontmatter is disabled"] 
   note:write()
 
   eq(0, calls)
-  local saved_note = M.from_file(note.path)
-  eq(false, saved_note.has_frontmatter)
+  eq(false, M.get(note.path).has_frontmatter)
 end
 
 T["write"]["should preserve explicit template frontmatter when frontmatter is disabled"] = function()
@@ -538,13 +534,13 @@ T["add_alias"]["should be able to add an alias"] = function()
   eq(#note.aliases, 3)
 end
 
-T["from_lines"] = new_set()
+T["get"] = new_set()
 
-T["from_lines"]["buffer notes reuse their parsed document and always load all lines"] = function()
+T["get"]["buffer notes reuse their parsed document and always load all lines"] = function()
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(bufnr, tostring(Obsidian.dir / "full_buffer.md"))
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "---", "id: x", "---", "body" })
-  local note = M.from_buffer(bufnr, { max_lines = 1 })
+  local note = M.get(bufnr, { max_lines = 1 })
   eq(nil, rawget(note, "frontmatter_end_line"))
   eq(require("obsidian.document").get(bufnr), note:parsed_document())
   eq({ "---", "id: x", "---", "body" }, note.contents)
@@ -553,6 +549,8 @@ T["from_lines"]["buffer notes reuse their parsed document and always load all li
   eq({ "---", "id: x", "---", "body" }, api.current_note(bufnr).contents)
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end
+
+T["from_lines"] = new_set()
 
 T["from_lines"]["deprecated frontmatter end line is lazy and follows the document"] = function()
   local closed = M.from_lines { "---", "tags: [one]", "---", "body" }
@@ -857,21 +855,19 @@ foo: baz
   eq(true, base_note.has_frontmatter)
 end
 
-T["from_file"] = new_set()
-
-T["from_file"]["should work from a README"] = function()
-  local note = M.from_file "README.md"
+T["get"]["should work from a README"] = function()
+  local note = M.get "README.md"
   eq(note.id, "README")
   eq(#note.tags, 0)
   eq(note:fname(), "README.md")
   eq(false, note:should_save_frontmatter())
 end
 
-T["from_file"]["strips CR line endings from frontmatter source lines"] = function()
+T["get"]["strips CR line endings from frontmatter source lines"] = function()
   local temp_path = "/tmp/" .. builtin.zettel_id() .. ".md"
   fs.write_file(temp_path, "---\r\nbody: |\r\n  text  \r\n---\r\n")
 
-  local note = M.from_file(temp_path)
+  local note = M.get(temp_path)
   local element = note.frontmatter_elements[1]
 
   eq("text  ", note.metadata.body)
@@ -880,12 +876,12 @@ T["from_file"]["strips CR line endings from frontmatter source lines"] = functio
   vim.fn.delete(temp_path)
 end
 
-T["from_file"]["keeps the same line limit as from_lines"] = function()
+T["get"]["disk reads keep the same line limit as from_lines"] = function()
   local path = vim.fn.tempname() .. ".md"
   fs.write_file(path, "first\nsecond\nthird\n")
 
   local opts = { max_lines = 1 }
-  local note = M.from_file(path, opts)
+  local note = M.get(path, opts)
   local expected = M.from_lines({ "first", "second", "third" }, path, opts)
   vim.fn.delete(path)
   eq(expected.raw_contents, note.raw_contents)

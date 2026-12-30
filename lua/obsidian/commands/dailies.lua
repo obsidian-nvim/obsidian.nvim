@@ -43,10 +43,5 @@ return function(data)
 
   ---@cast offset_start integer
   ---@cast offset_end integer
-  daily.pick(offset_start, offset_end, function(note)
-    if not note:exists() then
-      note:write()
-    end
-    note:open()
-  end)
+  daily.pick(offset_start, offset_end, daily.open)
 end

@@ -27,6 +27,13 @@ function M.buffer(path)
   end
 end
 
+---Whether a path already names a file or a never-written note buffer.
+---@param path string|obsidian.Path
+---@return boolean
+function M.exists(path)
+  return Path.new(path):is_file() or M.buffer(path) ~= nil
+end
+
 ---Read-only lines for previews that don't need syntax.
 ---@param path string|obsidian.Path
 ---@return string[]?

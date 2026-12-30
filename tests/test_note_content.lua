@@ -6,7 +6,7 @@ local T = h.temp_vault
 local function existing(content)
   local path = Obsidian.dir / "Content.md"
   h.write(content, path)
-  return Note.from_file(path), path
+  return Note.get(path), path
 end
 
 T["body insertion supports all spacing modes in both directions"] = function()
@@ -212,7 +212,7 @@ C["insertion uses unsaved body and frontmatter for returned positions"] = functi
     local Note = require "obsidian.note"
     local path = Obsidian.dir / "Content.md"
     vim.fn.writefile({ "old" }, tostring(path))
-    local note = Note.from_file(path)
+    local note = Note.get(path)
     vim.cmd.edit(tostring(path))
     vim.bo.fileformat = "unix"
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "---", "status: unsaved", "---", "## Log", "unsaved" })
@@ -236,7 +236,7 @@ C["open resolves navigation against a changed buffer"] = function()
     local Note = require "obsidian.note"
     local path = Obsidian.dir / "Content.md"
     vim.fn.writefile({ "## Old", "old" }, tostring(path))
-    local note = Note.from_file(path)
+    local note = Note.get(path)
     vim.cmd.edit(tostring(path))
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "intro", "## New", "body ^block" })
     note:open { sync = true, anchor = "New" }

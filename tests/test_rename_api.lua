@@ -103,7 +103,7 @@ T["note and attachment renames update links after multibyte text"] = function()
     h.child_await(
       child,
       [[
-    local note = require("obsidian.note").from_file(Obsidian.dir / "target.md")
+    local note = require("obsidian.note").get(Obsidian.dir / "target.md")
     note:rename("renamed", { update_buffers = false }, function(err) done(err or true) end)
   ]]
     )

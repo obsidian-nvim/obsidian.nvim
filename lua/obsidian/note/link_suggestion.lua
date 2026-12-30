@@ -292,9 +292,7 @@ end
 ---@param source_dir string|obsidian.Path|nil
 ---@param document obsidian.parse.Document|nil
 function M.find_in_line(line, row, symbols, path_exists, source_dir, document)
-  path_exists = path_exists or function(path)
-    return vim.uv.fs_stat(path) ~= nil or source.buffer(path) ~= nil
-  end
+  path_exists = path_exists or source.exists
   ---@type obsidian.note.LinkSuggestion[]
   local suggestions = {}
   local row0 = row - 1
@@ -396,7 +394,7 @@ function M.find(note, opts)
   local source_dir = vim.fs.dirname(current_path)
   local function path_exists(path)
     if path_status[path] == nil then
-      path_status[path] = vim.uv.fs_stat(path) ~= nil or source.buffer(path) ~= nil
+      path_status[path] = source.exists(path)
     end
     return path_status[path]
   end

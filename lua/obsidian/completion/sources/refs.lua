@@ -322,7 +322,7 @@ local function process_block_search(cc, scope, query, target)
   end
 
   if scope == "current" then
-    local note = require("obsidian.note").from_buffer(cc.request.bufnr, {
+    local note = require("obsidian.note").get(cc.request.bufnr, {
       collect_blocks = true,
       collect_block_candidates = true,
     })
@@ -778,7 +778,7 @@ function M.process_completion(completion_resolve_callback, request)
   cc.anchor_link = anchor and header_parser.normalize_anchor(anchor)
 
   if cc.search == "" and cc.anchor_link then
-    local note = require("obsidian.note").from_buffer(cc.request.bufnr, { collect_anchor_links = true })
+    local note = require("obsidian.note").get(cc.request.bufnr, { collect_anchor_links = true })
     process_search_results(cc, { note })
     return
   end

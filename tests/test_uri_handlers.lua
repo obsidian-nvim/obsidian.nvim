@@ -128,6 +128,27 @@ T["unique uses the configured unique folder"] = function()
   eq({ "unique body" }, h.read(result.note.path))
 end
 
+T["new and open reuse a never-written note without saving it"] = function()
+  local path = Obsidian.dir / "Draft.md"
+  vim.cmd.edit(vim.fn.fnameescape(tostring(path)))
+  local buf = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "# Unsaved" })
+  vim.cmd.enew()
+
+  local new = uri.handle "obsidian://new?file=Draft&content=replacement&silent"
+  local opened = uri.handle "obsidian://open?file=Draft"
+  local current = vim.api.nvim_get_current_buf()
+  local modified = vim.bo[buf].modified
+  vim.api.nvim_buf_delete(buf, { force = true })
+
+  eq(true, new.ok)
+  eq(true, opened.ok)
+  eq(buf, current)
+  eq({ "# Unsaved" }, opened.note.contents)
+  eq(true, modified)
+  eq(false, path:is_file())
+end
+
 T["open navigates to block lines"] = function()
   plain_notes()
   local path = Obsidian.dir / "Blocks.md"

@@ -293,7 +293,6 @@ local _search_async = function(term, dir, search_opts, workspace_opts, exit_call
 end
 
 ---@class obsidian.search.FindNotesOpts
----@field _disk_only? boolean Internal: build the disk base of a vault index.
 ---@field notes? obsidian.note.LoadOpts
 ---@field search? obsidian.search.Policy
 ---@field dir? string|obsidian.Path
@@ -326,12 +325,14 @@ M.find_notes_async = function(term, callback, opts)
 
   _search_async(term, dir, opts.search, workspace_opts, function(paths)
     local Note = require "obsidian.note"
-    local drafts = not opts._disk_only and source.overlays(dir, opts.search) or {}
+    local drafts = not load_opts.disk_only and source.overlays(dir, opts.search) or {}
+    -- Use the captured drafts; don't look up a live buffer for every disk hit.
+    local disk_opts = vim.tbl_extend("force", load_opts, { disk_only = true })
     ---@param path string
     ---@return obsidian.Note
     local function read_note(path)
       local draft = drafts[path]
-      return draft and draft:note(load_opts) or Note.from_file(path, load_opts)
+      return draft and draft:note(load_opts) or Note.get(path, disk_opts)
     end
     local notes = {}
     local err_count = 0
@@ -403,6 +404,7 @@ M.find_blocks_async = function(term, callback, opts)
   local workspace_opts = Workspace.options(workspace)
   local note_opts = vim.tbl_extend("force", {}, opts.note_opts or {})
   note_opts.max_lines = note_opts.max_lines or 2147483647
+  note_opts.disk_only = true
   note_opts.collect_blocks = true
   note_opts.collect_block_candidates = true
   local ignore_filters = workspace_opts.file and workspace_opts.file.ignore_filters or {}
@@ -436,13 +438,12 @@ M.find_blocks_async = function(term, callback, opts)
         done(notes)
       end, {
         dir = dir,
-        _disk_only = true,
         search = { sort = false, include_templates = false, ignore_case = true },
         notes = note_opts,
       })
     end,
     parse_path = function(path)
-      local ok, note = pcall(Note.from_file, path, note_opts)
+      local ok, note = pcall(Note.get, path, note_opts)
       return ok and note or nil
     end,
   })
@@ -511,7 +512,7 @@ M.resolve_note_async = function(query, callback, opts)
   paths_lookup[workspace_dir / fname] = true
 
   for path in pairs(paths_lookup) do
-    if Path.new(path):is_file() or source.buffer(path) then
+    if source.exists(path) then
       paths_found[#paths_found + 1] = Note.get(path, load_opts)
     end
   end
@@ -878,7 +879,7 @@ local function scan_note_for_mentions(path, symbols, results, draft)
   end
 
   local ok_note, other_note = pcall(function()
-    return draft and draft:note() or require("obsidian.note").from_file(path)
+    return draft and draft:note() or require("obsidian.note").get(path, { disk_only = true })
   end)
   if not ok_note or not other_note then
     return
@@ -887,10 +888,6 @@ local function scan_note_for_mentions(path, symbols, results, draft)
   local body_first = other_note:parsed_document():body_start_row() + 1
   local source_dir = vim.fs.dirname(vim.fs.normalize(path))
   local code_fence = nil
-
-  local function path_exists(p)
-    return vim.uv.fs_stat(p) ~= nil or source.buffer(p) ~= nil
-  end
 
   for row = body_first, #other_note.contents do
     local line = other_note.contents[row]
@@ -903,7 +900,7 @@ local function scan_note_for_mentions(path, symbols, results, draft)
         code_fence = nil
       end
     elseif not code_fence then
-      for _, suggestion in ipairs(link_suggestion.find_in_line(line, row, symbols, path_exists, source_dir)) do
+      for _, suggestion in ipairs(link_suggestion.find_in_line(line, row, symbols, source.exists, source_dir)) do
         for _, candidate in ipairs(suggestion.candidates) do
           results[#results + 1] = { path = path, suggestion = suggestion, candidate = candidate }
         end
@@ -997,10 +994,7 @@ end
 ---@return obsidian.search.TagLocation[]
 local function parse_tag_path(path, max_lines)
   local Note = require "obsidian.note"
-  local ok, note = pcall(Note.from_file, path, {
-    load_contents = true,
-    max_lines = max_lines,
-  })
+  local ok, note = pcall(Note.get, path, { disk_only = true, max_lines = max_lines })
   if not ok then
     return {}
   end
@@ -1035,10 +1029,7 @@ local function scan_tags_async(callback, opts)
     processed_paths[path_key] = true
 
     local Note = require "obsidian.note"
-    local ok, note = pcall(Note.from_file, path, {
-      load_contents = true,
-      max_lines = opts.config.search.max_lines,
-    })
+    local ok, note = pcall(Note.get, path, { disk_only = true, max_lines = opts.config.search.max_lines })
     if not ok then
       err_count = err_count + 1
       if first_err == nil then

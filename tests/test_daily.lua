@@ -56,17 +56,14 @@ T["daily_note_path"]["should not add frontmatter for today when disabled"] = fun
   Obsidian.opts.frontmatter.enabled = false
   local new_note = M.today()
   new_note:write()
-
-  local saved_note = Note.from_file(new_note.path)
-  eq(false, saved_note.has_frontmatter)
+  eq(false, Note.get(new_note.path).has_frontmatter)
 end
 
 T["daily_note_path"]["should not add frontmatter for yesterday when disabled"] = function()
   Obsidian.opts.frontmatter.enabled = false
   local new_note = M.yesterday()
   new_note:write()
-  local saved_note = Note.from_file(new_note.path)
-  eq(false, saved_note.has_frontmatter)
+  eq(false, Note.get(new_note.path).has_frontmatter)
 end
 
 local workspace_tests, child = h.child_vault {
@@ -77,6 +74,21 @@ local workspace_tests, child = h.child_vault {
   ]],
 }
 T["workspace"] = workspace_tests
+
+workspace_tests["opening a never-written daily note preserves its draft"] = function()
+  child.lua [[
+    local daily = require "obsidian.daily"
+    local path = daily.daily_note_path()
+    vim.cmd.edit(vim.fn.fnameescape(tostring(path)))
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# Draft" })
+    local buf = vim.api.nvim_get_current_buf()
+    vim.cmd.enew()
+    assert(daily.today().contents[1] == "# Draft")
+    vim.cmd "Obsidian today"
+    assert(vim.wait(1000, function() return vim.api.nvim_get_current_buf() == buf end))
+    assert(vim.bo.modified and not path:is_file())
+  ]]
+end
 
 workspace_tests["commands and the picker use the explicitly selected workspace"] = function()
   local result = child.lua [[

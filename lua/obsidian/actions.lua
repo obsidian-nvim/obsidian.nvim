@@ -124,7 +124,7 @@ M.nav_link = function(direction, include_hints)
   -- vim.validate("direction", direction, "string", false, "nav_link must be called with a direction")
   local cursor_line, cursor_col = unpack(vim.api.nvim_win_get_cursor(0))
 
-  local note = Note.from_buffer(0)
+  local note = Note.get(0)
   ---@type { line: integer, start: integer }[]
   local matches = vim.tbl_map(function(link)
     return { line = link.line, start = link.start }
@@ -1029,8 +1029,7 @@ end
 
 ---@param buf integer |?
 M.start_presentation = function(buf)
-  local note = Note.from_buffer(buf)
-  require("obsidian.slides").start_presentation(note)
+  require("obsidian.slides").start_presentation(Note.get(buf or 0))
 end
 
 ---@param symbol lsp.WorkspaceSymbol
@@ -1227,8 +1226,7 @@ M.merge_note = function(dst_note)
         if not path then
           return
         end
-        local note = Note.from_file(path)
-        merge_note(note)
+        merge_note(Note.get(path))
       end,
     }
   end

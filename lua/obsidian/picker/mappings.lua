@@ -13,7 +13,7 @@ M.insert_link = function(arg)
     return
   end
   local link
-  if not vim.uv.fs_stat(path) and not require("obsidian._source").buffer(path) then
+  if not require("obsidian._source").exists(path) then
     link = api.format_link { path = path }
   else
     local note = Note.get(path)

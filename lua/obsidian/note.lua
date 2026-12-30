@@ -95,6 +95,7 @@ end
 local Note = {}
 
 ---@class (exact) obsidian.note.LoadOpts
+---@field disk_only? boolean Read the saved version of a path even if a buffer is loaded.
 ---@field max_lines integer|?
 ---@field collect_anchor_links boolean|?
 ---@field collect_blocks boolean|?
@@ -949,7 +950,7 @@ Note.get_field = function(self, key)
   return self.metadata[key]
 end
 
---- Initialize a note from a file.
+--- Read a note strictly from disk, ignoring loaded buffers. For editor reads use `Note.get`.
 ---
 ---@param path string|obsidian.Path
 ---@param opts obsidian.note.LoadOpts|?
@@ -993,7 +994,7 @@ Note.from_cache = function(path, row, opts)
   return note
 end
 
---- Initialize a note from a buffer. Always reads all lines; `max_lines` only limits file loading.
+--- Read a buffer. Prefer `Note.get(bufnr)` for new code.
 ---
 ---@param bufnr integer|?
 ---@param opts obsidian.note.LoadOpts|?
@@ -1020,7 +1021,8 @@ Note.from_buffer = function(bufnr, opts)
 end
 
 --- Read a note by buffer number (0 for current) or exact path. A loaded
---- buffer takes precedence over disk. Never opens a buffer or writes a file.
+--- buffer takes precedence over disk unless `disk_only` is set for a path.
+--- `max_lines` only limits file reads. Never opens a buffer or writes a file.
 ---@param src integer|string|obsidian.Path
 ---@param opts? obsidian.note.LoadOpts
 ---@return obsidian.Note
@@ -1028,7 +1030,7 @@ Note.get = function(src, opts)
   if type(src) == "number" then
     return Note.from_buffer(src == 0 and vim.api.nvim_get_current_buf() or src, opts)
   end
-  local buf = require("obsidian._source").buffer(src)
+  local buf = not (opts and opts.disk_only) and require("obsidian._source").buffer(src)
   if buf then
     return Note.from_buffer(buf, opts)
   end

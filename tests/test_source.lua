@@ -22,12 +22,25 @@ T["Note.get reads the same draft by buffer or path without opening a file"] = fu
     assert(Note.get(path).contents[1] == "# Disk" and vim.fn.bufnr(path) == -1)
     local _, buf = edit("target.md", { "# Draft" })
     assert(Note.get(0).bufnr == buf)
+    assert(Note.from_buffer().contents[1] == "# Draft")
     vim.cmd.enew()
     for _, src in ipairs { buf, path, Obsidian.dir / "target.md" } do
       local note = Note.get(src, { collect_sections = true })
       assert(note.bufnr == buf and note.sections[2].header == "Draft")
     end
+    assert(Note.get(path, { disk_only = true }).contents[1] == "# Disk")
     assert(Note.from_file(path).contents[1] == "# Disk")
+  ]]
+end
+
+T["document symbols use the requested draft, not the current buffer"] = function()
+  child.lua [[
+    local path, buf = edit("target.md", { "# Draft" })
+    edit("current.md", { "# Current" })
+    local params = { textDocument = { uri = require("obsidian.compat").uri.from_buf(buf) } }
+    local symbols
+    require("obsidian.lsp.handlers.document_symbol")(params, function(_, result) symbols = result end)
+    assert(#symbols == 1 and symbols[1].name == "# Draft" and symbols[1].filename == path)
   ]]
 end
 
@@ -70,6 +83,7 @@ end
 T["semantic queries replace disk matches and include hidden never-written buffers"] = function()
   child.lua [=[
     vim.fn.writefile({ "---", "aliases: [OldAlias]", "---", "[[Old]]" }, root .. "/saved.md")
+    local disk = require("obsidian.note").get(root .. "/saved.md")
     local saved, buf = edit("saved.md", { "---", "aliases: [FreshAlias]", "---", "# Fresh", "[[New]]" })
     local new = edit("draft.md", { "# Brand new", "`[[New]]`", "  [[New]]", "#tag" })
     vim.cmd.enew()
@@ -83,7 +97,6 @@ T["semantic queries replace disk matches and include hidden never-written buffer
     local links = search.find_backlinks(nil, { refs = { "New" } })
     assert(#links == 2 and tostring(links[1].path) == new and links[1].line == 3 and links[1].start == 2)
     assert(tostring(links[2].path) == saved and links[2].line == 5)
-    local disk = require("obsidian.note").from_file(saved)
     assert(disk.aliases[1] == "OldAlias" and disk:links()[1].link == "[[New]]")
     assert(not vim.uv.fs_stat(new) and vim.bo[buf].modified)
   ]=]
@@ -130,7 +143,7 @@ T["metadata consumers see drafts without mutating persistent rows"] = function()
     local suggestions = require "obsidian.note.link_suggestion"
     local path = root .. "/target.md"
     local generation = cache.generation()
-    local target = require("obsidian.note").from_file(path)
+    local target = require("obsidian.note").get(path)
     assert(#suggestions.symbols_for_path(path) == 2)
     edit("target.md", { "---", "aliases: [After]", "state: draft", "---" })
     local new = edit("new.md", { "[[target]]", "After" })

@@ -1305,7 +1305,7 @@ end
 function H.save_note(lines)
   local path = vim.fn.tempname() .. ".md"
   vim.fn.writefile(lines, path)
-  return M.from_file(path)
+  return M.get(path)
 end
 
 function H.load_note(note)

@@ -128,7 +128,8 @@ M.clone_template = function(ctx)
   end
   assert(note_file:close())
 
-  local new_note = Note.from_file(note_path)
+  -- Read the template we just wrote, not a pre-existing destination buffer.
+  local new_note = Note.get(note_path, { disk_only = true })
 
   if ctx.partial_note ~= nil then
     -- Transfer fields from `ctx.partial_note`.
@@ -153,7 +154,7 @@ end
 M.insert_template = function(ctx)
   local buf, win, row, _ = unpack(ctx.location)
   if ctx.partial_note == nil then
-    ctx.partial_note = Note.from_buffer(buf)
+    ctx.partial_note = Note.get(buf)
   end
 
   local template_path = M.resolve_template(ctx.template_name, ctx.templates_dir)
@@ -204,7 +205,7 @@ M.insert_template = function(ctx)
 
   require("obsidian.ui").update(0)
 
-  return Note.from_buffer(buf)
+  return Note.get(buf)
 end
 
 return M

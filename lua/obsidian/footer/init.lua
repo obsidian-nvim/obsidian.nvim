@@ -43,7 +43,7 @@ local function note_status(buf, update_backlinks, callback)
   if not vim.api.nvim_buf_is_valid(buf) then
     return callback(nil)
   end
-  local note = Note.from_buffer(buf)
+  local note = Note.get(buf)
   if note == nil then
     return callback(nil)
   end

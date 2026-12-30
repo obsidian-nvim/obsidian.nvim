@@ -143,7 +143,7 @@ M.current_note = function(bufnr, opts)
     return nil
   end
 
-  return Note.from_buffer(bufnr, opts)
+  return Note.get(bufnr, opts)
 end
 
 ---@return [integer, integer, integer, integer] tuple containing { buf, win, row, col }
@@ -243,7 +243,7 @@ M.cursor_tag = function(bufnr, position)
   if type(cword) ~= "string" then
     return nil
   end
-  local note = Note.from_buffer(bufnr)
+  local note = Note.get(bufnr)
   local context = document:context_at(Pos.new(row, cur_col))
   if context.frontmatter and note and vim.list_contains(note.tags, cword) then
     return cword
