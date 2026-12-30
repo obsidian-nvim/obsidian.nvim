@@ -185,7 +185,10 @@ T["find"]["find and resolve workspace based on dirs"] = function()
 
   subdir:mkdir()
 
+  eq(wss[1], workspace.find(tmpdir, wss))
   eq(wss[1], workspace.find(subdir, wss))
+  eq(nil, workspace.find(tostring(tmpdir) .. "-sibling", wss))
+  eq(nil, workspace.find(tmpdir / ".." / "outside", wss))
 end
 
 return T

@@ -7,7 +7,6 @@ local Pos = require "obsidian.pos"
 local log = require "obsidian.log"
 local fs = require "obsidian.fs"
 local is_note = require("obsidian.filetypes").is_note
-local fs_util = require "obsidian.util.fs"
 local header = require "obsidian.parse.header"
 local string, table = string, table
 local Path = require "obsidian.path"
@@ -92,11 +91,7 @@ local function format_path(path, style, base_dir)
       local name = vim.api.nvim_buf_get_name(0)
       base_dir = name ~= "" and vim.fs.dirname(name) or nil
     end
-    local relpath = assert(
-      fs_util.relpath(tostring(base_dir or Workspace.dir()), path),
-      "failed to resolve link path against current note"
-    )
-    return relpath
+    return fs.relpath(tostring(base_dir or Workspace.dir()), path)
   else
     return vim.fs.basename(path)
   end

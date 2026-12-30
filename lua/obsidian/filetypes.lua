@@ -1,5 +1,4 @@
 local Path = require "obsidian.path"
-local fs_util = require "obsidian.util.fs"
 
 local M = {}
 
@@ -84,7 +83,7 @@ end
 function M.is_note(path, workspace)
   workspace = workspace or require("obsidian.workspace").current()
   local resolved = Path.new(path):resolve()
-  if M.kind(resolved.filename) ~= "note" or not fs_util.is_subpath(resolved.filename, tostring(workspace.root)) then
+  if M.kind(resolved.filename) ~= "note" or not vim.fs.relpath(tostring(workspace.root), resolved.filename) then
     return false
   end
   local templates = require("obsidian.api").templates_dir(workspace)

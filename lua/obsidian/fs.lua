@@ -5,6 +5,37 @@ local ignore = require "obsidian.ignore"
 local Workspace = require "obsidian.workspace"
 local filetypes = require "obsidian.filetypes"
 
+local function split_path(path)
+  local parts = {}
+  for part in path:gmatch "[^/]+" do
+    parts[#parts + 1] = part
+  end
+  return parts
+end
+
+---Unlike vim.fs.relpath, allow paths outside the base directory via `..`.
+---@param base string
+---@param target string
+---@return string
+function M.relpath(base, target)
+  local base_parts = split_path(vim.fs.normalize(vim.fs.abspath(base)))
+  local target_parts = split_path(vim.fs.normalize(vim.fs.abspath(target)))
+
+  local i = 1
+  while i <= #base_parts and base_parts[i] == target_parts[i] do
+    i = i + 1
+  end
+
+  local parts = {}
+  for _ = i, #base_parts do
+    parts[#parts + 1] = ".."
+  end
+  for j = i, #target_parts do
+    parts[#parts + 1] = target_parts[j]
+  end
+  return #parts > 0 and table.concat(parts, "/") or "."
+end
+
 ---Read a file without translating any bytes.
 ---@param path string|obsidian.Path
 ---@return string? contents

@@ -16,7 +16,6 @@ local Path = require "obsidian.path"
 
 local M = {}
 local Workspace = require "obsidian.workspace"
-local fs_util = require "obsidian.util.fs"
 
 ---@class obsidian.cache.Backend
 ---@field open fun(opts: table): obsidian.cache.Store
@@ -123,7 +122,7 @@ local function is_in_vault(abs_path)
   if not state then
     return false
   end
-  return fs_util.is_subpath(abs_path, state.vault)
+  return vim.fs.relpath(state.vault, abs_path) ~= nil
 end
 
 ---@param abs_path string

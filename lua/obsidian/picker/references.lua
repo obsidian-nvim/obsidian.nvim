@@ -1,5 +1,4 @@
 local vim_uri = require("obsidian.compat").uri
-local fs_util = require "obsidian.util.fs"
 local link = require "obsidian.link"
 local api = require "obsidian.api"
 local picker_util = require "obsidian.picker.util"
@@ -64,7 +63,7 @@ local function missing_entry(missing, dir, scope)
       destination = link.missing_destination_path(reference.target, reference.filename, predictions)
       by_source[key] = destination
     end
-    if destination and fs_util.is_subpath(destination, dir) then
+    if destination and vim.fs.relpath(dir, destination) then
       -- The first source determines where to create the note, not which links to update.
       if not path then
         path, target = destination, reference.target
@@ -117,13 +116,13 @@ local function entries_for(inventory, vault, dir, show_attachments)
 
   local paths = {}
   for path in pairs(notes) do
-    if dir == vault or fs_util.is_subpath(path, dir) then
+    if dir == vault or vim.fs.relpath(dir, path) then
       paths[#paths + 1] = path
     end
   end
   if show_attachments then
     for path in pairs(attachments) do
-      if dir == vault or fs_util.is_subpath(path, dir) then
+      if dir == vault or vim.fs.relpath(dir, path) then
         paths[#paths + 1] = path
       end
     end
@@ -174,7 +173,7 @@ M.find_files = function(opts)
     return false
   end
   local vault = tostring(Path.new(Workspace.dir(dir)):resolve())
-  if not fs_util.is_subpath(dir, vault) then
+  if not vim.fs.relpath(vault, dir) then
     return false
   end
   local function show(inventory)

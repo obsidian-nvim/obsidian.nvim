@@ -6,7 +6,7 @@ local attachment = require "obsidian.attachment"
 local builtin = require "obsidian.builtin"
 local docs = require "obsidian.completion.docs"
 local refs = require "obsidian.completion.refs"
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 local Note = require "obsidian.note"
 local Workspace = require "obsidian.workspace"
 
@@ -25,7 +25,7 @@ function M.notes(view, root)
   if not order or order.revision ~= view.revision or order.exclude ~= exclude then
     local paths = {}
     for path in pairs(view.notes) do
-      if not exclude or not fs_util.is_subpath(path, exclude) then
+      if not exclude or not vim.fs.relpath(exclude, path) then
         paths[#paths + 1] = path
       end
     end
@@ -171,7 +171,7 @@ function M.extras(view, cc, opts)
         relative_path = missing.attachment_path
       end
       if relative_path then
-        target = assert(fs_util.relpath(cc.source_dir, relative_path))
+        target = fs.relpath(cc.source_dir, relative_path)
         if not vim.startswith(target, "../") then
           target = "./" .. target
         end

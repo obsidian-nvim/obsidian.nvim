@@ -1,7 +1,7 @@
 local vim_uri = require("obsidian.compat").uri
 local M = {}
 local util = require "obsidian.util"
-local fs_util = require "obsidian.util.fs"
+local fs = require "obsidian.fs"
 local Workspace = require "obsidian.workspace"
 local link_parser = require "obsidian.link.parser"
 local uri = require "obsidian.uri"
@@ -376,7 +376,7 @@ local function resolve_declared_dst(dst, bufnr)
   ---@diagnostic disable-next-line: param-type-mismatch -- expand() without the list flag returns a string.
   dst = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dst), ":p"))
 
-  if not fs_util.is_subpath(dst, root) then
+  if not vim.fs.relpath(root, dst) then
     return nil, "Attachment destination must be inside vault: " .. dst
   end
 
@@ -589,8 +589,7 @@ local function format_path(dst, format, opts)
     return assert(require("obsidian.path").new(dst):vault_relative_path { strict = true })
   elseif format == "relative" then
     local _, _, source_dir = resolve_context(opts)
-    local rel_path = assert(fs_util.relpath(source_dir, dst), "failed to resolve attachment path against source file")
-    return (rel_path:gsub("^%./", ""))
+    return fs.relpath(source_dir, dst)
   end
   return vim.fs.basename(dst)
 end

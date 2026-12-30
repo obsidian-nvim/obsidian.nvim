@@ -1,6 +1,5 @@
 local Path = require "obsidian.path"
 local log = require "obsidian.log"
-local fs_util = require "obsidian.util.fs"
 
 ---@type obsidian.Workspace?
 local current
@@ -226,10 +225,10 @@ Workspace.find = function(dir, workspaces)
   local best_root, best_path = -1, -1
   for _, ws in ipairs(workspaces or configured) do
     local root = tostring(ws.root)
-    if fs_util.is_subpath(path, root) then
+    if vim.fs.relpath(root, path) then
       -- Workspaces can share a vault root but configure different subdirectories.
       local prefix = tostring(ws.path)
-      local specificity = fs_util.is_subpath(path, prefix) and #prefix or 0
+      local specificity = vim.fs.relpath(prefix, path) and #prefix or 0
       if #root > best_root or (#root == best_root and specificity > best_path) then
         match, best_root, best_path = ws, #root, specificity
       end
