@@ -21,8 +21,7 @@ local create_window_configurations = function()
   local width = vim.o.columns
   local height = vim.o.lines
 
-  local footer_height = 1 -- 1, no border
-  local body_height = height - footer_height - 2 - 1 -- for our own border
+  local body_height = height - 4 -- reserve a row for the slide statusline
 
   return {
     background = {
@@ -42,17 +41,6 @@ local create_window_configurations = function()
       style = "minimal",
       col = options.padding,
       row = 1,
-      border = "none",
-    },
-    -- TODO: 0.12 can be just a statusline that aligns right
-    footer = {
-      relative = "editor",
-      width = width,
-      height = 1,
-      style = "minimal",
-      col = 0,
-      row = height - 1,
-      zindex = 3,
       border = "none",
     },
   }
@@ -84,7 +72,6 @@ M.start_presentation = function(note)
 
   local windows = create_window_configurations()
   state.floats.background = create_floating_window(windows.background, false)
-  state.floats.footer = create_floating_window(windows.footer, false)
   state.floats.body = create_floating_window(windows.body, true)
 
   vim.bo[state.floats.body.buf].filetype = "markdown"
@@ -105,8 +92,8 @@ M.start_presentation = function(note)
     vim.api.nvim_buf_set_lines(state.floats.body.buf, 0, -1, false, { slide.title, "" })
     vim.api.nvim_buf_set_lines(state.floats.body.buf, -1, -1, false, slide.body)
 
-    local footer = string.format("  %d / %d | %s", state.current_slide, #state.slides, note.title or note.id)
-    vim.api.nvim_buf_set_lines(state.floats.footer.buf, 0, -1, false, { footer })
+    local title = tostring(note.title or note.id):gsub("%%", "%%%%")
+    vim.wo[state.floats.body.win].statusline = string.format("%%=%d / %d | %s", idx, #state.slides, title)
 
     pcall(vim.api.nvim_win_set_cursor, state.floats.body.win, { 2, 0 }) -- to not cover the title
 
