@@ -1,4 +1,5 @@
 local log = require "obsidian.log"
+local footnotes = require "obsidian.note.footnotes"
 
 local obsidian = {}
 
@@ -13,6 +14,12 @@ obsidian.date = require "obsidian.date"
 obsidian.link = require "obsidian.link"
 obsidian.log = log
 obsidian.img_paste = require "obsidian.img_paste"
+obsidian.markdown = require "obsidian.markdown"
+obsidian.note = {
+  footnotes = footnotes.list,
+  insert_footnote = footnotes.insert,
+  rename_footnote = footnotes.rename,
+}
 obsidian.Note = require "obsidian.note"
 obsidian.Path = require "obsidian.path"
 obsidian.Picker = require "obsidian.picker"

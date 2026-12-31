@@ -2,6 +2,8 @@ local vim_uri = require("obsidian.compat").uri
 local BufferDocument = require "obsidian.document"
 local api = require "obsidian.api"
 local header = require "obsidian.parse.header"
+local footnote = require "obsidian.markdown.footnote"
+local Range = require "obsidian.range"
 local tags = require "obsidian.tag"
 local util = require "obsidian.util.rename"
 
@@ -37,7 +39,7 @@ local function link_target(ref)
       kind = "footnote",
       value = ref.target,
       placeholder = ref.target,
-      range = util.range(row, ref.range.start_col + 2, ref.range.end_col - 1),
+      range = Range.to_lsp(footnote._id_range(ref.range), "utf-8"),
     }
   end
 

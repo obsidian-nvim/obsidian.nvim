@@ -33,6 +33,49 @@ T["Note.get reads the same draft by buffer or path without opening a file"] = fu
   ]]
 end
 
+T["footnote queries prefer a hidden draft and never load a path"] = function()
+  child.lua [[
+    local obs = require "obsidian"
+    local path = root .. "/target.md"
+    vim.fn.writefile({ "[^disk]: original" }, path)
+    assert(obs.note.footnotes(path)[1].id == "disk")
+    assert(vim.fn.bufnr(path) == -1)
+    local _, buf = edit("target.md", { "[^draft]: changed" })
+    edit("other.md", { "[^other]" })
+    assert(obs.note.footnotes(0)[1].id == "other")
+    for _, src in ipairs { path, buf } do
+      assert(obs.markdown.footnote.at(src, { row = 0, col = 2 }).id == "draft")
+      assert(obs.note.footnotes(src)[1].text == "changed")
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })
+    assert(#obs.note.footnotes(path) == 0)
+  ]]
+end
+
+T["footnote prompts capture buffer zero and recheck definitions after input"] = function()
+  child.lua [[
+    local obs = require "obsidian"
+    local path, buf = edit("source.md", { "[^src]" })
+    obs.api.input = function()
+      edit("other.md", { "untouched" })
+      return "draft"
+    end
+    obs.actions.create_footnote("src", 0)
+    assert(obs.note.footnotes(buf)[2].text == "draft" and vim.fn.filereadable(path) == 0)
+    assert(vim.api.nvim_get_current_line() == "untouched")
+    obs.api.input = function()
+      vim.api.nvim_buf_set_lines(buf, -1, -1, true, { "[^new]: concurrent" })
+      return "another"
+    end
+    obs.actions.create_footnote("new", buf)
+    local defs = obs.note.footnotes(buf, { id = "new" })
+    assert(#defs == 1 and defs[1].text == "concurrent")
+    obs.api.input = function() return nil end
+    obs.actions.create_footnote("cancel", buf)
+    assert(#obs.note.footnotes(buf, { id = "cancel" }) == 0)
+  ]]
+end
+
 T["document symbols use the requested draft, not the current buffer"] = function()
   child.lua [[
     local path, buf = edit("target.md", { "# Draft" })

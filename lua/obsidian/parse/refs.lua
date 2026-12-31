@@ -38,8 +38,15 @@ end
 ---@return obsidian.parse.Ref?
 local function parse_match(line, row, start_col, end_col, parser)
   if start_col > 1 and line:sub(start_col - 1, start_col - 1) == "!" then
-    start_col = start_col - 1
-    ---@cast start_col integer
+    -- `![^id]` can end a sentence, but `![^alt](image)` is an image.
+    local marker = line:sub(start_col, start_col + 1) == "[^" and line:sub(end_col, end_col) == "]"
+    if marker and line:sub(end_col + 1, end_col + 1) == "(" then
+      return nil
+    end
+    if not marker then
+      start_col = start_col - 1
+      ---@cast start_col integer
+    end
   end
 
   local raw = line:sub(start_col, end_col)
@@ -124,11 +131,13 @@ local function parse_autolink(raw, range)
   }
 end
 
+local footnote_pattern = "%[%^([^%]%[%s]+)%]"
+
 ---@param raw string
 ---@param range obsidian.Range
 ---@return obsidian.parse.Ref?
 local function parse_footnote(raw, range)
-  local id = raw:match "^%[%^([^%]%[%s]+)%]$"
+  local id = raw:match("^" .. footnote_pattern .. "$")
   if not id then
     return nil
   end
@@ -154,7 +163,7 @@ local patterns = {
   { pattern = "%[%[.-%]%]", parser = parse_wiki },
   -- NOTE: Footnote must come before Markdown so that `[^fn](text)` is matched
   -- as a footnote ref instead of a markdown link.
-  { pattern = "%[%^[^%]%[%s]+%]", parser = parse_footnote },
+  { pattern = footnote_pattern, parser = parse_footnote },
   { pattern = "%[[^][]*%]%([^%)]+%)", parser = parse_markdown },
   { pattern = "<[^<>%s]+>", parser = parse_autolink },
 }
@@ -221,12 +230,17 @@ local function eligible_refs(document, row, matches)
     if range.start_row ~= row then
       range = Range.new(row, range.start_col, row, range.end_col)
     end
-    -- A ref may contain inline syntax, but it cannot start in an excluded
-    -- region or span a comment. Frontmatter can contain refs.
-    local origin = Range.new(row, range.start_col, row, range.start_col + 1)
-    if
-      not document:intersects(origin, Document.INLINE_EXCLUSIONS) and not document:intersects(range, Document.COMMENTS)
-    then
+    -- Links can contain inline syntax and occur in properties. Footnotes
+    -- belong to the body and their entire marker must be eligible.
+    local eligible
+    if ref.kind == "footnote" then
+      eligible = not document:intersects(range, Document.BODY_EXCLUSIONS)
+    else
+      local origin = Range.new(row, range.start_col, row, range.start_col + 1)
+      eligible = not document:intersects(origin, Document.INLINE_EXCLUSIONS)
+        and not document:intersects(range, Document.COMMENTS)
+    end
+    if eligible then
       out[#out + 1] = ref
     end
   end

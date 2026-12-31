@@ -120,6 +120,15 @@ T["extract parses footnotes"] = function()
   eq(Range.new(0, 19, 0, 26), out[2].range)
 end
 
+T["a footnote after punctuation is not an image"] = function()
+  local out = refs.extract "Yes![^src] ![^alt](image.png)"
+  eq(2, #out)
+  eq("[^src]", out[1].raw)
+  eq("footnote", out[1].kind)
+  eq("![^alt](image.png)", out[2].raw)
+  eq(true, out[2].embed)
+end
+
 T["extract parses footnotes in definition lines"] = function()
   local out = refs.extract "[^1]: the footnote text"
   eq(1, #out)

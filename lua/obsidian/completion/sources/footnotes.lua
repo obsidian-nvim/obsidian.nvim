@@ -1,5 +1,6 @@
 local completion = require "obsidian.completion.footnotes"
-local footnotes = require "obsidian.footnotes"
+local footnote = require "obsidian.markdown.footnote"
+local footnotes = require "obsidian.note.footnotes"
 
 local M = {}
 
@@ -10,7 +11,7 @@ local EMPTY_RESPONSE = {
 }
 
 ---The next free numeric footnote id, e.g. "2" when "[^1]" already exists.
----@param defs obsidian.footnote.Definition[]
+---@param defs obsidian.markdown.Footnote[]
 ---@return string
 local function next_numeric_id(defs)
   local max = 0
@@ -46,13 +47,6 @@ local function truncate_label(label)
   return vim.fn.strcharpart(label, 0, MAX_LABEL_LENGTH - 1) .. "…"
 end
 
----@param id string
----@param text string
----@return string
-local function definition_label(id, text)
-  return truncate_label(("[^%s]: %s"):format(id, text))
-end
-
 ---@param request obsidian.completion.Request
 ---@param insert_start integer
 ---@param ref string
@@ -82,7 +76,7 @@ function M.process_completion(callback, request)
     ["end"] = { line = request.line, character = insert_end },
   }
 
-  local defs = footnotes.definitions(request.bufnr)
+  local defs = footnotes.list(request.bufnr, { role = "definition" })
 
   ---@type lsp.CompletionItem[]
   local items = {}
@@ -90,7 +84,7 @@ function M.process_completion(callback, request)
 
   -- New numbered footnote first, e.g. "[^2]: New footnote" when "[^1]" exists.
   local new_id = next_numeric_id(defs)
-  local new_ref = ("[^%s]"):format(new_id)
+  local new_ref = footnote.reference(new_id)
 
   items[#items + 1] = {
     label = ("%s: New footnote"):format(new_ref),
@@ -114,10 +108,10 @@ function M.process_completion(callback, request)
       resolved = true
     end
 
-    local new_text = ("[^%s]"):format(def.id)
+    local new_text = footnote.reference(def.id)
 
     items[#items + 1] = {
-      label = definition_label(def.id, def.text),
+      label = truncate_label(footnote.definition(def.id, def.text or "")),
       sortText = sort_text(def.id),
       filterText = new_text,
       kind = vim.lsp.protocol.CompletionItemKind.Reference,
@@ -129,8 +123,8 @@ function M.process_completion(callback, request)
   end
 
   -- Offer to create the footnote when the typed id doesn't resolve.
-  if #term > 0 and not resolved and term ~= new_id then
-    local new_text = ("[^%s]"):format(term)
+  if footnote.valid_id(term) and not resolved and term ~= new_id then
+    local new_text = footnote.reference(term)
 
     items[#items + 1] = {
       label = ("%s (create)"):format(new_text),

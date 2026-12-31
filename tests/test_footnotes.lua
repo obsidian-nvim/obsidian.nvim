@@ -1,4 +1,8 @@
 local footnotes = require "obsidian.footnotes"
+local obs = require "obsidian"
+local note = obs.note
+local footnote = obs.markdown.footnote
+local Range = require "obsidian.range"
 
 local new_set, eq = MiniTest.new_set, MiniTest.expect.equality
 
@@ -10,6 +14,75 @@ local function make_buf(lines)
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
   return bufnr
+end
+
+T["marker, ID and definition text have separate half-open byte ranges"] = function()
+  local buf = make_buf { "é[^ñ][^ñ]", "[^ñ]:  本 [^b]", "[^ñ]:" }
+  local items = note.footnotes(buf, { id = "ñ" })
+  eq(4, #items)
+  eq("reference", items[1].role)
+  eq(Range.new(0, 2, 0, 7), items[1].range)
+  eq(Range.new(0, 4, 0, 6), items[1].id_range)
+  eq(items[2], footnote.at(buf, { row = 0, col = 7 }))
+  eq(items[3], footnote.at(buf, { row = 1, col = 4 }))
+  eq(nil, footnote.at(buf, { row = 1, col = 5 }))
+  eq("definition", items[3].role)
+  eq("本 [^b]", items[3].text)
+  eq(Range.new(1, 8, 1, 16), items[3].text_range)
+  eq("", items[4].text)
+  eq({ items[3], items[4] }, note.footnotes(buf, { role = "definition" }))
+  eq("b", note.footnotes(buf, { role = "reference" })[3].id)
+end
+
+T["rename and query agree about exclusions and wiki links"] = function()
+  local lines = {
+    "---",
+    'title: "[^src]"',
+    "---",
+    "`[^src]` %% [^src] %%",
+    "[[^src]] [[^dst]]",
+    "yes![^src] and [^src]",
+    "[^src]: note",
+  }
+  local buf = make_buf(lines)
+  eq(3, #note.footnotes(buf))
+  eq(nil, footnote.at(buf, { row = 4, col = 3 }))
+  note.rename_footnote(buf, "src", "dst")
+  lines[6], lines[7] = "yes![^dst] and [^dst]", "[^dst]: note"
+  eq(lines, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+end
+
+T["insert allows unresolved references but not invalid or duplicate definitions"] = function()
+  local buf = make_buf { "[^src]", "  " }
+  eq(true, note.insert_footnote(buf, { id = "src", text = "one\ntwo" }))
+  eq(false, note.insert_footnote(buf, { id = "src", text = "other" }))
+  eq(false, note.insert_footnote(buf, { id = "bad name", text = "other" }))
+  eq({ "[^src]", "  ", "[^src]: one", "    two" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+end
+
+T["picker preserves duplicate values, reuses its preview and rejects stale choices"] = function()
+  local buf = make_buf { "[^x]: same", "[^x]: same" }
+  local picker = require "obsidian.picker"
+  local original = picker.select
+  local defs, opts, choose
+  picker.select = function(items, options, callback)
+    defs, opts, choose = items, options, callback
+  end
+  local selected
+  obs.actions.pick_footnote(buf, function(def)
+    selected = def or false
+  end)
+  picker.select = original
+  local first = opts.preview_item(defs[1])
+  local second = opts.preview_item(defs[2])
+  eq(first.buf, second.buf)
+  eq({ 2, 0 }, second.pos)
+  vim.api.nvim_buf_delete(first.buf, { force = true })
+  choose { defs[2] }
+  eq(1, selected.range.start_row)
+  vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "shift" })
+  choose { defs[2] }
+  eq(false, selected)
 end
 
 T["parse_definition"] = function()

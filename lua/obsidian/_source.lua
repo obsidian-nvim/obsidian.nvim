@@ -45,14 +45,17 @@ function M.lines(path)
   return (fs.read_lines(path))
 end
 
----@param path string|obsidian.Path
+---@param src integer|string|obsidian.Path Buffer number (0 for current) or exact path.
 ---@return obsidian.parse.Document?
-function M.document(path)
-  local buf = M.buffer(path)
+function M.document(src)
+  if type(src) == "number" then
+    return documents.get(src)
+  end
+  local buf = M.buffer(src)
   if buf then
     return documents.get(buf)
   end
-  local lines = fs.read_lines(path)
+  local lines = fs.read_lines(src)
   return lines and require("obsidian.parse.document").parse(lines) or nil
 end
 

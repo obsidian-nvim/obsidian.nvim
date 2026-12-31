@@ -19,6 +19,10 @@ local resolvers = require "obsidian.resolvers"
 local list_items = require "obsidian.parse.line.list_items"
 local tag_module = require "obsidian.tag"
 local link_suggestion = require "obsidian.note.link_suggestion"
+local footnote = require "obsidian.actions.footnote"
+
+M.create_footnote = footnote.create
+M.pick_footnote = footnote.pick
 
 ---@class obsidian.actions.PropertyRecord
 ---@field path string
