@@ -82,7 +82,7 @@ local function missing_entry(missing, dir, scope)
   end
 end
 
-local function entries_for(inventory, vault, dir, show_attachments)
+local function entries_for(inventory, vault, dir, kinds)
   local opts = Workspace.options(Workspace.find(vault))
   local scope = {
     dir,
@@ -93,15 +93,13 @@ local function entries_for(inventory, vault, dir, show_attachments)
     opts.note_path_func,
     vim.fn.getcwd(),
   }
-  local key = { inventory.revision, scope, show_attachments, opts.search.sort_by, opts.search.sort_reversed }
+  local key = { inventory.revision, scope, kinds, opts.search.sort_by, opts.search.sort_reversed }
   local previous = prepared[inventory]
   if previous and vim.deep_equal(previous.key, key) then
     return previous.entries
   end
   ---@type obsidian.picker.Entry[]
   local entries = {}
-  local notes = inventory.notes
-  local attachments = inventory.attachments
 
   ---@param text string
   ---@param path string
@@ -115,19 +113,20 @@ local function entries_for(inventory, vault, dir, show_attachments)
   end
 
   local paths = {}
-  for path in pairs(notes) do
-    if dir == vault or vim.fs.relpath(dir, path) then
-      paths[#paths + 1] = path
-    end
-  end
-  if show_attachments then
-    for path in pairs(attachments) do
+  local function add_paths(rows)
+    for path in pairs(rows) do
       if dir == vault or vim.fs.relpath(dir, path) then
         paths[#paths + 1] = path
       end
     end
   end
-  if inventory.cached == false then
+  if kinds.notes then
+    add_paths(inventory.notes)
+  end
+  if kinds.attachments then
+    add_paths(inventory.attachments)
+  end
+  if not inventory.cached or not kinds.notes then
     paths = require("obsidian.fs").sort_paths(paths, {
       sort_by = opts.search.sort_by,
       sort_reversed = opts.search.sort_reversed,
@@ -135,7 +134,7 @@ local function entries_for(inventory, vault, dir, show_attachments)
   end
 
   for _, path in ipairs(paths) do
-    local note = notes[path]
+    local note = inventory.notes[path]
     if note then
       local rel_path = assert(vim.fs.relpath(vault, path)):gsub("%.md$", "")
       local user_data = entry_user_data(false, false)
@@ -149,11 +148,9 @@ local function entries_for(inventory, vault, dir, show_attachments)
   end
 
   for _, missing in ipairs(inventory.unresolved or {}) do
-    if show_attachments or not missing.attachment then
-      local entry = missing_entry(missing, dir, scope)
-      if entry then
-        entries[#entries + 1] = entry
-      end
+    local entry = missing_entry(missing, dir, scope)
+    if entry then
+      entries[#entries + 1] = entry
     end
   end
   prepared[inventory] = { key = key, entries = entries }
@@ -166,10 +163,22 @@ M.find_files = function(opts)
   if opts.include_non_markdown then
     return false
   end
+  local kinds = {
+    notes = opts.show_notes ~= false,
+    attachments = opts.show_attachments == true,
+    unresolved = opts.show_unresolved == true,
+  }
+  if not (kinds.notes or kinds.attachments or kinds.unresolved) then
+    if opts.callback then
+      opts.callback {}
+    end
+    return true
+  end
+
   local cache = require "obsidian.cache"
   local dir = tostring(Path.new(opts.dir or Workspace.dir()):resolve())
   local cached = cache.is_enabled(dir)
-  if not cached and opts.show_existing_only ~= false and not opts.show_attachments then
+  if not cached and not kinds.unresolved and not kinds.attachments then
     return false
   end
   local vault = tostring(Path.new(Workspace.dir(dir)):resolve())
@@ -177,12 +186,16 @@ M.find_files = function(opts)
     return false
   end
   local function show(inventory)
-    local entries = entries_for(inventory, vault, dir, opts.show_attachments == true)
+    local entries = entries_for(inventory, vault, dir, kinds)
     local query = opts.query and vim.trim(opts.query):lower() or ""
     if query ~= "" then
       entries = vim.tbl_filter(function(entry)
         return entry.text:lower():find(query, 1, true) ~= nil
       end, entries)
+    end
+    if #entries == 0 and not kinds.notes and not kinds.unresolved then
+      require("obsidian.log").info "No matching attachments"
+      return
     end
     local pick_query = opts.query
     if query ~= "" and #entries > 0 then
@@ -255,11 +268,10 @@ M.find_files = function(opts)
   end
 
   local function collect()
-    require("obsidian.search.reference_index").get(
-      vault,
-      { attachments = opts.show_attachments, unresolved = opts.show_existing_only == false },
-      show
-    )
+    require("obsidian.search.reference_index").get(vault, {
+      attachments = kinds.attachments,
+      unresolved = kinds.unresolved,
+    }, show)
   end
   if cached then
     cache.when_ready(collect)

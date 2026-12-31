@@ -22,7 +22,7 @@ return captured
 
   eq("Quick Switch", captured.prompt_title)
   eq("foo", captured.query)
-  eq(false, captured.show_existing_only)
+  eq(true, captured.show_unresolved)
   eq(true, captured.show_attachments)
 end
 
@@ -36,14 +36,14 @@ picker.find_files = function(opts)
 end
 picker.find_notes {
   no_default_mappings = true,
-  show_existing_only = false,
+  show_unresolved = true,
   show_attachments = true,
 }
 picker.find_files = original
 return captured
   ]]
 
-  eq(false, captured.show_existing_only)
+  eq(true, captured.show_unresolved)
   eq(true, captured.show_attachments)
 end
 
@@ -100,8 +100,8 @@ cache.attachments.all = function()
 end
 picker.find_files {}
 cache.attachments.all = attachments_all
-picker.find_files { show_existing_only = false }
-picker.find_files { show_existing_only = false, show_attachments = true }
+picker.find_files { show_unresolved = true }
+picker.find_files { show_unresolved = true, show_attachments = true }
 
 local formatted_missing = picker_util.make_display {
   text = "Missing",
@@ -177,7 +177,7 @@ return {
   eq(nil, result.missing_seen["Known Alias"])
   eq(true, result.missing_seen["Missing"])
   eq(nil, result.missing_seen["Image.png"])
-  eq(nil, result.missing_seen["Missing.pdf"])
+  eq(true, result.missing_seen["Missing.pdf"])
 
   eq({ attachment = false, missing = false }, result.attachment_seen["Note"])
   eq(false, result.attachment_seen["Missing"].attachment)
@@ -237,7 +237,7 @@ T["quick switch"]["reuses predictions without caching the query or selection cal
     local function open(query)
       picker.find_notes {
         query = query,
-        show_existing_only = false,
+        show_unresolved = true,
         callback = function(paths) choices[query] = vim.fs.basename(paths[1]) end,
       }
     end
@@ -264,7 +264,7 @@ T["quick switch"]["existing attachments work without parsing notes or enabling t
       for _, entry in ipairs(entries) do labels[entry.text] = entry.user_data.attachment end
       done(labels)
     end
-    picker.find_notes { show_existing_only = true, show_attachments = true }
+    picker.find_notes { show_unresolved = false, show_attachments = true }
   ]]
   )
   eq({ Note = false, ["photo.jpg"] = true }, result)
@@ -294,7 +294,7 @@ picker.select = function(values)
     end
   end
 end
-picker.find_files { show_existing_only = false }
+picker.find_files { show_unresolved = true }
 picker.select = original_select
 return targets
   ]]
@@ -323,7 +323,7 @@ local entries
 picker.select = function(values)
   entries = values
 end
-picker.find_files { show_existing_only = false }
+picker.find_files { show_unresolved = true }
 picker.select = original_select
 
 return vim.tbl_map(function(entry)
@@ -384,7 +384,7 @@ end
 api.open_note = function() end
 
 picker.find_files {
-  show_existing_only = false,
+  show_unresolved = true,
   show_attachments = true,
 }
 
@@ -456,7 +456,7 @@ T["quick switch"]["scopes unresolved references and preserves uncached sort orde
     end
     require("obsidian.picker").find_files {
       dir = root .. "/z",
-      show_existing_only = false,
+      show_unresolved = true,
       show_attachments = true,
     }
   ]]

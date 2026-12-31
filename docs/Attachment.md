@@ -163,7 +163,11 @@ See [[Resolvers]] for the full resolver contract.
 
 ## Open
 
-Attachment opening is by default controlled by `:h vim.ui.open`, customize it like following:
+Use `:Obsidian attachments [QUERY]` to browse existing attachments anywhere in the selected vault, not just in the configured save folder. The optional query matches a literal part of the vault-relative path, ignoring case. For example, `:Obsidian attachments project files/` lists attachments under matching folders.
+
+Confirm to open the selected file, or select several files if your picker supports it. The command uses the same reference index as [[Cache#Quick Switch Options|Quick Switch]], works with or without the metadata cache, and never lists notes or missing files.
+
+Attachment opening is controlled by `:h vim.ui.open`. For example:
 
 ```lua
 vim.ui.open = (function(overridden)

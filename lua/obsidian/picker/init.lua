@@ -67,8 +67,9 @@ end
 ---@field query_mappings obsidian.picker.MappingTable|?
 ---@field selection_mappings obsidian.picker.MappingTable|?
 ---@field include_non_markdown boolean|?
----@field show_existing_only boolean|?
----@field show_attachments boolean|?
+---@field show_notes? boolean Include existing notes (default true).
+---@field show_attachments? boolean Include existing attachments (default false).
+---@field show_unresolved? boolean Include unresolved links to notes and attachments (default false).
 
 ---@alias obsidian.PickerGrepOpts obsidian.picker.GrepOpts
 ---@class obsidian.picker.GrepOpts
@@ -153,7 +154,9 @@ end
 
 M.pick = pick
 
---- Find files using the shared filesystem iterator and present them with the active picker.
+-- TODO: Move the note, attachment and unresolved-link toggles into search.find_reference_async
+-- and add tags as a fourth node kind for pickers, Quick Switch and a future graph view.
+--- Present files and unresolved references with the active picker.
 ---
 ---@param opts obsidian.picker.FindOpts?
 local find_files = function(opts)
@@ -225,7 +228,7 @@ end
 
 --- Find notes by filename.
 ---
----@param opts { prompt_title: string|?, query: string|?, callback: fun(paths: string[])|?, no_default_mappings: boolean|?, dir: string|obsidian.Path|?, show_existing_only: boolean|?, show_attachments: boolean|? }|? Options.
+---@param opts { prompt_title: string|?, query: string|?, callback: fun(paths: string[])|?, no_default_mappings: boolean|?, dir: string|obsidian.Path|?, show_unresolved: boolean|?, show_attachments: boolean|? }|? Options.
 ---
 --- Options:
 ---  `prompt_title`: Title for the prompt window.
@@ -251,7 +254,7 @@ M.find_notes = function(opts)
     no_default_mappings = opts.no_default_mappings,
     query_mappings = query_mappings,
     selection_mappings = selection_mappings,
-    show_existing_only = opts.show_existing_only,
+    show_unresolved = opts.show_unresolved,
     show_attachments = opts.show_attachments,
   }
 end

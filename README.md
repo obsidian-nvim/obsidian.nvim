@@ -113,6 +113,7 @@ There's one entry point user command for this plugin: `Obsidian`
 - `:Obsidian new_from_template [TITLE] [TEMPLATE]` - create a new note with `TITLE` from a template with the name `TEMPLATE`
   - both arguments are optional. If not given, the template will be selected from a list using your preferred picker
 - `:Obsidian quick_switch` - switch to another note by name. Optionally [include attachments and unresolved links](docs/Cache.md#quick-switch-options) with or without the metadata cache.
+- `:Obsidian attachments [QUERY]` - browse and [open existing attachments](docs/Attachment.md#open) in the selected vault.
 - `:Obsidian rebuild_cache` - force a full cache rescan and flush
 - `:Obsidian search [QUERY]` - search for (or create) notes in your vault using `ripgrep` with your preferred picker
 - `:Obsidian sync [SUBCMD]` - use [obsidian-headless](https://obsidian.md/help/sync/headless) to access official obsidian sync service. Default off, enable with `opts.sync.enabled = true`, for more see [Sync](https://obsidian-nvim.github.io/obsidian.nvim/Sync).
