@@ -60,19 +60,62 @@ T["footnote prompts capture buffer zero and recheck definitions after input"] = 
       edit("other.md", { "untouched" })
       return "draft"
     end
-    obs.actions.create_footnote("src", 0)
+    obs.note.create_footnote { id = "src", bufnr = 0 }
     assert(obs.note.footnotes(buf)[2].text == "draft" and vim.fn.filereadable(path) == 0)
     assert(vim.api.nvim_get_current_line() == "untouched")
     obs.api.input = function()
       vim.api.nvim_buf_set_lines(buf, -1, -1, true, { "[^new]: concurrent" })
       return "another"
     end
-    obs.actions.create_footnote("new", buf)
+    obs.note.create_footnote { id = "new", bufnr = buf }
     local defs = obs.note.footnotes(buf, { id = "new" })
     assert(#defs == 1 and defs[1].text == "concurrent")
     obs.api.input = function() return nil end
-    obs.actions.create_footnote("cancel", buf)
+    obs.note.create_footnote { id = "cancel", bufnr = buf }
     assert(#obs.note.footnotes(buf, { id = "cancel" }) == 0)
+  ]]
+end
+
+T["interactive footnotes support direct mappings without completion side effects"] = function()
+  child.lua [[
+    local obs = require "obsidian"
+    local _, buf = edit("source.md", { "claim[^src]" })
+    local prompts = {}
+    obs.api.input = function(prompt)
+      prompts[#prompts + 1] = prompt
+      return #prompts == 1 and "src" or "content"
+    end
+    obs.note.create_footnote()
+    assert(vim.deep_equal(prompts, { "Footnote id", "[^src]" }))
+    assert(obs.note.footnotes(buf)[2].text == "content")
+    assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 0 }))
+    require("obsidian.picker").select = function(defs, _, choose) choose { defs[1] } end
+    obs.note.pick_footnote()
+    assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 3, 0 }))
+  ]]
+end
+
+T["footnote creation stops when the prompt's buffer is renamed"] = function()
+  child.lua [[
+    local obs = require "obsidian"
+    local _, buf = edit("source.md", { "claim[^src]" })
+    obs.api.input = function()
+      vim.api.nvim_buf_set_name(buf, root .. "/renamed.md")
+      return "not for this note"
+    end
+    obs.note.create_footnote { id = "src" }
+    assert(vim.api.nvim_buf_line_count(buf) == 1)
+  ]]
+end
+
+T["a delayed footnote completion ignores a deleted buffer"] = function()
+  child.lua [[
+    local _, buf = edit("source.md", { "claim[^src]" })
+    edit("current.md", { "unchanged" })
+    vim.api.nvim_buf_delete(buf, { force = true })
+    require("obsidian.api").input = function() error("unexpected prompt") end
+    require("obsidian.completion.footnotes").create("src", buf, { 1, 5 })
+    assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { "unchanged" }))
   ]]
 end
 

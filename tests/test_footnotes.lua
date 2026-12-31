@@ -69,7 +69,7 @@ T["picker preserves duplicate values, reuses its preview and rejects stale choic
     defs, opts, choose = items, options, callback
   end
   local selected
-  obs.actions.pick_footnote(buf, function(def)
+  note.pick_footnote({ bufnr = buf }, function(def)
     selected = def or false
   end)
   picker.select = original
@@ -83,6 +83,27 @@ T["picker preserves duplicate values, reuses its preview and rejects stale choic
   vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "shift" })
   choose { defs[2] }
   eq(false, selected)
+end
+
+T["empty and cancelled picks return nil without moving the cursor"] = function()
+  local buf = make_buf { "claim[^src]" }
+  local cursor = vim.api.nvim_win_get_cursor(0)
+  local calls = 0
+  local function on_choice(def)
+    eq(nil, def)
+    calls = calls + 1
+  end
+  note.pick_footnote({ bufnr = buf }, on_choice)
+  eq(1, calls)
+  local picker = require "obsidian.picker"
+  local original = picker.select
+  picker.select = function(_, _, choose)
+    choose {}
+  end
+  note.pick_footnote({ bufnr = make_buf { "[^src]: definition" } }, on_choice)
+  picker.select = original
+  eq(2, calls)
+  eq(cursor, vim.api.nvim_win_get_cursor(0))
 end
 
 T["parse_definition"] = function()

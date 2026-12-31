@@ -26,34 +26,6 @@ local function open_uri(uri, scheme)
   end
 end
 
-local function handle_footnote(id, bufnr, pos, callback)
-  local definition, first_ref
-  for _, item in ipairs(require("obsidian.note.footnotes").list(bufnr, { id = id })) do
-    if item.role == "definition" then
-      if definition then
-        log.warn("Multiple definitions for footnote [^%s]", id)
-        return callback(nil, {})
-      end
-      definition = item
-    elseif not first_ref then
-      first_ref = item
-    end
-  end
-  if not definition then
-    require("obsidian.actions").create_footnote(id, bufnr)
-    return callback(nil, {})
-  end
-  local target = definition
-  if Range.contains_pos(definition.range, pos) then
-    if not first_ref then
-      log.info("No references found for footnote [^%s]", id)
-      return callback(nil, {})
-    end
-    target = first_ref
-  end
-  callback(nil, { { uri = vim_uri.from_buf(bufnr), range = Range.to_lsp(target.range, "utf-8") } })
-end
-
 --- Decode only file destinations. An encoded `#` may introduce a fragment,
 --- but decoding a URI query here would turn `%26` into a new parameter.
 ---@param ref obsidian.parse.Ref
@@ -119,7 +91,11 @@ function M.follow_link(ref, callback, source_bufnr)
   if ref.kind == "footnote" then
     local pos = source_bufnr and Range.start_pos(ref.range)
       or require("obsidian.pos").from_cursor(vim.api.nvim_win_get_cursor(0))
-    return handle_footnote(ref.target, bufnr, pos, callback)
+    local target = require("obsidian.note.footnotes").follow(bufnr, ref.target, pos)
+    if not target then
+      return callback(nil, {})
+    end
+    return callback(nil, { { uri = vim_uri.from_buf(bufnr), range = Range.to_lsp(target.range, "utf-8") } })
   end
   local location, fragment = destination(ref)
   if ref.kind == "markdown" or ref.kind == "autolink" then

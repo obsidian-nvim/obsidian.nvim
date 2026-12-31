@@ -17,6 +17,8 @@ obsidian.img_paste = require "obsidian.img_paste"
 obsidian.markdown = require "obsidian.markdown"
 obsidian.note = {
   footnotes = footnotes.list,
+  pick_footnote = footnotes.pick,
+  create_footnote = footnotes.create,
   insert_footnote = footnotes.insert,
   rename_footnote = footnotes.rename,
 }

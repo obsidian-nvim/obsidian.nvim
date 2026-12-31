@@ -1,7 +1,25 @@
 local footnote = require "obsidian.markdown.footnote"
+local log = require "obsidian.log"
+local Pos = require "obsidian.pos"
 local Range = require "obsidian.range"
 
 local M = {}
+
+---@param bufnr? integer
+---@return integer
+local function source_buffer(bufnr)
+  if not bufnr or bufnr == 0 then
+    return vim.api.nvim_get_current_buf()
+  end
+  return bufnr
+end
+
+---@param bufnr integer
+---@param name string
+---@return boolean
+local function same_source(bufnr, name)
+  return vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_get_name(bufnr) == name
+end
 
 ---Return footnote markers in document order, including duplicate definitions.
 ---
@@ -33,7 +51,7 @@ end
 ---@param bufnr integer
 ---@param id string
 ---@return string? error
-function M.check_insert(bufnr, id)
+local function check_insert(bufnr, id)
   if not footnote.valid_id(id) then
     return ('Invalid footnote name "%s"'):format(id)
   end
@@ -61,12 +79,139 @@ end
 ---@return boolean inserted
 ---@return string? error
 function M.insert(bufnr, def)
-  local err = M.check_insert(bufnr, def.id)
+  local err = check_insert(bufnr, def.id)
   if err then
     return false, err
   end
   M.append_definition(bufnr, def.id, def.text)
   return true
+end
+
+---Prompt for a footnote definition in the specified buffer (default: current).
+---If `id` is omitted, prompt for it first. Use `note.insert_footnote` to skip prompts.
+---
+---```lua
+---require('obsidian').note.create_footnote({ id = 'src' })
+---```
+---@param opts? { bufnr?: integer, id?: string }
+function M.create(opts)
+  opts = opts or {}
+  local bufnr = source_buffer(opts.bufnr)
+  if not vim.api.nvim_buf_is_loaded(bufnr) then
+    return log.warn "Footnote source is no longer available"
+  end
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  local input = require("obsidian.api").input
+  local id = opts.id
+  if not id or id == "" then
+    id = input "Footnote id"
+    if not id or id == "" then
+      return log.warn "Aborted"
+    end
+    if not same_source(bufnr, name) then
+      return log.warn "Footnote source is no longer available"
+    end
+  end
+  local problem = check_insert(bufnr, id)
+  if problem then
+    return log.info("%s", problem)
+  end
+  local text = input(footnote.reference(id))
+  if not text then
+    return log.warn "Aborted"
+  end
+  if not same_source(bufnr, name) then
+    return log.warn "Footnote source is no longer available"
+  end
+  local ok, err = M.insert(bufnr, { id = id, text = text })
+  if not ok then
+    log.warn("%s", err)
+  end
+end
+
+---Follow a reference to its definition, or the definition back to its first
+---reference. Offer to create a missing definition, never guess between duplicates.
+---@param bufnr integer
+---@param id string
+---@param pos obsidian.Pos
+---@return obsidian.markdown.Footnote?
+function M.follow(bufnr, id, pos)
+  local definition, first_ref
+  for _, item in ipairs(M.list(bufnr, { id = id })) do
+    if item.role == "definition" then
+      if definition then
+        log.warn("Multiple definitions for footnote [^%s]", id)
+        return
+      end
+      definition = item
+    elseif not first_ref then
+      first_ref = item
+    end
+  end
+  if not definition then
+    M.create { bufnr = bufnr, id = id }
+    return
+  end
+  if not Range.contains_pos(definition.range, pos) then
+    return definition
+  end
+  if not first_ref then
+    log.info("No references found for footnote [^%s]", id)
+  end
+  return first_ref
+end
+
+---Pick a definition. By default jump in the originating window. A callback
+---replaces the jump and receives nil for cancellation, no matches or stale text.
+---
+---```lua
+---vim.keymap.set('n', '<leader>of', require('obsidian').note.pick_footnote)
+---```
+---@param opts? { bufnr?: integer }
+---@param on_choice? fun(def: obsidian.markdown.Footnote?)
+function M.pick(opts, on_choice)
+  local bufnr = source_buffer(opts and opts.bufnr)
+  local win = vim.api.nvim_get_current_win()
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+  local defs = M.list(bufnr, { role = "definition" })
+  if #defs == 0 then
+    if on_choice then
+      return on_choice(nil)
+    end
+    return log.info "No footnotes in current note"
+  end
+
+  local lines = require("obsidian.document").get(bufnr).lines
+  ---@type integer?
+  local preview
+  require("obsidian.picker").select(defs, {
+    prompt = "Footnotes",
+    format_item = function(def)
+      return footnote.definition(def.id, def.text)
+    end,
+    preview_item = function(def)
+      if not preview or not vim.api.nvim_buf_is_valid(preview) then
+        preview = vim.api.nvim_create_buf(false, true)
+        vim.bo[preview].bufhidden = "wipe"
+        vim.api.nvim_buf_set_lines(preview, 0, -1, false, lines)
+        vim.bo[preview].filetype = "markdown"
+      end
+      return { buf = preview, pos = Pos.to_cursor(Range.start_pos(def.range)) }
+    end,
+  }, function(items)
+    local def = items[1]
+    if def and (not same_source(bufnr, name) or vim.api.nvim_buf_get_changedtick(bufnr) ~= tick) then
+      log.warn "Note changed while picking a footnote"
+      def = nil
+    end
+    if on_choice then
+      return on_choice(def)
+    end
+    if def and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == bufnr then
+      vim.api.nvim_win_set_cursor(win, Pos.to_cursor(Range.start_pos(def.range)))
+    end
+  end)
 end
 
 ---Rename references and definitions in this buffer only. Use `apply = false`
@@ -82,16 +227,14 @@ function M.rename(bufnr, old_id, new_id, opts, callback)
   if not opts then
     return
   end
-  if bufnr == 0 then
-    bufnr = vim.api.nvim_get_current_buf()
-  end
+  bufnr = source_buffer(bufnr)
   old_id = old_id:gsub("^%^", "")
   new_id = vim.trim(new_id):gsub("^%^", "")
   if not footnote.valid_id(new_id) then
     return util.fail(('Invalid footnote name "%s"'):format(new_id), callback)
   end
   if new_id == old_id then
-    require("obsidian.log").info "Identical name"
+    log.info "Identical name"
     return util.finish(opts, callback, nil)
   end
 

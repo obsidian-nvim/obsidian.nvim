@@ -59,12 +59,19 @@ end
 
 M.insert_definition = footnotes.append_definition
 
+---@param id? string
+---@param bufnr? integer
+---@param restore_cursor? [integer, integer]
 function M.create(id, bufnr, restore_cursor)
-  return require("obsidian.actions").create_footnote(id, bufnr, restore_cursor)
+  if restore_cursor then
+    return require("obsidian.completion.footnotes").create(id, bufnr, restore_cursor)
+  end
+  return footnotes.create { id = id, bufnr = bufnr }
 end
 
+---@param bufnr? integer
 function M.pick(bufnr)
-  return require("obsidian.actions").pick_footnote(bufnr)
+  return footnotes.pick { bufnr = bufnr }
 end
 
 M.rename = footnotes.rename

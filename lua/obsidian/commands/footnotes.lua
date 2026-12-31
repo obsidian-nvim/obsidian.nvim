@@ -1,3 +1,3 @@
 return function()
-  require("obsidian.actions").pick_footnote()
+  require("obsidian.note.footnotes").pick()
 end
