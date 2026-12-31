@@ -287,6 +287,8 @@ M.register("new_from_template", { nargs = "*" })
 
 M.register("quick_switch", { nargs = "?" })
 
+M.register("attachments", { nargs = "*" })
+
 M.register("rebuild_cache", { nargs = 0 })
 
 M.register("workspace", { nargs = "?" })

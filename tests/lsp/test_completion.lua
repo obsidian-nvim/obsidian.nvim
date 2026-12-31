@@ -506,7 +506,7 @@ for _, backend in ipairs { "disabled", "memory" } do
           end
         end
       end
-      require("obsidian.picker").find_notes { show_existing_only = false }
+      require("obsidian.picker").find_notes { show_unresolved = true }
       search.find_async = original
       return preview
     ]]

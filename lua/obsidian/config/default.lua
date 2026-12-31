@@ -279,10 +279,10 @@ return {
 
   ---@class obsidian.config.QuickSwitchOpts
   ---
-  ---Whether quick switch only shows files that already exist. When false, links to missing notes are included.
+  ---Whether quick switch only shows existing files. When false, include links to missing notes and attachments.
   ---@field show_existing_only? boolean
   ---
-  ---Whether quick switch includes attachments.
+  ---Whether quick switch includes existing attachments.
   ---@field show_attachments? boolean
   quick_switch = {
     show_existing_only = true,

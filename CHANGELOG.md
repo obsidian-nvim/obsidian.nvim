@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `:Obsidian attachments [QUERY]` lists existing attachments in the selected vault and opens selections with `vim.ui.open`.
 - `Note.get(src, opts)` reads a note by buffer number (`0` for current) or exact path, preferring loaded text without opening a buffer.
 - Set `file.watch = false` to disable recursive file watching globally or per workspace.
 - Raise minimum supported neovim version to `0.12.2`.

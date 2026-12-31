@@ -17,7 +17,7 @@ require("obsidian").setup {
 
 The default backend is `json`. It writes a cache file under Neovim's cache directory and reuses it between sessions. You do not need to set `backend = "json"` unless you want to be explicit.
 
-The metadata cache supplies the shared reference index used by `:Obsidian quick_switch` and ordinary reference completion (`[[query`). It also accelerates vault-wide heading completion (`[[##query`). You do not need to enable it to complete attachments or find unresolved links.
+The metadata cache supplies the shared reference index used by `:Obsidian quick_switch`, `:Obsidian attachments`, and ordinary reference completion (`[[query`). It also accelerates vault-wide heading completion (`[[##query`). You do not need to enable it to complete attachments or find unresolved links.
 
 ## What Gets Cached
 
@@ -79,7 +79,7 @@ require("obsidian").setup {
 }
 ```
 
-With `show_attachments = true`, existing attachments appear even when `show_existing_only = true`. If you also enable missing targets, selecting a missing attachment lets you supply the file; selecting a missing note lets you inspect its references or create the note.
+`show_attachments = true` adds existing attachments. Independently, `show_existing_only = false` adds unresolved links to both notes and attachments. Selecting a missing attachment lets you supply the file; selecting a missing note lets you inspect its references or create the note.
 
 ### First use and later updates
 
@@ -160,7 +160,7 @@ A store implements `get(key)`, `all()`, `put(key, row)`, and `delete(key)`. `flu
 
 ## Limitations
 
-- The cache currently powers `:Obsidian quick_switch`, ordinary note-reference completion, and vault-wide heading completion.
+- The cache currently powers `:Obsidian quick_switch`, `:Obsidian attachments`, ordinary note-reference completion, and vault-wide heading completion.
 - Heading and block completion remain query-filtered instead of sending every heading or block to the completion engine.
 - Running several Neovim instances on the same vault can cause cache updates to race.
 
