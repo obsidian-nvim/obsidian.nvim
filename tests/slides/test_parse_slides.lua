@@ -115,6 +115,21 @@ T["should append referenced footnotes to each slide"] = function()
   eq({ "Beta[^2] and [^1]", "", "[^2]: second footnote", "[^1]: first footnote" }, slides[2].body)
 end
 
+T["only actual references pull definitions into a slide"] = function()
+  local slides = parse {
+    "# First[^1]",
+    "```",
+    "[^2]",
+    "```",
+    "[[^2]]",
+    "Again[^1]",
+    "",
+    "[^1]: first",
+    "[^2]: second",
+  }
+  eq({ "```", "[^2]", "```", "[[^2]]", "Again[^1]", "", "[^1]: first" }, slides[1].body)
+end
+
 T["should strip final footnote slide"] = function()
   local slides = parse {
     "# First",

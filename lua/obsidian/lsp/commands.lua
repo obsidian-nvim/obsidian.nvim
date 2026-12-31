@@ -82,7 +82,7 @@ add_builtin("block_reference_new", function(args)
 end)
 
 add_builtin("footnote_new", function(...)
-  require("obsidian.footnotes").create(...)
+  require("obsidian.completion.footnotes").create(...)
 end)
 
 add_builtin("link_suggestion", function(suggestion)

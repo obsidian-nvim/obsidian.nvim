@@ -1,7 +1,7 @@
 local M = {}
 local Document = require "obsidian.parse.document"
 local Range = require "obsidian.range"
-local footnotes = require "obsidian.footnotes"
+local footnote = require "obsidian.markdown.footnote"
 local header = require "obsidian.parse.header"
 
 ---@alias obsidian.Slide obsidian.slides.Slide
@@ -59,15 +59,9 @@ local function strip_trailing_footnotes(lines, document)
       break
     end
 
-    local id, text = footnotes.parse_definition(line)
-    if id then
-      local marker = Range.new(i - 1, 0, i - 1, #id + 3)
-      if document:intersects(marker, Document.BODY_EXCLUSIONS) then
-        id = nil
-      end
-    end
-    if id then
-      defs[id] = text
+    local item = footnote._on_row(document, i - 1)[1]
+    if item and item.role == "definition" then
+      defs[item.id] = item.text
       found = true
       i = i - 1
     elseif is_blank(line) then
@@ -103,52 +97,6 @@ local function strip_trailing_footnotes(lines, document)
   end
 
   return body_lines, defs
-end
-
----@param line string
----@param refs string[]
----@param seen table<string, boolean>
-local function collect_footnote_refs(line, refs, seen)
-  local init = 1
-  while true do
-    local m_start, m_end, id = line:find("%[%^([^%]%[%s]+)%]", init)
-    if not m_start then
-      break
-    end
-    if (m_start == 1 or line:sub(m_start - 1, m_start - 1) ~= "[") and not seen[id] then
-      seen[id] = true
-      refs[#refs + 1] = id
-    end
-    ---@cast m_end -nil
-    init = m_end + 1
-  end
-end
-
----@param slides obsidian.slides.Slide[]
----@param defs table<string, string>
-local function append_referenced_footnotes(slides, defs)
-  for _, slide in ipairs(slides) do
-    local refs = {}
-    local seen = {}
-    collect_footnote_refs(slide.title, refs, seen)
-    for _, line in ipairs(slide.body) do
-      collect_footnote_refs(line, refs, seen)
-    end
-
-    local first = true
-    for _, id in ipairs(refs) do
-      local text = defs[id]
-      if text then
-        if first then
-          if #slide.body > 0 and not is_blank(slide.body[#slide.body]) then
-            slide.body[#slide.body + 1] = ""
-          end
-          first = false
-        end
-        slide.body[#slide.body + 1] = ("[^%s]: %s"):format(id, text)
-      end
-    end
-  end
 end
 
 -- Remove only lines before the first line with content (whitespace-only counts as empty).
@@ -204,14 +152,33 @@ M.parse = function(lines)
 
   local slides = {}
   local current_slide = new_slide()
+  local seen, definitions = {}, {}
+  local function finish_slide()
+    local slide = clean_slide(current_slide)
+    if #definitions > 0 and #slide.body > 0 and not is_blank(slide.body[#slide.body]) then
+      slide.body[#slide.body + 1] = ""
+    end
+    vim.list_extend(slide.body, definitions)
+    slides[#slides + 1] = slide
+    seen, definitions = {}, {}
+  end
 
   for i, raw in ipairs(lines) do
     local row = i - 1
     local raw_range = Range.new(row, 0, row, #raw)
     if raw == "---" and not document:intersects(raw_range, Document.BODY_EXCLUSIONS) then
-      slides[#slides + 1] = clean_slide(current_slide)
+      finish_slide()
       current_slide = new_slide()
     else
+      if next(defs) then
+        for _, item in ipairs(footnote._on_row(document, row)) do
+          local text = defs[item.id]
+          if item.role == "reference" and text and not seen[item.id] then
+            seen[item.id] = true
+            definitions[#definitions + 1] = footnote.definition(item.id, text)
+          end
+        end
+      end
       local line = strip_comments(document, row, raw)
       local heading_allowed = false
       local heading_col = raw:find("#", 1, true)
@@ -234,8 +201,7 @@ M.parse = function(lines)
     end
   end
 
-  slides[#slides + 1] = clean_slide(current_slide)
-  append_referenced_footnotes(slides, defs)
+  finish_slide()
   return slides
 end
 

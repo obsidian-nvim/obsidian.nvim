@@ -213,6 +213,26 @@ more text
   end, { desc = "cursor on footnote definition" })
 end
 
+T["footnote IDs are literal and duplicate definitions are ambiguous"] = function()
+  local files = h.mock_vault_contents(child.Obsidian.dir, {
+    ["note.md"] = "claim[^a#b]\n[^a#b]: one\n[^a#b]: two",
+  })
+  child.cmd("edit " .. files["note.md"])
+  child.lua [[
+    local follow = require("obsidian.lsp.handlers._definition").follow_link
+    local buf = vim.api.nvim_get_current_buf()
+    local ref = require("obsidian.parse.refs").parse("[^a#b]")
+    local result
+    local function done(_, locations) result = locations end
+    require("obsidian.api").input = function() error("unexpected prompt") end
+    follow(ref, done, buf)
+    assert(#result == 0)
+    vim.api.nvim_buf_set_lines(buf, 2, -1, false, {})
+    follow(ref, done, buf)
+    assert(#result == 1 and result[1].range.start.line == 1)
+  ]]
+end
+
 T["goto first footnote reference from definition"] = function()
   local files = h.mock_vault_contents(child.Obsidian.dir, {
     ["note.md"] = [==[

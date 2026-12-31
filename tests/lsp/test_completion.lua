@@ -270,6 +270,22 @@ T["completion"]["offers create item for unresolved footnote"] = function()
   eq({ 1, 11 }, child.api.nvim_win_get_cursor(0))
 end
 
+T["footnotes"]["legacy completion restoration stays in its original window"] = function()
+  child.lua [[
+    local footnotes = require "obsidian.footnotes"
+    local buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "claim[^src]" })
+    require("obsidian.api").input = function()
+      vim.cmd.split()
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      return "text"
+    end
+    footnotes.create("src", buf, { 1, 8 })
+    assert(footnotes.find_definition(buf, "src").text == "text")
+    assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 0 }))
+  ]]
+end
+
 T["completion"]["returns items for wiki link trigger"] = function()
   h.mock_vault_contents(child.Obsidian.dir, {
     ["test.md"] = "[[ta",

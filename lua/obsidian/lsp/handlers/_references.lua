@@ -24,14 +24,8 @@ end
 local function footnote_locations(bufnr, id)
   local uri = vim_uri.from_fname(vim.api.nvim_buf_get_name(bufnr))
   return vim.tbl_map(function(ref)
-    return {
-      uri = uri,
-      range = {
-        start = { line = ref.lnum - 1, character = ref.start_col },
-        ["end"] = { line = ref.lnum - 1, character = ref.end_col },
-      },
-    }
-  end, require("obsidian.footnotes").find_refs(bufnr, id))
+    return { uri = uri, range = Range.to_lsp(ref.range, "utf-8") }
+  end, require("obsidian.note.footnotes").list(bufnr, { id = id }))
 end
 
 ---@param opts { tag?: boolean, bufnr?: integer, position?: lsp.Position }

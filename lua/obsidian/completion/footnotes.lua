@@ -39,4 +39,26 @@ M.can_complete = function(request)
   return true, term, m_start - 1, insert_end
 end
 
+---Continue an accepted completion, restoring insert mode only in its source.
+---@param id? string
+---@param bufnr? integer
+---@param cursor? [integer, integer]
+function M.create(id, bufnr, cursor)
+  if not bufnr or bufnr == 0 then
+    bufnr = vim.api.nvim_get_current_buf()
+  end
+  local win = vim.api.nvim_get_current_win()
+  local name = vim.api.nvim_get_current_buf() == bufnr and vim.api.nvim_buf_get_name(bufnr) or nil
+  require("obsidian.note.footnotes").create { bufnr = bufnr, id = id }
+  if
+    cursor
+    and vim.api.nvim_get_current_win() == win
+    and vim.api.nvim_get_current_buf() == bufnr
+    and vim.api.nvim_buf_get_name(bufnr) == name
+    and pcall(vim.api.nvim_win_set_cursor, win, cursor)
+  then
+    vim.cmd "startinsert!"
+  end
+end
+
 return M

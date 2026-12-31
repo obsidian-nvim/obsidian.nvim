@@ -26,38 +26,6 @@ local function open_uri(uri, scheme)
   end
 end
 
-local function handle_footnote(id, bufnr, cursor_row, callback)
-  local footnotes = require "obsidian.footnotes"
-  local def = footnotes.find_definition(bufnr, id)
-  if not def then
-    return footnotes.create(id, bufnr)
-  end
-
-  local lnum, col = def.lnum, 0
-  if def.lnum == cursor_row then
-    -- Already on the definition, jump back to the first reference.
-    local refs = vim.tbl_filter(function(ref)
-      return ref.lnum ~= def.lnum
-    end, footnotes.find_refs(bufnr, id))
-    if vim.tbl_isempty(refs) then
-      return log.info("No references found for footnote [^%s]", id)
-    end
-    local ref = refs[1]
-    ---@cast ref -nil
-    lnum, col = ref.lnum, ref.start_col
-  end
-
-  callback(nil, {
-    {
-      uri = vim_uri.from_fname(vim.api.nvim_buf_get_name(bufnr)),
-      range = {
-        start = { line = lnum - 1, character = col },
-        ["end"] = { line = lnum - 1, character = col },
-      },
-    },
-  })
-end
-
 --- Decode only file destinations. An encoded `#` may introduce a fragment,
 --- but decoding a URI query here would turn `%26` into a new parameter.
 ---@param ref obsidian.parse.Ref
@@ -120,11 +88,16 @@ local M = {}
 ---@param source_bufnr? integer Only references read from a buffer have a range to rewrite on creation.
 function M.follow_link(ref, callback, source_bufnr)
   local bufnr = source_bufnr or vim.api.nvim_get_current_buf()
-  local location, fragment = destination(ref)
   if ref.kind == "footnote" then
-    local row = source_bufnr and ref.range.start_row + 1 or vim.api.nvim_win_get_cursor(0)[1]
-    return handle_footnote(location, bufnr, row, callback)
+    local pos = source_bufnr and Range.start_pos(ref.range)
+      or require("obsidian.pos").from_cursor(vim.api.nvim_win_get_cursor(0))
+    local target = require("obsidian.note.footnotes").follow(bufnr, ref.target, pos)
+    if not target then
+      return callback(nil, {})
+    end
+    return callback(nil, { { uri = vim_uri.from_buf(bufnr), range = Range.to_lsp(target.range, "utf-8") } })
   end
+  local location, fragment = destination(ref)
   if ref.kind == "markdown" or ref.kind == "autolink" then
     local is_uri, scheme = uri_util.is_uri(location)
     if is_uri then

@@ -44,7 +44,7 @@ return function(params, handler, _)
     elseif target.kind == "heading" then
       require("obsidian.header").rename(bufnr, target.value, new_name, opts, done)
     elseif target.kind == "footnote" then
-      require("obsidian.footnotes").rename(bufnr, target.value, new_name, opts, done)
+      obsidian.note.rename_footnote(bufnr, target.value, new_name, opts, done)
     elseif target.kind == "tag" then
       require("obsidian.tag").rename(target.value, new_name, { apply = false, dir = workspace_dir }, done)
     elseif target.kind == "attachment" then
