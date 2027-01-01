@@ -156,36 +156,13 @@ local weekday_short_2char_pattern = case_insensitive "Su"
   + case_insensitive "Sa"
 
 ----------------------------------------------------
--- Year pivot for YY format (moment.js uses ±68 years)
+-- Moment.js fixed pivot for two-digit years
 ----------------------------------------------------
-
-local CURRENT_YEAR = tonumber(os.date "%Y")
----@cast CURRENT_YEAR -nil
-local YEAR_PIVOT = 68
 
 local function parse_two_digit_year(yy_str)
   local yy = tonumber(yy_str)
   ---@cast yy -nil
-  local current_year_last_two = CURRENT_YEAR % 100
-  local century = math.floor(CURRENT_YEAR / 100)
-
-  -- Standard pivot logic:
-  -- If yy is far in the future (> current + pivot), it's from previous century
-  -- If yy is far in the past (< current - pivot), it's from next century
-  -- Otherwise, it's from current century
-  if yy > current_year_last_two + YEAR_PIVOT then
-    -- e.g., current is 24, yy is 95, pivot is 68
-    -- 95 > 24 + 68 = 92, so 95 is from 1995 (previous century)
-    return (century - 1) * 100 + yy
-  elseif yy < current_year_last_two - YEAR_PIVOT then
-    -- e.g., current is 24, yy is 05, pivot is 68
-    -- 05 < 24 - 68 = -44, so 05 is from 2105 (next century)
-    -- But wait, that doesn't make sense for 1980...
-    -- Actually, this case won't trigger for 1980
-    return (century + 1) * 100 + yy
-  else
-    return century * 100 + yy
-  end
+  return yy + (yy > 68 and 1900 or 2000)
 end
 
 ----------------------------------------------------
@@ -511,7 +488,7 @@ end
 -- Default values for unspecified fields
 ---@type table<string, any>
 local DEFAULTS = {
-  year = CURRENT_YEAR,
+  year = tonumber(os.date "%Y"),
   month = 1,
   day = 1,
   hour = 0,

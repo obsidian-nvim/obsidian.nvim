@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parse two-digit `YY` and `GG` years using Moment.js's fixed 1969–2068 range, regardless of the current year.
 - Footnote references and renames no longer mistake `[[^id]]` wiki links for footnotes. Slides ignore footnote markers in code and comments.
 - Following a footnote now treats its ID literally and warns about duplicate definitions instead of jumping to the first one.
 - Count words and characters in the buffer the footer belongs to, even after switching notes.

@@ -95,6 +95,59 @@ T["parse YY previous century"] = function()
   parse_eq("95-03-15", "YY-MM-DD", { year = 1995, month = 3, day = 15, hour = 0, min = 0, sec = 0 })
 end
 
+-- Load a fresh parser with a controlled current year, without changing global os.date.
+local function parser_in_year(year)
+  local fake_os = setmetatable({
+    date = function(format, ...)
+      if format == "%Y" then
+        return tostring(year)
+      end
+      return os.date(format, ...)
+    end,
+  }, { __index = os })
+  local chunk = assert(loadfile "lua/obsidian/lib/moment/parse.lua")
+  setfenv(chunk, setmetatable({ os = fake_os }, { __index = getfenv() }))
+  return chunk()
+end
+
+local year_cases = {}
+for _, current_year in ipairs { 1900, 1999, 2027, 2099, 2100 } do
+  for _, token in ipairs { "YY", "GG" } do
+    year_cases[#year_cases + 1] = { current_year, token }
+  end
+end
+
+T["two-digit year pivot"] = new_set { parametrize = year_cases }
+T["two-digit year pivot"]["uses the fixed Moment.js rule"] = function(current_year, token)
+  local parse = parser_in_year(current_year)
+  for _, case in ipairs {
+    { "00", 2000 },
+    { "24", 2024 },
+    { "67", 2067 },
+    { "68", 2068 },
+    { "69", 1969 },
+    { "70", 1970 },
+    { "95", 1995 },
+    { "99", 1999 },
+  } do
+    local result = parse(case[1] .. "-03-15", token .. "-MM-DD")
+    MiniTest.expect.equality(result and { result.year, result.month, result.day }, { case[2], 3, 15 })
+  end
+end
+
+T["year defaults and four-digit years"] = new_set { parametrize = { { 1900 }, { 2027 }, { 2100 } } }
+T["year defaults and four-digit years"]["remain independent of the pivot"] = function(current_year)
+  local parse = parser_in_year(current_year)
+  local default = parse("03-15", "MM-DD")
+  MiniTest.expect.equality(default and { default.year, default.month, default.day }, { current_year, 3, 15 })
+  for _, token in ipairs { "YYYY", "GGGG" } do
+    for _, year in ipairs { 1969, 2069, 2095 } do
+      local result = parse(year .. "-03-15", token .. "-MM-DD")
+      MiniTest.expect.equality(result and { result.year, result.month, result.day }, { year, 3, 15 })
+    end
+  end
+end
+
 -- Month parsing tests
 T["parse MM padded"] = function()
   parse_eq("2024-03-15", "YYYY-MM-DD", { year = 2024, month = 3, day = 15, hour = 0, min = 0, sec = 0 })
