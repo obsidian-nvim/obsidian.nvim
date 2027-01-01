@@ -66,4 +66,26 @@ T["query encoding keeps spaces as percent escapes"] = function()
   eq("a=hello%20world&b=x%2By%26z", compat.encode_query { b = "x+y&z", a = "hello world" })
 end
 
+T["legacy query encoding preserves decoded scalar bytes"] = function()
+  local fake = setmetatable({
+    fn = {
+      has = function()
+        return 0
+      end,
+    },
+    tbl_keys = vim.tbl_keys,
+  }, {
+    __index = function(_, key)
+      if key == "uri" then
+        return nil
+      end
+      return vim[key]
+    end,
+  })
+  local legacy = load_compat(fake)
+  local values = { content = "a+b &=%26\n中\\/" }
+  eq("content=a%2Bb%20%26%3D%2526%0A%E4%B8%AD%5C%2F", legacy.encode_query(values))
+  eq(compat.encode_query(values), legacy.encode_query(values))
+end
+
 return T

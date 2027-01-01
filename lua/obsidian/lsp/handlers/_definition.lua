@@ -17,7 +17,9 @@ local function open_uri(uri, scheme)
     then
       return
     end
-    uri_util.handle(uri)
+    if parsed then
+      uri_util.dispatch(parsed)
+    end
   elseif
     vim.list_contains(Obsidian.opts.open.schemes or {}, scheme)
     or api.confirm(("Open external link? %s"):format(uri)) == "Yes"
