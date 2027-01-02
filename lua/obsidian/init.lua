@@ -143,6 +143,7 @@ obsidian.setup = function(user_opts)
 
   -- Register autocmds for keymaps, options and custom callbacks
   require "obsidian.autocmds"
+  require "obsidian.note.update_references"
 
   -- Set global client.
   obsidian._client = client

@@ -98,6 +98,55 @@ T["didRenameFiles updates folder-relative links only"] = function()
   }, result.lines)
 end
 
+local function inventory()
+  return h.child_await(
+    child,
+    [[
+    local root = tostring(Obsidian.dir)
+    require("obsidian.search.reference_index").get(root, { unresolved = true }, function(view)
+      local paths = {}
+      for path in pairs(view.notes) do
+        paths[#paths + 1] = vim.fs.relpath(root, path)
+      end
+      table.sort(paths)
+      done({ paths, #view.unresolved })
+    end)
+  ]]
+  )
+end
+
+for _, cached in ipairs { true, false } do
+  T["didRenameFiles refreshes warm indexes without watchers; cache=" .. tostring(cached)] = function()
+    child.lua [[Obsidian.opts.file.watch = false]]
+    h.child_mock_vault_contents(child, {
+      ["old/a.md"] = "a",
+      ["old/sub/b.md"] = "b",
+      ["ref.md"] = "[[old/a]] [[old/sub/b]]",
+    })
+    h.child_setup_cache(child, { enabled = cached, backend = "memory" })
+    eq({ { "old/a.md", "old/sub/b.md", "ref.md" }, 0 }, inventory())
+    local result = rename("old", "new")
+    eq({ "[[new/a]] [[new/sub/b]]" }, result.lines)
+    eq({ { "new/a.md", "new/sub/b.md", "ref.md" }, 0 }, inventory())
+    rename("new/a.md", "new/c.md", "No")
+    eq({ { "new/c.md", "new/sub/b.md", "ref.md" }, 1 }, inventory())
+  end
+end
+
+T["didRenameFiles uses the renamed note's workspace rather than the selected one"] = function()
+  h.child_mock_vault_contents(child, { ["nested/old.md"] = "old", ["ref.md"] = "[[nested/old]]" })
+  child.lua [[
+    local root = tostring(Obsidian.dir)
+    require("obsidian.workspace").setup {
+      { name = "vault", path = root },
+      { name = "nested", path = root .. "/nested", overrides = { link = { auto_update = true } } },
+    }
+  ]]
+  local result = rename("nested/old.md", "nested/new.md", "No")
+  eq(nil, result.prompt)
+  eq({ "[[nested/new]]" }, result.lines)
+end
+
 T["didRenameFiles skips confirmation when auto_update is enabled"] = function()
   h.child_mock_vault_contents(child, { ["old.md"] = "# Old", ["ref.md"] = "[[old]]" })
   local result = rename("old.md", "new.md")

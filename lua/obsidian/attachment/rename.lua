@@ -210,13 +210,25 @@ function M.rename(src, new_name, opts, callback)
     end
 
     build_edit(old_path, new_path, function(edit, meta)
+      local function publish_rename()
+        if not vim.uv.fs_stat(meta.old_path) and vim.uv.fs_stat(meta.new_path) then
+          require("obsidian.lsp.watchfiles").handle {
+            { type = "renamed", old_path = meta.old_path, new_path = meta.new_path },
+          }
+        end
+      end
       if opts.apply ~= false then
         local save = require("obsidian.util.rename").save_clean_references(meta.path_lookup)
         vim.lsp.util.apply_workspace_edit(edit, "utf-8")
+        publish_rename()
         save()
       end
       if callback then
         callback(nil, edit, meta)
+      end
+      if opts.apply == false then
+        -- The LSP client applies the returned edit after the callback.
+        vim.schedule(publish_rename)
       end
       log.info(
         "renamed attachment and "

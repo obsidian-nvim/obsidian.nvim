@@ -5,7 +5,13 @@ local M = {}
 
 local handlers = {}
 
----@param handler fun(events: lsp.FileEvent[], raw_changes: lsp.FileEvent[])
+---Reference updates are opt-in for a whole operation, not inferred from disk changes.
+---@class obsidian.FileEventOpts
+---@field update_references? boolean
+---@field folder? string Destination of a folder rename.
+---@field apply_edit? fun(edit: lsp.WorkspaceEdit) Delegate edits to the originating client.
+
+---@param handler fun(events: obsidian.FileEvent[], raw_changes: obsidian.FileEvent[], opts: obsidian.FileEventOpts?)
 ---@return fun()
 M.register_handler = function(handler)
   handlers[#handlers + 1] = handler
@@ -46,9 +52,12 @@ local function normalize_event(event)
   return normalized
 end
 
----@param events lsp.FileEvent[]
----@return lsp.FileEvent[]
-M.handle = function(events)
+---Plugin operations can supply paths directly, without a URI round trip.
+---@alias obsidian.FileEvent lsp.FileEvent|{type: 'created'|'changed'|'deleted', path: string}|{type: 'renamed', old_path: string, new_path: string}
+---@param events obsidian.FileEvent[]
+---@param opts? obsidian.FileEventOpts
+---@return obsidian.FileEvent[]
+M.handle = function(events, opts)
   local normalized_events = {}
   for i, event in ipairs(events) do
     normalized_events[i] = normalize_event(event)
@@ -64,7 +73,7 @@ M.handle = function(events)
   end
 
   for _, handler in ipairs(active_handlers) do
-    util.fire_callback("watchfiles", handler, normalized_events, events)
+    util.fire_callback("watchfiles", handler, normalized_events, events, opts)
   end
 
   return normalized_events

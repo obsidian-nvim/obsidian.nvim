@@ -13,6 +13,9 @@ local function rm(path)
   end
 
   local ok = pcall(vim.fs.rm, path, { recursive = true })
+  if ok then
+    require("obsidian.lsp.watchfiles").handle { { type = "deleted", path = path } }
+  end
   return ok
 end
 
