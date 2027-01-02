@@ -631,14 +631,27 @@ return function(input, fmt)
     end
   end
 
-  -- Validate date
   local time = os.time(date_fields)
+  local year_shift
+  if not time and date_fields.year <= 1970 then
+    -- Windows rejects negative timestamps. The Gregorian calendar repeats
+    -- every 400 years, so normalize in 2000–2399 and shift the year back.
+    local surrogate_year = 2000 + date_fields.year % 400
+    year_shift = surrogate_year - date_fields.year
+    date_fields.year = surrogate_year
+    date_fields.isdst = nil
+    time = os.time(date_fields)
+  end
   if not time then
     return nil, "Invalid date"
   end
 
-  -- Convert to table
   local result = os.date("*t", time)
+  if year_shift then
+    local year = result.year - year_shift
+    ---@cast year integer
+    result.year = year
+  end
 
   -- Apply timezone offset if provided
   if timezone_offset then

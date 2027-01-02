@@ -95,6 +95,14 @@ T["parse YY previous century"] = function()
   parse_eq("95-03-15", "YY-MM-DD", { year = 1995, month = 3, day = 15, hour = 0, min = 0, sec = 0 })
 end
 
+T["parse pre-epoch leap day preserves calendar fields"] = function()
+  local result = moment.parse("1968-02-29", "YYYY-MM-DD")
+  MiniTest.expect.equality(
+    result and { result.year, result.month, result.day, result.wday, result.yday },
+    { 1968, 2, 29, 5, 60 }
+  )
+end
+
 -- Load a fresh parser with a controlled current year, without changing global os.date.
 local function parser_in_year(year)
   local fake_os = setmetatable({
