@@ -1,7 +1,5 @@
-local vim_uri = require("obsidian.compat").uri
-local Path = require "obsidian.path"
-local Workspace = require "obsidian.workspace"
-local log = require "obsidian.log"
+local compat = require "obsidian.compat"
+local vim_uri = compat.uri
 
 local M = {}
 
@@ -54,6 +52,126 @@ local known_actions = {
   search = true,
   ["choose-vault"] = true,
 }
+
+--- Whether an action is implemented locally, without loading its handler.
+---@param action string
+---@return boolean
+M.supports = function(action)
+  return known_actions[action] == true
+end
+
+---@class obsidian.uri.FormatRequest
+---@field action string
+---@field vault? string
+---@field file? string
+---@field path? string
+---@field name? string
+---@field content? string
+---@field query? string
+---@field heading? string
+---@field spacing? string
+---@field anchor? string
+---@field pane_type? string
+---@field clipboard? boolean
+---@field silent? boolean
+---@field append? boolean
+---@field prepend? boolean
+---@field overwrite? boolean
+---@field filepath? string Advanced URI only.
+---@field line? integer Advanced URI only.
+---@field params? table Parser metadata, ignored by the formatter.
+
+local string_fields = {
+  vault = true,
+  file = true,
+  path = true,
+  name = true,
+  content = true,
+  query = true,
+  heading = true,
+  spacing = true,
+  anchor = true,
+  pane_type = true,
+}
+local flag_fields = { clipboard = true, silent = true, append = true, prepend = true, overwrite = true }
+
+--- Format decoded fields without executing them. Parsed metadata and wire ordering are not preserved.
+--- Formatting does not authorize execution; only call `handle` with trusted input.
+--- `local text = assert(require('obsidian.uri').format { action = 'open', file = 'Note' })`
+---@param request obsidian.uri.FormatRequest
+---@return string? text
+---@return string? error
+M.format = function(request)
+  if type(request) ~= "table" then
+    return nil, "Request must be a table"
+  end
+  local action = request.action
+  local advanced = action == "advanced-uri"
+  if type(action) ~= "string" or (not M.supports(action) and not advanced) then
+    return nil, "Unsupported action"
+  end
+  ---@type table<string, string|boolean>
+  local values = {}
+  for key, value in pairs(request) do
+    if key == "params" then
+      if type(value) ~= "table" then
+        return nil, "Invalid params metadata"
+      end
+    elseif advanced and key == "line" then
+      if type(value) ~= "number" or value < 1 or value % 1 ~= 0 or value == math.huge then
+        return nil, "Invalid line"
+      end
+      values.line = tostring(value)
+    elseif advanced and (key == "vault" or key == "filepath") then
+      if type(value) ~= "string" then
+        return nil, "Invalid field: " .. key
+      end
+      values[key] = value
+    elseif not advanced and string_fields[key] then
+      if type(value) ~= "string" then
+        return nil, "Invalid field: " .. key
+      end
+      if key ~= "anchor" then
+        values[key == "pane_type" and "paneType" or key] = value
+      end
+    elseif not advanced and flag_fields[key] then
+      if type(value) ~= "boolean" then
+        return nil, "Invalid field: " .. key
+      end
+      if value then
+        values[key] = true
+      end
+    elseif key ~= "action" then
+      return nil, "Unknown field: " .. tostring(key)
+    end
+  end
+
+  if request.anchor ~= nil then
+    local target = request.path ~= nil and "path" or "file"
+    local value = values[target]
+    if type(value) ~= "string" or request.anchor:sub(1, 1) ~= "#" then
+      return nil, "Anchor requires a target and a leading #"
+    end
+    if value:find("#", 1, true) then
+      return nil, "Conflicting anchors"
+    end
+    values[target] = value .. request.anchor
+  end
+
+  local keys = vim.tbl_keys(values)
+  table.sort(keys)
+  local parts = {}
+  for _, key in ipairs(keys) do
+    if values[key] == true then
+      parts[#parts + 1] = key
+    else
+      local value = values[key]
+      ---@cast value string
+      parts[#parts + 1] = compat.encode_query { [key] = value }
+    end
+  end
+  return "obsidian://" .. action .. (#parts > 0 and "?" .. table.concat(parts, "&") or "")
+end
 
 ---@class obsidian.uri.Operation
 ---@field note obsidian.Note|?
@@ -203,6 +321,7 @@ end
 
 ---@param workspace obsidian.Workspace
 local function set_workspace(workspace)
+  local Workspace = require "obsidian.workspace"
   if Workspace.current() ~= workspace then
     Workspace.set(workspace)
   end
@@ -211,6 +330,8 @@ end
 ---@param parsed obsidian.uri.Parsed
 ---@return string|?
 local function resolve_workspace(parsed)
+  local Path = require "obsidian.path"
+  local Workspace = require "obsidian.workspace"
   -- `path` overrides `vault` and `file` in the Obsidian URI contract.
   if parsed.path then
     if not Path.new(parsed.path):is_absolute() then
@@ -270,6 +391,8 @@ end
 ---@param parsed obsidian.uri.Parsed
 ---@return obsidian.Path|?
 local function resolve_target(parsed)
+  local Path = require "obsidian.path"
+  local Workspace = require "obsidian.workspace"
   if parsed.action ~= "new" and parsed.action ~= "open" then
     return nil
   end
@@ -317,6 +440,8 @@ end
 ---@param parsed obsidian.uri.Parsed
 ---@return obsidian.uri.Result
 M.dispatch = function(parsed)
+  local Workspace = require "obsidian.workspace"
+  local log = require "obsidian.log"
   local ok, operation = pcall(function()
     if not known_actions[parsed.action] then
       error(("Unsupported action '%s'"):format(parsed.action), 0)
@@ -416,7 +541,7 @@ M.dispatch = function(parsed)
   return result
 end
 
---- Parse and handle an obsidian:// URI.
+--- Execute a trusted obsidian:// URI. Parsing or formatting does not grant authorization.
 ---@param uri string
 ---@return obsidian.uri.Result
 M.handle = function(uri)

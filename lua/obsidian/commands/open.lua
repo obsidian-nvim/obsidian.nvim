@@ -1,5 +1,5 @@
 local api = require "obsidian.api"
-local compat = require "obsidian.compat"
+local uri = require "obsidian.uri"
 local Workspace = require "obsidian.workspace"
 local runtime = require "obsidian.runtime"
 local Path = require "obsidian.path"
@@ -13,24 +13,24 @@ local function open_in_app(path, workspace_dir)
   local vault_name = vim.fs.basename(workspace_dir)
   local open_func = Obsidian.opts.open.func
   ---@cast open_func -nil
-  if not path then
-    return open_func("obsidian://open?" .. compat.encode_query { vault = vault_name })
-  end
-  path = tostring(path)
-
-  if runtime.get_os() == runtime.OSType.Windows then
-    path = path:gsub("/", "\\")
+  if path then
+    path = tostring(path)
+    if runtime.get_os() == runtime.OSType.Windows then
+      path = path:gsub("/", "\\")
+    end
   end
 
-  local uri
-  if Obsidian.opts.open.use_advanced_uri then
-    local line = vim.api.nvim_win_get_cursor(0)[1] or 1
-    uri = "obsidian://advanced-uri?" .. compat.encode_query { vault = vault_name, filepath = path, line = line }
+  local request
+  if path and Obsidian.opts.open.use_advanced_uri then
+    request = { action = "advanced-uri", vault = vault_name, filepath = path, line = vim.api.nvim_win_get_cursor(0)[1] }
   else
-    uri = "obsidian://open?" .. compat.encode_query { vault = vault_name, file = path }
+    request = { action = "open", vault = vault_name, file = path }
   end
-
-  open_func(uri)
+  local text, err = uri.format(request)
+  if not text then
+    return log.err("Could not format Obsidian URI: %s", err)
+  end
+  open_func(text)
 end
 
 ---@param data obsidian.commands.Args

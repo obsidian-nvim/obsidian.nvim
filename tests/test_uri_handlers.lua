@@ -18,6 +18,18 @@ local function plain_notes()
   Obsidian.opts.note.template = nil
 end
 
+T["trusted formatted URI creates exact content"] = function()
+  local text = assert(uri.format {
+    action = "new",
+    file = "Formatted",
+    content = "A & B + 5%\nsecond",
+    silent = true,
+  })
+  local result = uri.handle(text)
+  eq(true, result.ok)
+  eq({ "A & B + 5%", "second" }, h.read(Obsidian.dir / "Formatted.md"))
+end
+
 T["new persists an exact nested file silently"] = function()
   plain_notes()
   local result = uri.handle "obsidian://new?file=Clippings%2FPage%20Title&content=hello%26world&silent"
@@ -465,6 +477,42 @@ C["follow_link confirms writes and preserves encoded content"] = function()
     }
   ]]
   eq({ { "a&b=c" }, 2, 0, false, true }, result)
+end
+
+C["denial occurs before selecting a valid different workspace"] = function()
+  local result = child.lua [[
+    local Workspace = require 'obsidian.workspace'
+    local original = Workspace.current()
+    local target_path = original.root / 'other'
+    target_path:mkdir()
+    local target = assert(Workspace.new { name = 'other', path = target_path, strict = true })
+    table.insert(Obsidian.workspaces, target)
+    local source = original.root / 'Source.md'
+    vim.fn.writefile({ 'source' }, tostring(source))
+    vim.cmd.edit(tostring(source))
+    local prompts, callbacks, external = 0, 0, 0
+    Obsidian.opts.callbacks.create_note = function() callbacks = callbacks + 1 end
+    require('obsidian.api').confirm = function() prompts = prompts + 1; return 'No' end
+    vim.ui.open = function() external = external + 1 end
+    require('obsidian.actions').follow_link '<obsidian://new?vault=other&file=Blocked&silent&clipboard>'
+    return { prompts, callbacks, external, Workspace.current() == original,
+      vim.api.nvim_buf_get_name(0) == tostring(source), (target_path / 'Blocked.md'):exists() }
+  ]]
+  eq({ 1, 0, 0, true, true, false }, result)
+end
+
+C["navigation dispatches the same request that was checked"] = function()
+  local result = child.lua [[
+    local uri = require 'obsidian.uri'
+    local parse, dispatch = uri.parse, uri.dispatch
+    local parsed, parses, same = nil, 0, false
+    uri.parse = function(text) parses = parses + 1; parsed = parse(text); return parsed end
+    uri.dispatch = function(value) same = value == parsed; return dispatch(value) end
+    require('obsidian.api').confirm = function() return 'Yes' end
+    require('obsidian.actions').follow_link '<obsidian://new?file=Same&content=ok&silent>'
+    return { parses, same, vim.fn.readfile(tostring(Obsidian.dir / 'Same.md')) }
+  ]]
+  eq({ 1, true, { "ok" } }, result)
 end
 
 C["follow_link confirms open overwrite before modifying"] = function()
